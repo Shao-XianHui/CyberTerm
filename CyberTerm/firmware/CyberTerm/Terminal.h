@@ -1,0 +1,95 @@
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include "src/vterm/vterm.h"
+
+// All calls are made from the console task. No local echo or debug channel.
+class Terminal {
+public:
+  static constexpr int rows=18, cols=50;
+  enum : uint32_t { Wide=1UL<<21, Reverse=1UL<<22, Underline=1UL<<23,
+                    Cursor=1UL<<24, Bold=1UL<<25, Glyph=Wide-1 };
+  void begin(VTermAllocatorFunctions *allocator=nullptr){
+    vt=vterm_new_with_allocator(rows,cols,allocator,nullptr);
+    vterm_set_utf8(vt,1);
+    screen=vterm_obtain_screen(vt);
+    callbacks.settermprop=property;
+    vterm_screen_set_callbacks(screen,&callbacks,this);
+    vterm_screen_enable_altscreen(screen,1);
+    vterm_screen_reset(screen,1);
+  }
+  ~Terminal(){if(vt)vterm_free(vt);}
+  void receive(const char* data,size_t len){
+    // Bound libvterm's per-input temporary stack arrays on ESP32.
+    while(len){
+      size_t n=len>96?96:len;
+      vterm_input_write(vt,data,n);
+      len-=n;data+=n;
+    }
+    vterm_screen_flush_damage(screen);
+  }
+  size_t read(char *out,size_t n){return vterm_output_read(vt,out,n);}
+  size_t pending() const{return vterm_output_get_buffer_current(vt);}
+  int cursor() const {
+    VTermPos p{};
+    vterm_state_get_cursorpos(vterm_obtain_state(vt),&p);
+    return visible?p.row*cols+p.col:-1;
+  }
+  uint32_t cell(int r,int col) const{
+    VTermScreenCell c{};
+    vterm_screen_get_cell(screen,VTermPos{r,col},&c);
+    if(c.chars[0]==UINT32_MAX)return 0;
+    return (c.chars[0]?c.chars[0]:32) | (c.width==2?Wide:0) |
+      (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
+      (c.attrs.bold?Bold:0);
+  }
+  void clearKeys(){memset(held,0,sizeof held);caps=false;}
+  void report(unsigned id,const uint8_t *p,unsigned n){
+    if(!p){clearKeys();return;}
+    if(id>=40)return;
+    if(n==9){p++;n--;}
+    if(n!=8 || p[1])return;
+    for(int i=2;i<8;i++)if(p[i] && p[i]<4)return;
+    for(int i=2;i<8;i++)
+      if(p[i] && !memchr(held[id],p[i],6) && !memchr(p+2,p[i],i-2))
+        press(p[i],p[0]);
+    memcpy(held[id],p+2,6);
+  }
+private:
+  VTerm *vt=nullptr;
+  VTermScreen *screen=nullptr;
+  VTermScreenCallbacks callbacks{};
+  bool visible=true,caps=false;
+  uint8_t held[40][6]{};
+  static int property(VTermProp prop,VTermValue* value,void *ctx){
+    if(prop==VTERM_PROP_CURSORVISIBLE)static_cast<Terminal*>(ctx)->visible=value->boolean;
+    return 1;
+  }
+  void press(uint8_t k,uint8_t m){
+    if(m&0x88)return;
+    bool shift=m&0x22,ctrl=m&0x11,alt=m&0x44;
+    if(k==57){caps=!caps;return;}
+    auto mods=VTermModifier((shift?VTERM_MOD_SHIFT:0)|(ctrl?VTERM_MOD_CTRL:0)|(alt?VTERM_MOD_ALT:0));
+    static const VTermKey nav[]={VTERM_KEY_INS,VTERM_KEY_HOME,VTERM_KEY_PAGEUP,
+      VTERM_KEY_DEL,VTERM_KEY_END,VTERM_KEY_PAGEDOWN,VTERM_KEY_RIGHT,
+      VTERM_KEY_LEFT,VTERM_KEY_DOWN,VTERM_KEY_UP};
+    VTermKey key=VTERM_KEY_NONE;
+    if(k>=73 && k<=82)key=nav[k-73];
+    if(k>=58 && k<=69)key=VTermKey(VTERM_KEY_FUNCTION(k-57));
+    if(k==40 || k==88)key=VTERM_KEY_ENTER;
+    if(k==41)key=VTERM_KEY_ESCAPE;
+    if(k==42)key=VTERM_KEY_BACKSPACE;
+    if(k==43)key=VTERM_KEY_TAB;
+    if(key!=VTERM_KEY_NONE){vterm_keyboard_key(vt,key,mods);return;}
+    char c=0;
+    if(k>=4 && k<=29)c=(shift!=caps?'A':'a')+k-4;
+    if(k>=30 && k<=39)c=(shift?"!@#$%^&*()":"1234567890")[k-30];
+    if(k>=44 && k<=56)c=(shift?" _+{}|~:\"~<>?":" -=[]\\#;'\x60,./")[k-44];
+    if(k>=84 && k<=87)c="/*-+"[k-84];
+    if(k>=89 && k<=99)c="1234567890."[k-89];
+    if(!c)return;
+    // Keep conventional TTY control bytes even when Shift or Caps is active.
+    if(ctrl && ((k>=4 && k<=29) || (c>='@' && c<='_') || c==' '))c&=31;
+    vterm_keyboard_unichar(vt,c,alt?VTERM_MOD_ALT:VTERM_MOD_NONE);
+  }
+};

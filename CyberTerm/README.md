@@ -1,0 +1,13 @@
+# CyberTerm 固件开发
+
+目标板为微雪 ESP32-S3-RLCD-4.2 黑白非触摸屏。正式固件接收 K99 蓝牙输入，通过 USB CDC 与 X5 串口登录服务交互。
+
+| 目录 | 内容 |
+|---|---|
+| [firmware](firmware/README.md) | [Arduino 入口](firmware/CyberTerm/CyberTerm.ino)、屏幕驱动、键盘和终端核心 |
+| [experiments/K99Probe](experiments/K99Probe/README.md) | 独立蓝牙键盘测试固件 |
+| [host/x5](host/x5/) | 配套的 udev 规则、systemd 登录模板和安装脚本 |
+| [tests](tests/) | 终端回放、输入和烧写流程测试 |
+| [tools](tools/README.md) | 初始化、构建、烧写、实机联调和发布工具 |
+
+在仓库根目录执行 `.\cyberterm.ps1 Build` 和 `.\cyberterm.ps1 Test`。参见 [Windows 初始化](../skills/cyberterm/references/windows-setup.md)、[固件版本](../build/README.md) 和 [项目文档](../docs/README.md)。

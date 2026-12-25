@@ -1,0 +1,26 @@
+# CyberTerm 项目文档
+
+[固件开发](../CyberTerm/README.md) · [开发与实机工具](../CyberTerm/tools/README.md) · [Codex 技能](../skills/cyberterm/SKILL.md) · [PowerShell 入口](../cyberterm.ps1)
+
+[黑白屏实机联调通过 · 登录、交互式 top 与两帧实拍](verification/README.md)
+
+**当前开发入口**　[独立串口终端固件、构建和验收](../CyberTerm/firmware/README.md) · [X5 登录配置](../CyberTerm/host/x5/) · [K99 蓝牙验证](../CyberTerm/experiments/K99Probe/README.md)
+
+当前实现将终端模拟、键盘输入和显示移至微雪黑白屏，X5 使用系统自带的 agetty。旧的 X5Mini 位图桥接保留作对照。下方策划文档记录早期规划。
+
+复古的界面，未来的智能。用键盘和一块反射屏，连接本地 Linux、远程主机和未来的云端开发任务。
+
+[开发环境与硬件验证清单](开发环境.md) · 黑白屏与 Dell KB216 为已验证组合，新增微雪三色全反射屏和 MCHOSE K99 蓝牙键盘。
+
+| 文档 | 可编辑版 | 阅读版 |
+|---|---|---|
+| 产品策划书 | [Markdown](产品策划书.md) | [PDF](产品策划书.pdf) |
+| 技术开发路线图 | [Markdown](技术开发路线图.md) | [PDF](技术开发路线图.pdf) |
+
+**阅读顺序**　先读产品策划书的「从已跑通的原型出发」，再读路线图的「0.2 让本地终端可以每天使用」。蓝牙键盘直连黑白屏的实测进展见[验收记录](verification/README.md)。
+
+**文档与软件分别编号。** 0.2 是本轮策划文档版次。路线图中的软件版本和假期窗口是规划目标。固件版本与资源用量见[跨版本对照表](../build/README.md)。
+
+**原型索引。** [X5 参考实现](../RDK-X5-RLCD-Terminal/README.md) · [字符与位图对比](../RDK-X5-RLCD-Terminal/第二阶段测试报告.md) · [局部刷新](../RDK-X5-RLCD-Terminal/第三阶段测试报告.md) · [top 实拍](../.cyberterm/RDK-X5-RLCD-Terminal/captures/09-top-b.jpg)
+
+Markdown 为维护源。[PDF 生成脚本](render_docs.py) 从所在目录读取两份 Markdown 并在同一目录输出 PDF。上述实测引用按本地工作区相对路径组织，单独分享时优先使用两份 PDF。对外发布前须改写本地链接，并用脱敏后的证据代替私人实验资料。

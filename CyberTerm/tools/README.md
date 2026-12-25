@@ -1,0 +1,43 @@
+# CyberTerm 开发工具
+
+首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
+
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。当前目标为 ESP32-S3-RLCD-4.2 黑白非触摸屏，开发电脑编译，X5 通过 USB 连接微雪屏。三色型号不共用这份固件。
+
+| 命令 | 用途 | 操作范围 |
+|---|---|---|
+| `.\cyberterm.ps1 Init` | 准备微雪源码、Arduino CLI、ESP32 工具链及 Python 环境。仅编译加 -BuildOnly，另备 X5 工具加 -WithX5 | Windows 本机下载和解压 |
+| `.\cyberterm.ps1 Doctor` | 检查开发文件、可选存档哈希、Python 依赖、MinGW 和 RNDIS 地址 | 仅本机，不修改网络 |
+| `.\cyberterm.ps1 Test` | 工具保护测试、编译终端核心并运行 HID、ANSI 和中文测试，有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
+| `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
+| `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
+| `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，不检查实物和源码新旧 |
+| `.\cyberterm.ps1 Release -Version V0.6` | 示例版本号。用已选定的本机应用和配套 ELF 向 [发布表](../../build/README.md) 追加一行并保存镜像 | 只写正式发布文件，不重编、不烧写、不自动提交 |
+| `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
+| `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
+| `.\cyberterm.ps1 Flash` | 重新构建，通过 X5 更新应用区并做双向光标应答测试 | 写板端，临时暂停空闲的项目 getty |
+| `.\cyberterm.ps1 Install` | 安装 udev 规则和 systemd 登录模板 | 修改 X5 系统配置，拒绝覆盖不同版本 |
+| `.\cyberterm.ps1 Capture` | 已确认画面适合拍摄时抓取一帧，允许 top、htop、vi、vim、vim.basic、nano、less | 摄像头及本地、X5 文件 |
+| `.\cyberterm.ps1 PairShots` | 要求前台运行 top，间隔至少四秒抓两张，分别核验 | 同上 |
+
+## 连接与前提
+
+电脑使用 Arduino CLI 和 ESP32 3.3.12，中文路径映射由 rlcd.ps1 处理。完整初始化后优先用 .cyberterm/tools/ct-venv，未初始化时使用 PATH 中的 python.exe，也可用 -Python 指定。Test 支持本机 MSYS2 GCC，Replay 额外需要普通用户的 Ubuntu WSL。不要用 root 执行模拟测试。
+
+[ct.py](ct.py) 固定连接 X5 的 192.168.128.10，使用 .cyberterm/RDK-X5-RLCD-Terminal/known_hosts 中已核对的主机公钥。交互终端按提示输入口令或留空用密钥，自动化可由运行环境临时注入 CYBERTERM_SSH_PASSWORD，避免明文写入脚本、命令历史和日志。不要将密码永久写入系统环境变量。工具不会接受未知主机密钥。电脑闪连网卡通常为 192.168.128.100/24，重启后若出现 169.254 地址先检查该接口和路由。网卡编号不固定。
+
+当前 X5 已有经过验证的 /root/rdk-x5-rlcd-link/esptool 和 /root/cyberterm-rlcd/capture.py。工具会按用途与本地对应副本比对。新装 X5 需先准备 ARM64 esptool、Python 串口和相机依赖。完整镜像、应用分区和本机工具不能混用。
+
+## 更新次序
+
+1. 日常开发使用 Doctor、Test 或 Replay、Build。查看设备用 Status。看到 login、bash、top、vi 等前台进程时保留现有工作。让使用者保存文件并退出登录后再进行已授权的升级。
+2. 更新固件用 Flash。板端仅通过固定 USB 序列号 44:B1:76:A3:2C:08 对应的 by-id 路径定位，实际 ttyACM 编号可变。[烧写脚本](flash-x5.sh) 校验传输和板上 3072 字节分区表，只写 0x10000。不会擦除 NVS 或全盘重刷。临时屏蔽本实例，若原先空闲 getty 正在运行，成功后恢复。写入或 DSR 失败时不主动重启登录，检查日志和镜像再决定如何处理。不要在升级过程中开始登录或拔线。
+3. 首次启用登录时才需要 Install。空闲串口先查 DSR，有本项目 getty 时不向登录口发送命令。安装前后核对 Status，预期 18 50 和 active。终端输入仅由用户操作，不向登录会话注入命令。请勿在正式 USB 通道使用监视器、K99Probe 或 X5Mini。
+4. 用户在 K99 登录并执行 top 后可以 PairShots。对照两帧的时钟、表头、进程值和底栏。照片存放在 [verification/captures](../../.cyberterm/CyberTerm/verification/captures/)，留意广角镜头拍到周围环境。工具验证 JPEG 尺寸、文件哈希及可读性，画面正确性需要另行看图。仅在确认前台内容可拍摄时使用，禁止拍摄口令、PIN 或私密内容。
+5. 重启复查用 Status。ActiveEnterTimestampMonotonic 的单位为微秒。屏端有电池，主机软件重启、USB 热插拔、屏端断电重启需分别记录。详细证据见[验收记录](../../docs/verification/README.md)。
+
+工具的 SSH 临时目录为 /root/cyberterm-stage.*，保留当次文件和日志便于复盘。写入日志回传至 .cyberterm/CyberTerm/verification/flash-*.log。不要自动重试失败的写入。若 SSH 中断，先确认原任务已退出，检查运行时掩码、端口及服务状态。仅当确认是本次操作创建的临时掩码时才解除。
+
+## 验证边界
+
+工具已进行本机构建、Python 单元测试、Linux 离线模拟、真实 top 回放和 X5 只读状态检查。模拟覆盖成功、端口占用、分区不符、写入失败和无 DSR。此前手动执行的上板流程有实测记录，本次未用新封装重新写入、安装或打开实机摄像头。

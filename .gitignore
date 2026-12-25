@@ -1,0 +1,62 @@
+# Windows workspace state, downloads, hardware evidence and generated files
+/.cyberterm/
+
+# Legacy local paths (also protect older workspaces during migration)
+/ESP32-S3-RLCD-4.2/
+/tools/
+/data/
+/downloads/
+/.venv/
+/cli.zip
+/cli.zip.part
+
+# Generated files
+*.bin
+# Only versioned CyberTerm application images and their shared table are published.
+/build/*
+!/build/README.md
+!/build/CyberTerm-V[0-9]*.[0-9]*.bin
+*.elf
+*.map
+*.o
+*.so
+*.exe
+*.dll
+*.log
+*.log.*
+*.tmp
+*.part
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.pio/
+
+# Private hardware evidence and local SSH trust, including earlier prototypes
+/RDK-X5-RLCD-Terminal/known_hosts*
+/RDK-X5-RLCD-Terminal/captures/
+/CyberTerm/verification/captures/
+/CyberTerm/experiments/K99Logs/
+/Archive/
+/desktop/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+secrets.h
+
+# Local editors and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+~$*
+Thumbs.db
+Desktop.ini
+.DS_Store
