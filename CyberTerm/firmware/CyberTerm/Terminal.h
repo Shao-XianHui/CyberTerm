@@ -14,6 +14,8 @@ public:
     vterm_set_utf8(vt,1);
     screen=vterm_obtain_screen(vt);
     callbacks.settermprop=property;
+    callbacks.damage=damage;
+    vterm_screen_set_damage_merge(screen,VTERM_DAMAGE_ROW);
     vterm_screen_set_callbacks(screen,&callbacks,this);
     vterm_screen_enable_altscreen(screen,1);
     vterm_screen_reset(screen,1);
@@ -43,6 +45,19 @@ public:
       (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
       (c.attrs.bold?Bold:0);
   }
+  // Consume row extents once per rendered frame, not per receive chunk.
+  struct Span {
+    uint8_t first=cols,end=0;
+    void include(int left,int right){
+      if(left<first)first=left;
+      if(right>end)end=right;
+    }
+  };
+  Span takeSpan(int row){
+    Span span=changed[row];
+    changed[row]=Span{};
+    return span;
+  }
   void clearKeys(){memset(held,0,sizeof held);caps=false;}
   // Route each new key exactly once, before it can enter either terminal.
   using LocalKey=bool (*)(uint8_t usage,uint8_t mods,char printable);
@@ -58,6 +73,16 @@ public:
     memcpy(held[id],p+2,6);
   }
 private:
+  Span changed[rows];
+  static int damage(VTermRect rect,void *ctx){
+    auto &t=*static_cast<Terminal*>(ctx);
+    // A wide glyph's width also depends on the adjacent continuation cell.
+    int left=rect.start_col>0?rect.start_col-1:0;
+    int right=rect.end_col<cols?rect.end_col+1:cols;
+    for(int r=rect.start_row;r<rect.end_row && r<rows;r++)
+      if(r>=0)t.changed[r].include(left,right);
+    return 1;
+  }
   VTerm *vt=nullptr;
   VTermScreen *screen=nullptr;
   VTermScreenCallbacks callbacks{};

@@ -1,4 +1,5 @@
 #include "../firmware/CyberTerm/Terminal.h"
+#include "../firmware/CyberTerm/KeyboardEvent.h"
 #include "../firmware/CyberTerm/Fields.h"
 #include "../firmware/CyberTerm/SerialKeys.h"
 #include <cassert>
@@ -73,6 +74,14 @@ static void testPc(){
   puts("PASS PC keyboard CSI/SS3, controls, split input, CRLF, Esc and application cursor");
 }
 int main(){
+  auto pin=K99::Event::status(K99::PIN,999999);
+  assert(!pin.length && pin.value==999999);
+  for(unsigned length:{8u,9u}){
+    auto e=K99::Event::report(39,length,0xffffffffu);
+    memset(e.bytes,0xaa,length);
+    auto copy=e;
+    assert(copy.source==39 && copy.at==0xffffffffu && copy.length==length && copy.state==K99::READY);
+  }
   t.begin();
   testPc();
   testFields();

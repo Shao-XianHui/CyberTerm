@@ -7,7 +7,8 @@
 static ST7305_U8g2 lcd(11,12,5,40,41);
 static U8G2 *g;
 static Terminal term;
-static uint32_t shown[Terminal::rows][Terminal::cols];
+using DisplayRow = uint32_t[Terminal::cols];
+static DisplayRow *shown;
 static bool haveHost,dirty,barDirty,started;
 static uint32_t lastFrame;
 static uint8_t tx[128];
@@ -44,19 +45,30 @@ static void render(){
     Launcher::draw(g);
     last=view;dirty=barDirty=false;lastFrame=millis();return;
   }
-  if(view!=last){
-    memset(shown,0xff,sizeof shown);g->clearBuffer();
+  static int previousCursor=-1;
+  bool full=view!=last;
+  if(full){
+    memset(shown,0xff,Terminal::rows*sizeof(DisplayRow));g->clearBuffer();
     barDirty=true;last=view;
   }
   Terminal &active=view==Launcher::Usb?term:Launcher::shell();
   int cursor=active.cursor();
   // Physical X is reversed relative to logical Y with U8G2_R1.
-  int left[18],right[18],span=0;
-  for(int r=0;r<18;r++){
-    left[r]=50;right[r]=0;
-    for(int c=0;c<50;c++){
+  int left[Terminal::rows],right[Terminal::rows],span=0;
+  for(int r=0;r<Terminal::rows;r++){
+    auto range=active.takeSpan(r);
+    if(full)range.include(0,Terminal::cols);
+    else if(previousCursor!=cursor){
+      // Cursor-only moves and visibility changes need no libvterm damage.
+      for(int pos:{previousCursor,cursor}){
+        int col=pos-r*Terminal::cols;
+        if(col>=0 && col<Terminal::cols)range.include(col,col+1);
+      }
+    }
+    left[r]=Terminal::cols;right[r]=0;
+    for(int c=range.first;c<range.end;c++){
       uint32_t cell=active.cell(r,c);
-      if(cell && cursor==r*50+c)cell|=Terminal::Cursor;
+      if(cell && cursor==r*Terminal::cols+c)cell|=Terminal::Cursor;
       if(shown[r][c]==cell)continue;
       shown[r][c]=cell;
       drawCell(r,c,cell);
@@ -65,6 +77,7 @@ static void render(){
     }
     if(right[r])span+=right[r]-left[r];
   }
+  previousCursor=cursor;
   if(barDirty){
     g->setDrawColor(1);g->drawBox(0,288,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
@@ -76,7 +89,7 @@ static void render(){
   }
   if(span>250)g->sendBuffer();
   else {
-    for(int r=0;r<18;r++)if(right[r]){
+    for(int r=0;r<Terminal::rows;r++)if(right[r]){
       int first=(300-16*(r+1))/8;
       int end=(300-16*r+7)/8;
       g->updateDisplayArea(first,left[r],end-first,right[r]-left[r]);
@@ -147,9 +160,11 @@ void startConsole(){
   Serial.begin(115200);
   Serial.setDebugOutput(false);
   Serial.setTxTimeoutMs(0);
-  lcd.begin(0,U8G2_R1);
+  if(!lcd.begin(0,U8G2_R1))return;
   g=lcd.getU8g2();g->clearBuffer();g->setFontMode(1);
-  if(!psramFound() || ESP.getFreePsram()<256*1024){
+  if(psramFound() && ESP.getFreePsram()>=256*1024)
+    shown=static_cast<DisplayRow*>(ps_calloc(Terminal::rows,sizeof(DisplayRow)));
+  if(!shown){
     g->setFont(u8g2_font_10x20_tf);
     g->drawStr(12,140,"CyberTerm - check OPI PSRAM");
     g->sendBuffer();return;

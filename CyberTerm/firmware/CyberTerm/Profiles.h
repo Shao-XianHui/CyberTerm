@@ -99,7 +99,7 @@ public:
            blob.crypt(name,t,false) && t.valid();
   }
   bool put(int index,T &t){
-    if(!ready || damaged || !t.valid() || index>=count)return false;
+    if(!ready || damaged || !t.valid() || index>=count || latest==UINT32_MAX)return false;
     if(index<0){
       if(count==N)return false;
       index=count;
@@ -114,8 +114,19 @@ public:
     t.order=latest+1;
     Sealed<T> blob{};
     if(!blob.crypt(name,t,true) || db.putBytes(name,&blob,sizeof blob)!=sizeof blob)return false;
-    load();
-    return !damaged;
+    // Verify the written slot before changing the in-memory order. The UI
+    // is the sole writer. Other entries are still verified on every read.
+    T verified{};
+    if(!read(index,verified) || verified.order!=t.order){
+      load();
+      return false;
+    }
+    uint8_t slot=slots[index];
+    memmove(slots+1,slots,index);
+    slots[0]=slot;
+    if(index==count)++count;
+    latest=t.order;
+    return true;
   }
   bool erase(int index){
     if(index<0 || index>=count)return false;

@@ -1,5 +1,9 @@
 // Compile the firmware's UI with a simulated keyboard, Wi-Fi radio and display.
+#include "src/vterm/vterm.h"
+static unsigned cellReads;
+#define vterm_screen_get_cell(...) (++cellReads, vterm_screen_get_cell(__VA_ARGS__))
 #include "Launcher.cpp"
+#undef vterm_screen_get_cell
 #include "SerialKeys.h"
 #include "io_test.h"
 const char *keyboardStatus(){return "K99 ready";}
@@ -51,10 +55,22 @@ static void submit(const char *password="loopback-only"){
 int main(int argc,char **argv){
   assert(argc==3);
   usb.begin();
+  for(int size:{4096,256,0}){
+    failBufferSize=size;
+    failTask=size==0;
+    assert(!Remote::start("127.0.0.1",22,"fixture"));
+    assert(Remote::phase()==Remote::Idle && !liveBuffers);
+  }
+  failTask=false;
   testConsoleRouting();
+  testRefresh();
+  ESP.freePsram=1024;
+  Launcher::online();
+  assert(!Launcher::remote && Launcher::page==Closing);
+  ESP.freePsram=8000000;
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.0")!=string::npos);
+  draw(&screen);assert(screen.text.find("CyberTermV1.1-dev")!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==Home);
   draw(&screen);
@@ -121,6 +137,7 @@ int main(int argc,char **argv){
     assert(kv.second.find("loopback-only")==string::npos && kv.second.find("example-test")==string::npos);
   }
   pcType("\x1b[24~");assert(page==Settings);pcType("1");assert(page==Leave);draw(&screen);
+  assert(screen.text.find("largest 32")!=string::npos);
   assert(screen.text.find("stack minimum")!=std::string::npos);
   assert(screen.text.find("Key to RX")!=std::string::npos);
   assert(screen.text.find("SSH write")!=std::string::npos);
@@ -150,7 +167,7 @@ int main(int argc,char **argv){
   assert(screen.text.find("loopback-only")==string::npos && screen.text.find("127.0.0.1")!=string::npos);
   tap(40);waitFor(Shell);
   keyboardLost();waitFor(Notice);
-  assert(!remote && Remote::phase()==Remote::Idle);
+  assert(!remote && Remote::phase()==Remote::Idle && !liveBuffers);
   tap(40);tap(40);waitFor(Notice);
   assert(strstr(message,"Host key changed"));
   assert(!usb.pending());
@@ -164,7 +181,20 @@ int main(int argc,char **argv){
   assert(Profiles::account(record.host,record.port,"account-0")==4);
   assert(Profiles::account(record.host,record.port,"account-4")==0);
   assert(Profiles::account(record.host,record.port+1,"account-4")==-1);
-  assert(Profiles::ssh.read(3,record) && Profiles::ssh.put(3,record));
+  assert(Profiles::ssh.read(3,record));
+  Profiles::db.failWrite=true;
+  assert(!Profiles::ssh.put(3,record));
+  Profiles::db.failWrite=false;
+  assert(Profiles::account(record.host,record.port,"account-1")==3);
+  Profiles::db.recordReads=0;
+  assert(Profiles::ssh.put(3,record));
+  printf("Record reads for one of five SSH updates: %u\n",Profiles::db.recordReads);
+  assert(Profiles::db.recordReads==1);
+  Profiles::db.failRemove=true;
+  assert(!Profiles::ssh.erase(0) && Profiles::ssh.count==5);
+  Profiles::db.failRemove=false;
+  assert(Profiles::account(record.host,record.port,"account-1")==0);
+  Profiles::begin();
   assert(Profiles::account(record.host,record.port,"account-1")==0);
   assert(Profiles::ssh.erase(0));Profiles::begin();
   assert(Profiles::ssh.count==4 && Profiles::account(record.host,record.port,"account-1")==-1);
@@ -179,7 +209,10 @@ int main(int argc,char **argv){
   assert(!Profiles::wifi.put(-1,w) && Profiles::wifi.count==6);
   assert(Profiles::wifi.erase(3));
   strlcpy(w.name,"replacement",sizeof w.name);
-  assert(Profiles::wifi.put(-1,w));Profiles::begin();
+  Profiles::db.recordReads=0;
+  assert(Profiles::wifi.put(-1,w) && Profiles::db.recordReads==1);
+  assert(Profiles::wifi.count==6 && Profiles::network("replacement")==0);
+  Profiles::begin();
   assert(Profiles::wifi.count==6 && Profiles::network("replacement")==0);
   assert(Profiles::network("loopback")==5);
   Net::off();poll();assert(!Net::online() && !Net::enabled);

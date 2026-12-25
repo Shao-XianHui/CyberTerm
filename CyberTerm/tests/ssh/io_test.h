@@ -1,4 +1,6 @@
 #pragma once
+#include <fstream>
+#include <iterator>
 // Drive the actual console loop with an in-memory COM port and physical KEY.
 constexpr int INPUT_PULLUP=1,LOW=0;
 static int level=1;
@@ -6,7 +8,8 @@ static int digitalRead(int pin){assert(pin==18);return level;}
 static void pinMode(int,int){}
 static void delay(int){}
 static bool psramFound(){return true;}
-static void *ps_calloc(size_t n,size_t len){return calloc(n,len);}
+static bool failAllocation;
+static void *ps_calloc(size_t n,size_t len){return failAllocation?nullptr:calloc(n,len);}
 static struct Port {
   std::string in,out;
   bool attached=true;
@@ -28,11 +31,62 @@ static struct Port {
 #include "Console.cpp"
 ST7305_U8g2::ST7305_U8g2(int,int,int,int,int){}
 ST7305_U8g2::~ST7305_U8g2(){}
-void ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){}
+bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return true;}
 void startKeyboard(){}
 bool pollKeyboard(KeySink){return false;}
+static void testRefresh(){
+  Launcher::page=Launcher::Cable;
+  render();
+  auto frame=[](const std::string &s){
+    if(!s.empty())term.receive(s.data(),s.size());
+    cellReads=0;
+    render();
+    unsigned reads=cellReads;
+    int cursor=term.cursor();
+    // Independent full scan, including the previous and new cursor locations.
+    for(int r=0;r<Terminal::rows;r++)for(int c=0;c<Terminal::cols;c++){
+      auto cell=term.cell(r,c);
+      if(cell && cursor==r*Terminal::cols+c)cell|=Terminal::Cursor;
+      assert(shown[r][c]==cell);
+    }
+    return reads;
+  };
+  frame("\x1b[2J\x1b[H");
+  unsigned single=frame("a"), jump=frame("\x1b[18;1H");
+  barDirty=true;
+  unsigned bar=frame("");
+  frame("\x1b[?25l");frame("\x1b[?25h");
+  frame("\x1b[?1049h\x1b[H\x1b[7mwide \xe5");
+  frame("\xbe\xae\xe9\x9b\xaa\x1b[0m");
+  frame("\x1b[?5h");frame("\x1b[?5l");frame("\x1b[?1049l");
+  for(int i=0;i<32;i++)frame(std::to_string(i)+"\r\n");
+  frame("\x1b[4;1H\x1b[3L");frame("\x1b[2M");frame("\x1b[J");
+  frame("\x1b[2J\x1b[H");
+  unsigned typing=0;
+  for(int i=0;i<1000;i++)typing+=frame(i%40==39?"\r":"a");
+  assert(single<=3 && jump==2 && bar==0 && typing<5000);
+  printf("Cell reads: single=%u jump=%u status=%u typing=%u\n",single,jump,bar,typing);
+  std::ifstream top("../CyberTerm-host/live-top.bin",std::ios::binary);
+  if(top){
+    std::string data((std::istreambuf_iterator<char>(top)),{});
+    for(unsigned chunk:{37u,256u}){
+      frame("\x1b" "c");
+      unsigned reads=0,frames=0;
+      for(size_t i=0;i<data.size();i+=chunk){
+        reads+=frame(data.substr(i,chunk));++frames;
+      }
+      printf("PASS top %u-byte chunks: %u reads vs %u full scan\n",
+             chunk,reads,frames*Terminal::rows*Terminal::cols);
+    }
+  }
+  Launcher::page=Launcher::Home;render();
+}
 static void testConsoleRouting(){
-  startConsole();
+  failAllocation=true;
+  startConsole();pollConsole();
+  assert(!started && !shown);
+  failAllocation=false;
+  startConsole();assert(started && shown);
   // The bytes for F12, menu item 2 and Enter must not take over the UI.
   Serial.in="\x1b[24~2\r\x1b[5;1H\x1b[6n";
   pollConsole();

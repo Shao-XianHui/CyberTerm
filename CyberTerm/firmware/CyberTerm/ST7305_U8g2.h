@@ -28,7 +28,7 @@ public:
 
   // tile_buf_height 0 means full-buffer mode, about 15 KB RAM for 300x400.
   // A smaller value can be used with firstPage()/nextPage(), but this demo uses full-buffer mode.
-  void begin(uint8_t tile_buf_height = 0, const u8g2_cb_t *rotation = U8G2_R0);
+  bool begin(uint8_t tile_buf_height = 0, const u8g2_cb_t *rotation = U8G2_R0);
   void reset();
   void fullInit();
 

@@ -19,9 +19,10 @@ static Preferences prefs;
 static ble_addr_t saved{};
 static bool haveSaved,storageOK,renewed;
 static constexpr char target[]="MCHOSE K99 5.0";
-enum State {INIT,SCAN,CONNECT,PAIR,PIN,HID,READY,RETRY,ERROR_STATE};
+#include "KeyboardEvent.h"
+using namespace K99;
 static const char *names[]={"Starting","Scanning","Connecting","Pairing","Enter PIN","Finding HID","Connected","Retrying","Error"};
-struct Event {State state; int value; uint8_t bytes[9]; unsigned at; uint8_t source;};
+static constexpr unsigned queueDepth=96;
 static QueueHandle_t events;
 static std::atomic<State> phase{INIT};
 static std::atomic<int> lastFailure{0};
@@ -42,7 +43,7 @@ static void show(State s,int v=0){
     lastFailure=v;
   }
   phase=s;
-  Event ev{s,v,{}};
+  Event ev=Event::status(s,v);
   if(xQueueSend(events,&ev,0)!=pdTRUE) dropped++;
 }
 static void fail(int rc){
@@ -221,9 +222,10 @@ static int gap(ble_gap_event *e,void*){
     case BLE_GAP_EVENT_NOTIFY_RX:{
       int len=OS_MBUF_PKTLEN(e->notify_rx.om);
       for(int i=0;i<total;i++)if(chars[i].enabled && chars[i].val==e->notify_rx.attr_handle){
-        Event ev{READY,-len,{},micros(),(uint8_t)i};
-        if(len==8 || len==9)os_mbuf_copydata(e->notify_rx.om,0,len,ev.bytes);
-        if((len==8 || len==9) && xQueueSend(events,&ev,0)!=pdTRUE)dropped++;
+        if(len!=8 && len!=9)break;
+        Event ev=Event::report(i,len,micros());
+        if(os_mbuf_copydata(e->notify_rx.om,0,len,ev.bytes)!=0 ||
+           xQueueSend(events,&ev,0)!=pdTRUE)dropped++;
         break;
       }
       break;
@@ -244,8 +246,12 @@ void startKeyboard(){
   storageOK=prefs.begin("k99probe",false);
   haveSaved=storageOK && prefs.getBytesLength("peer")==sizeof saved &&
     prefs.getBytes("peer",&saved,sizeof saved)==sizeof saved;
-  events=xQueueCreate(96,sizeof(Event));
-  if(!events||nimble_port_init()!=0){strcpy(status,"K99 init failed");return;}
+  events=xQueueCreate(queueDepth,sizeof(Event));
+  if(!events||nimble_port_init()!=0){
+    if(events)vQueueDelete(events);
+    events=nullptr;
+    strcpy(status,"K99 init failed");return;
+  }
   ble_hs_cfg.sync_cb=synced;
   ble_hs_cfg.sm_io_cap=BLE_HS_IO_DISPLAY_ONLY;
   ble_hs_cfg.sm_bonding=1;ble_hs_cfg.sm_mitm=1;ble_hs_cfg.sm_sc=1;
@@ -282,8 +288,8 @@ bool pollKeyboard(KeySink sink){
   bool dirty=false;
   Event e;
   for(int i=0;i<32 && events && xQueueReceive(events,&e,0)==pdTRUE;i++){
-    if(e.state==READY && e.value<0){
-      if(keyboardReady()){reportAt=e.at;sink(e.source,e.bytes,-e.value);}
+    if(e.length){
+      if(keyboardReady()){reportAt=e.at;sink(e.source,e.bytes,e.length);}
       continue;
     }
     sink(0,nullptr,0);
@@ -292,6 +298,11 @@ bool pollKeyboard(KeySink sink){
     else if(ui==SCAN && lastFailure)snprintf(status,sizeof status,"K99 scan / %s %d",names[failedAt.load()],lastFailure.load());
     else if(ui==READY)snprintf(status,sizeof status,"K99 %s",ble_hs_cfg.sm_bonding?"ready":"ready (session)");
     else snprintf(status,sizeof status,"K99 %s",names[ui]);
+  }
+  // A full queue can lose the disconnect notification. Recover once drained.
+  if(events && ui!=RETRY && phase==RETRY && !uxQueueMessagesWaiting(events)){
+    sink(0,nullptr,0);ui=RETRY;changed=millis();
+    strcpy(status,"K99 retrying");dirty=true;
   }
   if(ui==RETRY && phase==RETRY && millis()-changed>2000 && conn==BLE_HS_CONN_HANDLE_NONE)scan();
   if((ui==PAIR||ui==PIN||ui==HID) && millis()-changed>60000 && phase==ui)fail(-5);

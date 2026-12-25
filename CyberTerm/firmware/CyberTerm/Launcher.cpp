@@ -9,7 +9,7 @@
 
 #include "Networks.h"
 namespace Launcher {
-static constexpr char version[]="V1.0";
+static constexpr char version[]="V1.1-dev";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, Address,
@@ -363,8 +363,9 @@ static void verifyServer(){
   }else go(pinned<0?Verify:Password);
 }
 static void online(){
+  if(ESP.getFreePsram()<256*1024){stop();return;}
   remote=new(std::nothrow) Terminal;
-  if(!remote || ESP.getFreePsram()<256*1024){stop();return;}
+  if(!remote){stop();return;}
   remote->begin(allocator);
   int i=Profiles::account(host.text,pendingLogin.port,user.text);
   Profiles::Login old{};
@@ -455,8 +456,8 @@ static void information(U8G2 *g){
   unsigned us=keyboardIntervalUs();
   snprintf(b,sizeof b,"BLE interval %u.%02u ms   SSH %s",us/1000,us%1000/10,remote?"active":"idle");
   label(g,154,b);
-  snprintf(b,sizeof b,"Heap free %u KiB   low %u KiB",unsigned(ESP.getFreeHeap()/1024),
-           unsigned(ESP.getMinFreeHeap()/1024));label(g,178,b);
+  snprintf(b,sizeof b,"Heap KiB  free %u  low %u  largest %u",unsigned(ESP.getFreeHeap()/1024),
+           unsigned(ESP.getMinFreeHeap()/1024),unsigned(ESP.getMaxAllocHeap()/1024));label(g,178,b);
   snprintf(b,sizeof b,"PSRAM free %u / %u KiB",unsigned(ESP.getFreePsram()/1024),
            unsigned(ESP.getPsramSize()/1024));label(g,198,b);
   static const unsigned appKiB=ESP.getSketchSize()/1024;
@@ -650,7 +651,8 @@ void draw(U8G2 *g){
       snprintf(buf,sizeof buf,"Free heap %u KiB   PSRAM %u KiB",
                unsigned(ESP.getFreeHeap()/1024),unsigned(ESP.getFreePsram()/1024));
       label(g,193,buf);
-      snprintf(buf,sizeof buf,"Lowest free heap since boot  %u KiB",unsigned(ESP.getMinFreeHeap()/1024));
+      snprintf(buf,sizeof buf,"Heap KiB  low %u  largest %u",unsigned(ESP.getMinFreeHeap()/1024),
+               unsigned(ESP.getMaxAllocHeap()/1024));
       label(g,213,buf);
       snprintf(buf,sizeof buf,"SSH stack minimum free  %u B",Remote::stackSpare());
       label(g,232,buf);

@@ -185,7 +185,7 @@ uint8_t ST7305_U8g2::u8x8_d_st7305_custom(u8x8_t *u8x8, uint8_t msg, uint8_t arg
   return 1;
 }
 
-void ST7305_U8g2::begin(uint8_t tile_buf_height, const u8g2_cb_t *rotation)
+bool ST7305_U8g2::begin(uint8_t tile_buf_height, const u8g2_cb_t *rotation)
 {
   pinMode(_dc, OUTPUT);
   pinMode(_cs, OUTPUT);
@@ -208,13 +208,14 @@ void ST7305_U8g2::begin(uint8_t tile_buf_height, const u8g2_cb_t *rotation)
   size_t buf_sz = ST7305_BUFFER_ROW_BYTES * tbh;
   _my_buf = (uint8_t *)malloc(buf_sz);
   if (!_my_buf) {
-    return;
+    return false;
   }
   memset(_my_buf, 0, buf_sz);
 
   u8g2_SetupBuffer(u, _my_buf, tbh, u8g2_ll_hvline_vertical_top_lsb, rotation);
   u8g2_InitDisplay(u);
   u8g2_SetPowerSave(u, 0);
+  return true;
 }
 
 void ST7305_U8g2::fullInit()

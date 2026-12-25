@@ -2,14 +2,18 @@
 #include <map>
 struct Preferences {
   std::map<std::string,std::string> bytes;
+  unsigned recordReads=0;
+  bool failWrite=false,failRemove=false;
   bool begin(const char*,bool){return true;}
   bool isKey(const char *k){return bytes.count(k)!=0;}
   size_t getBytes(const char *k,void *v,size_t n){
     if(!isKey(k) || bytes.at(k).size()!=n)return 0;
+    if(k[0]=='w' || k[0]=='s')++recordReads;
     memcpy(v,bytes.at(k).data(),n);return n;
   }
   size_t putBytes(const char *k,const void *v,size_t n){
+    if(failWrite)return 0;
     bytes[k]=std::string((const char*)v,n);return n;
   }
-  bool remove(const char *k){return bytes.erase(k)==1;}
+  bool remove(const char *k){return !failRemove && bytes.erase(k)==1;}
 };
