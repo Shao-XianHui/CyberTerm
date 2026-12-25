@@ -18,7 +18,9 @@ bool btInUse(void) { return true; }
 static Preferences prefs;
 static ble_addr_t saved{};
 static bool haveSaved,storageOK,renewed;
-static constexpr char target[]="MCHOSE K99 5.0";
+static char peerName[33]="BLE HID keyboard";
+static char candidateName[33]{};
+static unsigned scanRounds=0;
 #include "KeyboardEvent.h"
 using namespace K99;
 static const char *names[]={"Starting","Scanning","Connecting","Pairing","Enter PIN","Finding HID","Connected","Retrying","Error"};
@@ -76,7 +78,7 @@ static void chooseBonding(){
 static int gap(struct ble_gap_event*,void*);
 static void scan(){
   ble_gap_disc_params p{};
-  p.itvl=80;p.window=60;
+  p.itvl=80;p.window=60;p.passive=0;
   if(phase!=SCAN)show(SCAN);
   int rc=ble_gap_disc(own,10000,&p,gap,nullptr);
   if(rc) show(RETRY,rc);
@@ -108,10 +110,13 @@ static void subscribe(){
     show(READY,subscriptions);
     ble_gap_conn_desc desc{};
     if(!ble_gap_conn_find(conn,&desc)){
+      if(candidateName[0])strlcpy(peerName,candidateName,sizeof peerName);
       if(storageOK && (!haveSaved || ble_addr_cmp(&saved,&desc.peer_id_addr))){
         saved=desc.peer_id_addr;
         haveSaved=prefs.putBytes("peer",&saved,sizeof saved)==sizeof saved;
+        prefs.putString("name",peerName);
       }
+      scanRounds=0;
       if(desc.conn_itvl<=12)return;
       ble_gap_upd_params p{};
       p.itvl_min=6;p.itvl_max=12;p.supervision_timeout=400;
@@ -156,17 +161,40 @@ static void discover(){
   int rc=ble_gattc_disc_svc_by_uuid(conn,&hid.u,service,nullptr);
   if(rc)fail(rc);
 }
+static bool isHidKeyboardAdv(const ble_hs_adv_fields &f){
+  // Exclude non-keyboard HID peripherals (mouse, joystick, gamepad).
+  if(f.appearance_is_present){
+    if(f.appearance==0x03C2 || f.appearance==0x03C3 || f.appearance==0x03C4)return false;
+    if(f.appearance==0x03C1)return true;
+  }
+  for(int i=0;i<f.num_uuids16;i++){
+    if(ble_uuid_u16(&f.uuids16[i].u)==0x1812)return true;
+  }
+  return false;
+}
 static int gap(ble_gap_event *e,void*){
   switch(e->type){
     case BLE_GAP_EVENT_DISC:{
       ble_hs_adv_fields f{};
       if(phase!=SCAN)break;
-      bool known=haveSaved && !ble_addr_cmp(&saved,&e->disc.addr) && e->disc.event_type<=1;
+      bool usable=e->disc.event_type==BLE_HCI_ADV_RPT_EVTYPE_ADV_IND ||
+                  e->disc.event_type==BLE_HCI_ADV_RPT_EVTYPE_DIR_IND ||
+                  e->disc.event_type==BLE_HCI_ADV_RPT_EVTYPE_SCAN_RSP;
+      if(!usable)break;
+      bool known=haveSaved && !ble_addr_cmp(&saved,&e->disc.addr);
+      int parsed=ble_hs_adv_parse_fields(&f,e->disc.data,e->disc.length_data);
       if(!known){
-        if(ble_hs_adv_parse_fields(&f,e->disc.data,e->disc.length_data)||!f.name)break;
+        // Prefer the previously saved keyboard during the first scan round;
+        // if absent (or no saved keyboard), accept any generic BLE HID keyboard.
+        if(haveSaved && scanRounds<1)break;
+        if(parsed || !isHidKeyboardAdv(f))break;
+      }
+      candidateName[0]=0;
+      if(!parsed && f.name && f.name_len){
         int n=f.name_len;
         while(n && (f.name[n-1]==0||f.name[n-1]==' '))n--;
-        if(n!=sizeof(target)-1 || memcmp(f.name,target,n))break;
+        if(n>32)n=32;
+        memcpy(candidateName,f.name,n);candidateName[n]=0;
       }
       auto addr=e->disc.addr;
       show(CONNECT);ble_gap_disc_cancel();
@@ -174,7 +202,9 @@ static int gap(ble_gap_event *e,void*){
       if(rc)show(RETRY,rc);
       break;
     }
-    case BLE_GAP_EVENT_DISC_COMPLETE:if(phase==SCAN)scan();break;
+    case BLE_GAP_EVENT_DISC_COMPLETE:
+      if(phase==SCAN){++scanRounds;scan();}
+      break;
     case BLE_GAP_EVENT_CONNECT:{
       if(e->connect.status){show(RETRY,e->connect.status);break;}
       renewed=false;total=0;
@@ -196,9 +226,14 @@ static int gap(ble_gap_event *e,void*){
     case BLE_GAP_EVENT_PASSKEY_ACTION:{
       ble_sm_io io{};
       io.action=e->passkey.params.action;
-      if(io.action!=BLE_SM_IOACT_DISP){fail(-2);break;}
-      io.passkey=esp_random()%1000000;
-      show(PIN,io.passkey);
+      if(io.action==BLE_SM_IOACT_DISP){
+        io.passkey=esp_random()%1000000;
+        show(PIN,io.passkey);
+      }else if(io.action==BLE_SM_IOACT_NUMCMP){
+        io.numcmp_accept=1;
+      }else if(io.action!=BLE_SM_IOACT_NONE){
+        fail(-2);break;
+      }
       int rc=ble_sm_inject_io(conn,&io);
       if(rc)fail(rc);
       break;
@@ -240,17 +275,21 @@ static void synced(){
 static void host(void*){nimble_port_run();nimble_port_freertos_deinit();}
 
 static State ui=INIT;
-static char status[52]="K99 starting";
+static char status[52]="BT starting";
 static uint32_t changed;
 void startKeyboard(){
   storageOK=prefs.begin("k99probe",false);
   haveSaved=storageOK && prefs.getBytesLength("peer")==sizeof saved &&
     prefs.getBytes("peer",&saved,sizeof saved)==sizeof saved;
+  if(haveSaved){
+    String n=prefs.getString("name","");
+    if(n.length())strlcpy(peerName,n.c_str(),sizeof peerName);
+  }
   events=xQueueCreate(queueDepth,sizeof(Event));
   if(!events||nimble_port_init()!=0){
     if(events)vQueueDelete(events);
     events=nullptr;
-    strcpy(status,"K99 init failed");return;
+    strcpy(status,"BT init failed");return;
   }
   ble_hs_cfg.sync_cb=synced;
   ble_hs_cfg.sm_io_cap=BLE_HS_IO_DISPLAY_ONLY;
@@ -262,12 +301,29 @@ void startKeyboard(){
   nimble_port_freertos_init(host);
 }
 const char *keyboardStatus(){return status;}
+const char *keyboardName(){return peerName;}
 static uint32_t reportAt;
 uint32_t keyboardReportAt(){return reportAt;}
 bool keyboardReady(){return ui==READY && phase==READY;}
 bool keyboardReconnect(){
   // The existing disconnect handler restarts discovery without deleting bonds.
   return keyboardReady() && !ble_gap_terminate(conn,BLE_ERR_REM_USER_CONN_TERM);
+}
+bool keyboardForget(){
+  if(haveSaved){
+    ble_store_util_delete_peer(&saved);
+    if(storageOK){prefs.remove("peer");prefs.remove("name");}
+    haveSaved=false;
+  }
+  strlcpy(peerName,"BLE HID keyboard",sizeof peerName);
+  candidateName[0]=0;scanRounds=0;
+  uint16_t handle=conn.load();
+  if(handle!=BLE_HS_CONN_HANDLE_NONE){
+    return !ble_gap_terminate(handle,BLE_ERR_REM_USER_CONN_TERM);
+  }
+  if(phase==SCAN)ble_gap_disc_cancel();
+  scan();
+  return true;
 }
 unsigned keyboardIntervalUs(){
   ble_gap_conn_desc d{};
@@ -294,19 +350,19 @@ bool pollKeyboard(KeySink sink){
     }
     sink(0,nullptr,0);
     changed=millis();dirty=true;ui=e.state;
-    if(ui==PIN)snprintf(status,sizeof status,"K99 PIN %06d + Enter",e.value);
-    else if(ui==SCAN && lastFailure)snprintf(status,sizeof status,"K99 scan / %s %d",names[failedAt.load()],lastFailure.load());
-    else if(ui==READY)snprintf(status,sizeof status,"K99 %s",ble_hs_cfg.sm_bonding?"ready":"ready (session)");
-    else snprintf(status,sizeof status,"K99 %s",names[ui]);
+    if(ui==PIN)snprintf(status,sizeof status,"BT PIN %06d + Enter",e.value);
+    else if(ui==SCAN && lastFailure)snprintf(status,sizeof status,"BT scan / %s %d",names[failedAt.load()],lastFailure.load());
+    else if(ui==READY)snprintf(status,sizeof status,"BT %s",ble_hs_cfg.sm_bonding?"ready":"ready (session)");
+    else snprintf(status,sizeof status,"BT %s",names[ui]);
   }
   // A full queue can lose the disconnect notification. Recover once drained.
   if(events && ui!=RETRY && phase==RETRY && !uxQueueMessagesWaiting(events)){
     sink(0,nullptr,0);ui=RETRY;changed=millis();
-    strcpy(status,"K99 retrying");dirty=true;
+    strcpy(status,"BT retrying");dirty=true;
   }
   if(ui==RETRY && phase==RETRY && millis()-changed>2000 && conn==BLE_HS_CONN_HANDLE_NONE)scan();
   if((ui==PAIR||ui==PIN||ui==HID) && millis()-changed>60000 && phase==ui)fail(-5);
-  if(dropped.exchange(0)){sink(0,nullptr,0);strcpy(status,"K99 input overrun");dirty=true;}
+  if(dropped.exchange(0)){sink(0,nullptr,0);strcpy(status,"BT input overrun");dirty=true;}
   return dirty;
 }
 

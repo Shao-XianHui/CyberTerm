@@ -21,12 +21,23 @@ struct Login {
   uint32_t order=0;
   char host[97]{},user[49]{},finger[56]{},password[97]{};
   uint16_t port=0;
+  static constexpr char KeyMarker[]="\x01key";
+  bool usesKey()const{return !strcmp(password,KeyMarker);}
   bool valid()const{
     return *host && !host[96] && *user && !user[48] && port &&
            !finger[55] && strlen(finger)==50 && !strncmp(finger,"SHA256:",7) &&
            *password && !password[96];
   }
   ~Login(){wipe(password,sizeof password);}
+};
+struct DeviceKey {
+  char pem[512]{},pub[128]{},finger[56]{};
+  bool valid()const{
+    return *pem && !pem[511] && *pub && !pub[127] &&
+           !strncmp(pub,"ssh-ed25519 ",12) &&
+           !finger[55] && strlen(finger)==50 && !strncmp(finger,"SHA256:",7);
+  }
+  ~DeviceKey(){wipe(pem,sizeof pem);}
 };
 static Preferences db;
 static bool ready,damaged;
@@ -140,6 +151,39 @@ static List<Login,5,'s'> ssh;
 inline void begin(){
   ready=db.begin("ctprofiles",false);damaged=false;
   wifi.load();ssh.load();
+}
+inline bool soundEnabled(){
+  if(!ready)return false;
+  uint8_t value=0;
+  return db.isKey("snd1") && db.getBytes("snd1",&value,1)==1 && value==1;
+}
+inline bool saveSound(bool on){
+  if(!ready)return false;
+  uint8_t value=on?1:0;
+  if(db.putBytes("snd1",&value,1)!=1)return false;
+  uint8_t verify=2;
+  return db.getBytes("snd1",&verify,1)==1 && verify==value;
+}
+inline bool readKey(DeviceKey &k){
+  if(!ready || !db.isKey("k10"))return false;
+  Sealed<DeviceKey> blob{};
+  return db.getBytes("k10",&blob,sizeof blob)==sizeof blob &&
+         blob.crypt("k10",k,false) && k.valid();
+}
+inline bool hasKey(){
+  DeviceKey k{};
+  return readKey(k);
+}
+inline bool saveKey(DeviceKey &k){
+  if(!ready || !k.valid())return false;
+  Sealed<DeviceKey> blob{};
+  if(!blob.crypt("k10",k,true) || db.putBytes("k10",&blob,sizeof blob)!=sizeof blob)return false;
+  DeviceKey verify{};
+  return readKey(verify) && !strcmp(verify.finger,k.finger);
+}
+inline bool eraseKey(){
+  if(!ready)return false;
+  return !db.isKey("k10") || db.remove("k10");
 }
 inline int network(const char *name){
   for(int i=0;i<wifi.count;i++){

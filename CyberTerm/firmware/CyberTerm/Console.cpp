@@ -22,7 +22,7 @@ static VTermAllocatorFunctions allocator={allocate,release};
 
 static void drawCell(int row,int col,uint32_t cell){
   if(!cell)return; // second half of a double-width glyph
-  int x=8*col,y=row*16,w=(cell&Terminal::Wide)?16:8;
+  int x=8*col,y=12+row*16,w=(cell&Terminal::Wide)?16:8;
   bool inv=bool(cell&Terminal::Reverse)^bool(cell&Terminal::Cursor);
   uint32_t cp=cell&Terminal::Glyph;
   g->setDrawColor(inv);
@@ -79,22 +79,22 @@ static void render(){
   }
   previousCursor=cursor;
   if(barDirty){
-    g->setDrawColor(1);g->drawBox(0,288,400,12);
+    g->setDrawColor(1);g->drawBox(0,0,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
-    g->drawStr(3,298,view==Launcher::Ssh?"SSH 50x18  F12":
+    g->drawStr(3,10,view==Launcher::Ssh?"SSH 50x18  F12":
               (haveHost?"TTY 50x18  F12":"TTY waiting F12"));
-    g->drawStr(105,298,Launcher::inputStatus());
-    g->drawStr(284,298,Launcher::wifiStatus());
+    g->drawStr(105,10,Launcher::inputStatus());
+    g->drawStr(268,10,Launcher::wifiStatus());
+    g->drawStr(364,10,Launcher::clockText());
     g->setDrawColor(1);
   }
   if(span>250)g->sendBuffer();
   else {
     for(int r=0;r<Terminal::rows;r++)if(right[r]){
-      int first=(300-16*(r+1))/8;
-      int end=(300-16*r+7)/8;
-      g->updateDisplayArea(first,left[r],end-first,right[r]-left[r]);
+      int first=(288-16*(r+1))/8;
+      g->updateDisplayArea(first,left[r],2,right[r]-left[r]);
     }
-    if(barDirty)g->updateDisplayArea(0,0,2,50);
+    if(barDirty)g->updateDisplayArea(36,0,2,50);
   }
   dirty=barDirty=false;
   Launcher::frameSent();
@@ -120,11 +120,18 @@ static void switchInput(bool pc){
   memset(tx,0,sizeof tx);sent=used=0;
   barDirty=true;
 }
+static bool usbAttached(){
+#if defined(ARDUINO_USB_MODE) && !ARDUINO_USB_MODE
+  return bool(Serial);
+#else
+  return Serial.isPlugged();
+#endif
+}
 static void pollUserKey(){
   static uint32_t pressedAt,unpluggedAt;
   static bool down,handled,offline;
   uint32_t now=millis();
-  bool plugged=Serial.isPlugged();
+  bool plugged=usbAttached();
   if(!plugged && Launcher::pcMode()){
     if(!offline){offline=true;unpluggedAt=now;}
     if(now-unpluggedAt>=250)switchInput(false);
@@ -155,8 +162,10 @@ static void transmit(){
 }
 void startConsole(){
   pinMode(userKey,INPUT_PULLUP);
-  Serial.setRxBufferSize(32768);
+  Serial.setRxBufferSize(4096);
+#if !defined(ARDUINO_USB_MODE) || ARDUINO_USB_MODE
   Serial.setTxBufferSize(2048);
+#endif
   Serial.begin(115200);
   Serial.setDebugOutput(false);
   Serial.setTxTimeoutMs(0);

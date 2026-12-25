@@ -1,12 +1,13 @@
 # PowerShell 7. With no arguments this command only checks the PC.
 [CmdletBinding()]
 param(
-    [ValidateSet('Init','Doctor','Build','Test','SshTest','Replay','Plan','Status','Flash','Install','Capture','PairShots','Release','CheckReleases')]
+    [ValidateSet('Init','Doctor','Build','Test','SshTest','Replay','Plan','Status','Flash','FlashDirect','Install','Capture','PairShots','Release','CheckReleases')]
     [string]$Action='Doctor',
     [string]$Python,
     [switch]$WithX5,
     [switch]$BuildOnly,
-    [string]$Version
+    [string]$Version,
+    [string]$Port
 )
 $ErrorActionPreference='Stop'
 $oldPath=$env:Path
@@ -15,6 +16,7 @@ Push-Location $PSScriptRoot
 try {
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
     if (($Action -eq 'Release') -ne [bool]$Version) { throw 'Use -Version only with Release, e.g. Release -Version V0.6' }
+    if (($Action -eq 'FlashDirect') -ne [bool]$Port) { throw 'Use -Port only with FlashDirect, e.g. FlashDirect -Port COM11' }
     if ($Action -notin 'Doctor','Plan','Status','CheckReleases') {
         $tempDir=(New-Item -ItemType Directory -Force -Path "$PSScriptRoot\.cyberterm\tmp").FullName
         foreach ($key in 'TEMP','TMP','TMPDIR') {
@@ -67,6 +69,11 @@ try {
             Write-Output "RNDIS #$($card.ifIndex) $($card.Status) $ip"
             if ($ip -notcontains '192.168.128.100') { Write-Warning 'Check X5 link address before SSH. No network settings changed.' }
         }
+        return
+    }
+    if ($Action -eq 'FlashDirect') {
+        Invoke-CyberTermTool plan
+        & .\CyberTerm\tools\direct-flash.ps1 -Port $Port -Python $Python
         return
     }
     if ($Action -in 'Build','Flash') {

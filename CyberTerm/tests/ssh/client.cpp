@@ -6,11 +6,14 @@ static unsigned cellReads;
 #undef vterm_screen_get_cell
 #include "SerialKeys.h"
 #include "io_test.h"
-const char *keyboardStatus(){return "K99 ready";}
+const char *keyboardStatus(){return "BT ready";}
+const char *keyboardName(){return "Generic BLE KB";}
 uint32_t keyboardReportAt(){return micros();}
 static bool shared;
+static unsigned btForgot;
 bool keyboardReady(){return true;}
 bool keyboardReconnect(){return true;}
+bool keyboardForget(){++btForgot;return true;}
 void keyboardShareRadio(bool share){shared=share;}
 unsigned keyboardIntervalUs(){return shared?22500:7500;}
 using namespace Launcher;
@@ -70,7 +73,7 @@ int main(int argc,char **argv){
   ESP.freePsram=8000000;
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.1-dev")!=string::npos);
+  draw(&screen);assert(screen.text.find("CyberTermV1.1")!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==Home);
   draw(&screen);
@@ -84,9 +87,11 @@ int main(int argc,char **argv){
   assert(setPcMode(false) && !*secret.text && page==Home);
   puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
   tap(69);tap(33);assert(page==Info);draw(&screen);
-  assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("MCHOSE")!=string::npos);
+  assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("Generic BLE KB")!=string::npos);
   tap(41);tap(32);assert(page==Bluetooth);tap(21);assert(page==Reconnect);
-  tap(28);tap(41);tap(31);assert(page==Wireless);
+  tap(28);assert(page==Bluetooth);tap(9);assert(page==ForgetBt);
+  tap(28);assert(page==Bluetooth && btForgot==1);
+  tap(41);tap(31);assert(page==Wireless);
   tap(40);waitFor(Networks);tap(40);assert(page==WifiPass);
   typeText("discard");keyboardLost();
   assert(page==Wireless && !secret.text[0]);
@@ -173,6 +178,44 @@ int main(int argc,char **argv){
   assert(!usb.pending());
   tap(40);tap(76);tap(17);assert(Profiles::ssh.count==1);
   tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
+  // Ed25519 device key generation, QR encoding, encrypted NVS storage, and SSH public-key login.
+  assert(page==Accounts);
+  tap(14);assert(page==KeyInfo && !keyLoaded); // K -> SSH KEY
+  tap(10);assert(keyLoaded && keyQr && keyQr->size>=37); // G -> generate Ed25519 key
+  draw(&screen);assert(screen.text.find("Ed25519 key")!=string::npos);
+  for(const auto &kv:Profiles::db.bytes){
+    assert(kv.second.find("OPENSSH PRIVATE KEY")==string::npos);
+  }
+  tap(41);assert(page==Accounts);
+  // Create a key-authenticated account and connect ("keyauth").
+  tap(17);assert(page==Address);
+  host.set("127.0.0.1");port.set(argv[1]);user.set("demo");
+  focus=3;tap(79);assert(useKeyAuth);
+  tap(40);waitFor(Verify);
+  tap(28);waitFor(Shell); // Y trusts host key and immediately authenticates with Ed25519 key
+  shell().sendKey(0,0,'t');shell().sendKey(0,0,'o');shell().sendKey(0,0,'p');shell().sendKey(40,0,'\r');
+  for(int i=0;i<500;i++){
+    poll();assert(page==Shell);
+    if((shell().cell(0,1)&Terminal::Glyph)=='K')break;
+    Sleep(10);
+  }
+  assert((shell().cell(0,0)&Terminal::Glyph)=='O' && (shell().cell(0,1)&Terminal::Glyph)=='K');
+  tap(69);assert(page==Settings);
+  draw(&screen);assert(screen.text.find("Install device SSH key")!=string::npos);
+  tap(14);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys")); // F12 -> K
+  keyCmdOff=keyCmdLen=0; // don't send extra bytes into the strict loopback server fixture
+  tap(69);tap(7);waitFor(Notice); // F12 -> D disconnect
+  tap(40);assert(page==Accounts && Profiles::ssh.count==1);
+  tap(12);assert(page==Details);draw(&screen);
+  assert(screen.text.find("Auth SSH Key")!=string::npos);
+  // Reconnect saved key account when server rejects public key ("keydenied").
+  tap(40);waitFor(Notice);
+  assert(strstr(message,"key authentication failed"));
+  tap(40);assert(page==Accounts);
+  tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
+  tap(14);tap(76);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
+  tap(41);assert(page==Accounts);
+  puts("PASS Ed25519 device key, QR code, encrypted NVS, key login and key rejection");
   for(int i=0;i<5;i++){
     snprintf(record.user,sizeof record.user,"account-%d",i);
     assert(Profiles::ssh.put(-1,record));
@@ -219,5 +262,65 @@ int main(int argc,char **argv){
   Profiles::db.bytes["w10"][15]^=1;Profiles::begin();
   assert(Profiles::damaged && Profiles::wifi.count==5 && Profiles::network("loopback")==-1);
   puts("PASS encrypted storage, saved sign-in, host pinning, deletion and invalid data");
+  // NTP top clock: "--:--" before sync, UTC+8 HH:mm, midnight rollover, idle no-op, offline ticking.
+  Clock::simReset();
+  Clock::poll(false);
+  assert(!strcmp(Clock::text(),"--:--") && !Clock::consumeChanged());
+  Clock::poll(true);Clock::poll(true);
+  assert(Clock::startCalls==1 && !strcmp(Clock::text(),"--:--"));
+  // 2026-12-25 15:59:30 UTC == 2026-12-25 23:59:30 UTC+8
+  Clock::simSync(1798214370);
+  Clock::poll(true);
+  assert(!strcmp(Clock::text(),"23:59") && Clock::consumeChanged());
+  Clock::poll(true);
+  assert(!Clock::consumeChanged()); // same minute must not trigger redraw
+  Clock::simAdvanceSeconds(40); // cross midnight while offline
+  Clock::poll(false);
+  assert(!strcmp(Clock::text(),"00:00") && Clock::consumeChanged());
+  Launcher::page=Launcher::Home;draw(&screen);
+  assert(screen.text.find("00:00")!=string::npos);
+  puts("PASS NTP top clock: unsynced placeholder, UTC+8 rollover, idle stability and offline ticking");
+  // Optional operation tones: muted by default without init, persist in NVS, silent in TTY/password, error on write failure.
+  Sound::simReset();
+  Profiles::db.bytes.erase("snd1");
+  Profiles::begin();
+  Launcher::begin(nullptr);
+  assert(!Sound::isEnabled() && !Sound::inited);
+  Launcher::page=Launcher::Home;
+  tap(69);assert(page==Settings);
+  draw(&screen);assert(screen.text.find("5   Sound: Off")!=string::npos);
+  tap(34); // '5' -> enable sound, plays Confirm audition and saves to NVS
+  assert(Sound::isEnabled() && Sound::inited && Sound::lastTone==Sound::Confirm && Sound::playCount==1);
+  draw(&screen);assert(screen.text.find("5   Sound: On")!=string::npos);
+  // Reboot preserves Sound: On.
+  Sound::simReset();
+  Launcher::begin(nullptr);
+  assert(Sound::isEnabled());
+  // Menu move & back tones; TTY typing and password typing must stay silent.
+  Launcher::page=Launcher::Settings;
+  unsigned beforeMove=Sound::playCount;
+  tap(81);assert(Sound::lastTone==Sound::Move && Sound::playCount==beforeMove+1);
+  unsigned beforePassword=Sound::playCount;
+  Launcher::page=Launcher::Password;
+  typeText("secret123");
+  assert(Sound::playCount==beforePassword);
+  secret.clear();
+  Launcher::page=Launcher::Cable;
+  unsigned beforeTty=Sound::playCount;
+  tap(4);
+  assert(Sound::playCount==beforeTty);
+  // Muting immediately stops and clears pending tone; NVS write failure still applies with hint.
+  Launcher::page=Launcher::Settings;
+  Profiles::db.failWrite=true;
+  tap(34);
+  Profiles::db.failWrite=false;
+  assert(!Sound::isEnabled() && Sound::stopCount>=1 && Sound::pendingTone==Sound::None);
+  assert(strstr(hint,"not saved"));
+  // Hardware init failure degrades gracefully to silent operation.
+  Sound::simReset();Sound::failed=true;
+  Sound::setEnabled(true);Sound::play(Sound::Confirm);
+  assert(Sound::isEnabled() && Sound::playCount==0);
+  Sound::simReset();
+  puts("PASS operation sound: default muted, NVS persistence, UI feedback, TTY/password silence and fault handling");
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

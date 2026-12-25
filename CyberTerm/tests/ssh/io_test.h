@@ -52,9 +52,16 @@ static void testRefresh(){
     return reads;
   };
   frame("\x1b[2J\x1b[H");
-  unsigned single=frame("a"), jump=frame("\x1b[18;1H");
+  g->areas.clear();
+  unsigned single=frame("a");
+  assert(g->areas.size()==1 && g->areas[0].x==34 && g->areas[0].w==2);
+  g->areas.clear();
+  unsigned jump=frame("\x1b[18;1H");
+  assert(g->areas.size()==2 && g->areas[0].x==34 && g->areas[1].x==0 && g->areas[1].w==2);
+  g->areas.clear();
   barDirty=true;
   unsigned bar=frame("");
+  assert(g->areas.size()==1 && g->areas[0].x==36 && g->areas[0].w==2 && g->areas[0].h==50);
   frame("\x1b[?25l");frame("\x1b[?25h");
   frame("\x1b[?1049h\x1b[H\x1b[7mwide \xe5");
   frame("\xbe\xae\xe9\x9b\xaa\x1b[0m");

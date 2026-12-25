@@ -31,8 +31,14 @@ class Server(paramiko.ServerInterface):
             return paramiko.AUTH_SUCCESSFUL
         return paramiko.AUTH_FAILED
 
+    def check_auth_publickey(self, username, key):
+        self.attempts += 1
+        if self.case == "keyauth" and username == "demo" and key.get_name() == "ssh-ed25519":
+            return paramiko.AUTH_SUCCESSFUL
+        return paramiko.AUTH_FAILED
+
     def get_allowed_auths(self, username):
-        return "password"
+        return "publickey,password"
 
     def check_channel_request(self, kind, channel_id):
         return paramiko.OPEN_SUCCEEDED if kind == "session" else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
@@ -53,11 +59,11 @@ def exercise(listener, case, key):
         transport.add_server_key(key)
         transport.start_server(server=check)
         channel = transport.accept(6)
-        if case in ("shell", "disconnect"):
+        if case in ("shell", "disconnect", "keyauth"):
             assert channel and check.shell.wait(3)
             assert check.pty == (b"xterm", 50, 18)
             channel.settimeout(5)
-            if case == "shell":
+            if case in ("shell", "keyauth"):
                 command = b""
                 while len(command) < 4:
                     data = channel.recv(16)
@@ -86,7 +92,7 @@ def main():
         args = [str(Path("ssh-test.exe").resolve()), str(listener.getsockname()[1]), fingerprint]
         proc = subprocess.Popen(args)
         try:
-            for case in ("shell", "denied", "cancel", "disconnect", "changed"):
+            for case in ("shell", "denied", "cancel", "disconnect", "changed", "keyauth", "keydenied"):
                 exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key)
             assert proc.wait(timeout=8) == 0
         finally:

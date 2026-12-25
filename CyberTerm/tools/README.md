@@ -17,6 +17,7 @@
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
 | `.\cyberterm.ps1 Flash` | 重新构建，通过 X5 更新应用区并做双向光标应答测试 | 写板端，临时暂停空闲的项目 getty |
+| `.\cyberterm.ps1 FlashDirect -Port COM11` | 电脑直连安全写入当前已构建应用：1200 bps 自动进下载模式、只读校验分区表、仅写 `0x10000` 保留 NVS | 写直连板端（需先关闭 PuTTY） |
 | `.\cyberterm.ps1 Install` | 安装 udev 规则和 systemd 登录模板 | 修改 X5 系统配置，拒绝覆盖不同版本 |
 | `.\cyberterm.ps1 Capture` | 已确认画面适合拍摄时抓取一帧，允许 top、htop、vi、vim、vim.basic、nano、less | 摄像头及本地、X5 文件 |
 | `.\cyberterm.ps1 PairShots` | 要求前台运行 top，间隔至少四秒抓两张，分别核验 | 同上 |

@@ -111,3 +111,27 @@ class Tools(unittest.TestCase):
     def test_sftp_mismatch(self):
         with patch.object(ct,"run",side_effect=["/root/cyberterm-stage.abcd1234","wrong"]):
             with self.assertRaises(RuntimeError):ct.stage(MagicMock(),{"CyberTerm.bin":b"data"})
+
+    def test_release_fqbn_modes(self):
+        import json, release
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = Path(tmp)
+            elf = bdir / "CyberTerm.ino.elf"
+            elf.write_bytes(b"fake-elf")
+            img = bytearray(256)
+            img[176:208] = bytes.fromhex(ct.digest(b"fake-elf"))
+            opts = bdir / "build.options.json"
+            plat = bdir / "data/packages/esp32/hardware/esp32/3.3.12/platform.txt"
+            plat.parent.mkdir(parents=True, exist_ok=True)
+            plat.write_text("recipe.size.regex=^(?:\\.text)\\s+([0-9]+).*\n"
+                            "recipe.size.regex.data=^(?:\\.data)\\s+([0-9]+).*\n", encoding="utf-8")
+            fake_size = ".text 1000 0\n.data 200 0\n"
+            for mode in ("hwcdc", "default"):
+                opts.write_text(json.dumps({"fqbn": f"esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB,USBMode={mode},CDCOnBoot=cdc"}), encoding="utf-8")
+                with patch.object(ct, "BUILD", bdir), patch.object(ct, "LOCAL", bdir), \
+                        patch("subprocess.check_output", return_value=fake_size):
+                    self.assertEqual(release.build_metrics(bytes(img)), [1000, 200])
+            opts.write_text(json.dumps({"fqbn": "esp32:esp32:esp32c3:USBMode=hwcdc"}), encoding="utf-8")
+            with patch.object(ct, "BUILD", bdir), patch.object(ct, "LOCAL", bdir), \
+                    self.assertRaisesRegex(RuntimeError, "Unexpected board"):
+                release.build_metrics(bytes(img))

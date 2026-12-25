@@ -118,8 +118,12 @@ try {
         $Sketch = "$env:ARDUINO_DIRECTORIES_USER\examples\$Sketch"
     }
     $Sketch = (Resolve-Path -LiteralPath $Sketch).Path.Replace("$PSScriptRoot\","$drive\")
+    $fqbn = $board.fqbn
     $build = Join-Path $root "build\$(Split-Path $Sketch -Leaf)"
-    $options = @("compile","--fqbn",$board.fqbn,"--build-path",$build,"--jobs","8")
+    if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
+        $fqbn = $fqbn -replace 'USBMode=hwcdc', 'USBMode=default'
+    }
+    $options = @("compile","--fqbn",$fqbn,"--build-path",$build,"--jobs","8")
     if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
         $ssh=Join-Path $root 'libraries\ssh-client\LibSSH_ESP32-5.10.0'
         if (!(Test-Path "$ssh\client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }

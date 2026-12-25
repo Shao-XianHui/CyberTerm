@@ -61,8 +61,13 @@ def build_metrics(image):
     elf = ct.BUILD / "CyberTerm.ino.elf"
     ct.check(ct.digest(elf.read_bytes()) == image[176:208].hex(), "ELF and image differ")
     opts = json.loads((ct.BUILD / "build.options.json").read_text(encoding="utf-8"))
-    ct.check(opts["fqbn"] == "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,FlashMode=qio,"
-             "PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc", "Unexpected board")
+    allowed_fqbns = {
+        "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,FlashMode=qio,"
+        "PartitionScheme=app3M_fat9M_16MB,USBMode=hwcdc,CDCOnBoot=cdc",
+        "esp32:esp32:esp32s3:FlashSize=16M,PSRAM=opi,FlashMode=qio,"
+        "PartitionScheme=app3M_fat9M_16MB,USBMode=default,CDCOnBoot=cdc",
+    }
+    ct.check(opts["fqbn"] in allowed_fqbns, "Unexpected board")
     packages = ct.LOCAL / "data/packages/esp32"
     size = packages / "tools/esp-x32/2601/bin/xtensa-esp-elf-size.exe"
     output = subprocess.check_output([str(size), "-A", elf.name], cwd=ct.BUILD, text=True)

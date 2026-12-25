@@ -2,13 +2,13 @@
 
 微雪 ESP32-S3-RLCD-4.2 黑白反射屏上的独立字符终端。支持 K99 蓝牙键盘或 USB 笔记本键盘，可通过 Wi-Fi 直接登录 SSH，也可连接 Linux 主机使用本地串口终端。
 
-**[首次运行与参与开发](CONTRIBUTING.md)** · [已发布 V1.0](build/README.md) · [V1.1 优化计划](docs/V1.1.md)
+**[首次运行与参与开发](CONTRIBUTING.md)** · [已发布 V1.1](build/README.md) · [V1.1 迭代计划](docs/V1.1.md)
 
-当前源码为 [V1.1-dev 第一轮优化](docs/verification/V1.1-dev.md)，已通过离线回归和编译，待实机验证。联网 NTP 顶部时钟和可静音的操作提示音仍在计划中。稳定固件请使用上方 V1.0 发布镜像。
+当前正式版本为 [V1.1](build/README.md)（实测与资源记录见 [V1.1 验证记录](docs/verification/V1.1-dev.md)），在 V1.0 基础上新增按变化刷新与片内内存优化、NTP 顶部时钟与顶栏布局、ES8311 可静音操作提示音、通用 BLE HID 蓝牙键盘支持、TinyUSB CDC（关闭 PuTTY 不再重启）以及 Ed25519 SSH 公钥登录（屏幕二维码展示 + 会话内 `F12 → K` 一键部署公钥）。
 
-[V1.0 操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 F12 设置网络、蓝牙或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
+[操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 F12 设置网络、蓝牙、操作音或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
 
-[下载 V1.0 黑白屏应用固件](build/CyberTerm-V1.0.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
+[下载 V1.1 黑白屏应用固件](build/CyberTerm-V1.1.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
 
 **首次从 Git 检出**　使用 Windows x64、PowerShell 7、Git 和 Python 3.12，先在根目录运行 `.\cyberterm.ps1 Init`，然后运行 `.\cyberterm.ps1 Build`。仅编译可用 `Init -BuildOnly`，经 X5 开发可用 `Init -WithX5`。详见 [Windows 初始化、下载与解压目录](skills/cyberterm/references/windows-setup.md)。
 

@@ -19,9 +19,14 @@ description: 用于 CyberTerm Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固�
 
 ## 选择路径
 
-- V1.0 笔记本键盘模式见 `docs/独立联网终端.md`。电脑直连黑白屏时在首页长按 KEY 约 1 秒，底栏确认 PC keys / COM 后才在 PuTTY 输入。115200、8N1、无流控，关闭本地回显、行编辑和日志。USB 默认用于 Local TTY，不能根据主机发来的字节自动切换模式。连接 X5 时不要启用 PC 键盘。测试后先注销 SSH，再长按 KEY 退出并关闭 PuTTY。修改 SerialKeys.h、Console.cpp 或 Launcher.cpp 后跑 SshTest，验证默认 TTY 应答、按键序列、切换清理和拔线恢复。
+- V1.1 笔记本键盘模式见 `docs/独立联网终端.md`。V1.1 固件改用 TinyUSB CDC（`USBMode=default`），关闭 PuTTY 不会触发 ESP32-S3 硬件重启，且约 250 ms 后自动退出 PC 键盘模式。电脑直连黑白屏时在首页长按 KEY 约 1 秒，底栏确认 PC keys / COM 后才在 PuTTY 输入。115200、8N1、无流控，关闭本地回显、行编辑和日志。USB 默认用于 Local TTY，不能根据主机发来的字节自动切换模式。连接 X5 时不要启用 PC 键盘。PC 直连更新固件可使用 `.\cyberterm.ps1 FlashDirect -Port COMx`（自动 1200 bps 切下载模式、校验分区表、仅写 `0x10000` 保留 NVS）。修改 SerialKeys.h、Console.cpp 或 Launcher.cpp 后跑 SshTest。
 
-- V1.0 直连 Wi-Fi 和 SSH 时读工作区 `docs/独立联网终端.md`。首页 1 为本地 TTY，2 为远程 SSH。F12 菜单的 2 管理 Wi-Fi，3 管理 K99，4 查看机器信息，SSH 中 F12 → 1 查看延迟。检查 Launcher.cpp 的输入分流、Networks.h 的自动连接、Profiles.h 的持久化和 Remote.cpp 的会话清理。已存账号直接登录，先校验主机指纹。不要自动接受陌生主机密钥，不要把部署凭据用于屏端 SSH 或把密码写入日志、文档和仓库。更新应用保留 NVS，禁止用清空整个 NVS 代替删除单条记录。执行 SshTest 后另验冷启动、已存网络切换、账号登录和删除。V0.5 仍为 USB 基线，不能将桌面测试当作实机验收。
+- V1.1 直连 Wi-Fi、SSH 与扩展特性：
+  - 首页 1 为本地 TTY，2 为远程 SSH。F12 菜单：1 首页/SSH 延迟诊断、2 Wi-Fi、3 通用蓝牙键盘、4 机器信息、5 操作提示音开关（`Sound: Off / On`，ES8311 DAC 仅输出，独立 NVS 键 `snd1`，默认静音不初始化硬件，TTY/SSH 正文与密码输入静音）。
+  - 通用 BLE HID 键盘：`Keyboard.cpp` 匹配标准 HID Service UUID `0x1812` / Keyboard Appearance `0x03C1`（含 `SCAN_RSP`）并兼容 Passkey / Numeric Comparison / Just Works 配对，`F12 → 3 → F` 忘记旧键盘并扫描新键盘。ESP32-S3 硬件仅支持 BLE 4.0/5.0，不支持经典蓝牙 3.0（`BTHENUM`）。
+  - NTP 顶部时钟：`Clock.h` 联网异步 SNTP（UTC+8 `HH:mm`，未同步 `--:--`），TTY/SSH 状态栏位于顶部 `y=0..11`，正文 `y=12..299`（按 8 px tile 对齐）。
+  - SSH Ed25519 公钥登录：`Accounts → K` 生成/查看板端密钥（AES-256-GCM 存 NVS 键 `k10`）并以 `QrCode.h` 渲染公钥二维码；SSH 会话内按 `F12 → K` 一键幂等部署公钥到 `~/.ssh/authorized_keys` 并自动切换该账号为免密登录。
+  - 禁止自动接受陌生主机密钥，禁止把密码或私钥明文写入日志、文档和仓库。更新应用保留 NVS，禁止用清空整个 NVS 代替删除单条记录。执行 SshTest 后另验冷启动、已存网络切换、账号登录和删除。
 
 - 改固件先检查 `Terminal.h`、`Console.cpp`、`Keyboard.cpp` 中相关模块。用 `.\cyberterm.ps1 Test` 和 `.\cyberterm.ps1 Build` 验证。需要真实 top 数据时用 Replay。离线回放与实机结论分别说明。保留 X5Mini 和 K99Probe 实验供对照。
 - 板子经 X5 连接时，先 Doctor 再 Status。闪连电脑 192.168.128.100，X5 的 usb0 为 192.168.128.10。仅使用已信任的 known_hosts，优先 SSH 密钥或进程内凭据，不写密码到项目。若 RNDIS 为 169.254 地址，先查网卡和路由，隧道或回环 ping 成功不能证明设备在线。仅在获准修复闪连时调整已核对的接口。
@@ -30,6 +35,6 @@ description: 用于 CyberTerm Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固�
 
 ## 调试分界
 
-K99 → BLE HID → ESP32-S3 上的 libvterm → USB CDC → 系统 agetty/login/Bash。50 列 18 行，8×16 字格，底栏 12 像素。X5 无自研常驻桥接。ttyS0 是内核控制台，ttyACM 编号会变化，不能据此承诺早期启动日志。USB 正式端口只能承载用户输入和终端应答，禁用调试打印、按键记录和本地回显。不要同时启动 X5Mini、串口监视或 K99Probe。
+通用 BLE HID 键盘 → BLE HOGP → ESP32-S3 上的 libvterm → USB CDC（TinyUSB）/ Wi-Fi SSH。50 列 18 行，8×16 字格，顶栏 12 像素（`y=0..11`，正文 `y=12..299`）。X5 无自研常驻桥接。ttyS0 是内核控制台，ttyACM 编号会变化，不能据此承诺早期启动日志。USB 正式端口只能承载用户输入和终端应答，禁用调试打印、按键记录和本地回显。不要同时启动 X5Mini、串口监视或 K99Probe。
 
 K99 的 534 是本地主动断开，先查之前的失败；Pairing 8 曾由配对空间 3/3 且缺少 FULL 回调触发。保留已有 NVS，容量不足允许临时加密连接。K99 ready (session) 不保证断电恢复。多路报告逐来源跟踪，未解析数不等于丢键数。需要实验日志时参见 `CyberTerm/experiments/K99Probe/README.md`，只有板上明确运行该探针并已直连电脑时才能使用对应监听脚本。

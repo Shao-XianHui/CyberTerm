@@ -4,6 +4,7 @@ class U8G2;
 namespace Launcher {
 void begin(VTermAllocatorFunctions *allocator);
 const char *wifiStatus();
+const char *clockText();
 bool statusChanged();
 void keyboardLost();
 bool key(uint8_t usage,uint8_t mods,char printable);

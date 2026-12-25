@@ -13,8 +13,8 @@
 namespace Remote {
 static std::atomic<Phase> state{Idle};
 static std::atomic<unsigned> spare{0};
-static std::atomic<bool> stop{false},submitted{false};
-static char host[97],user[49],password[97],finger[56];
+static std::atomic<bool> stop{false},submitted{false},useKey{false};
+static char host[97],user[49],password[97],keyPem[512],finger[56];
 static unsigned port;
 static StreamBufferHandle_t rx,tx;
 // Tag one outgoing byte by stream offset, never by its value. The worker
@@ -46,8 +46,48 @@ const char *fingerprint(){return finger;}
 void cancel(){stop=true;}
 void authenticate(const char *secret){
   if(state!=CheckKey || submitted || stop)return;
+  useKey=false;
   strlcpy(password,secret,sizeof password);
   submitted=true;
+}
+void authenticateKey(const char *pem){
+  if(state!=CheckKey || submitted || stop)return;
+  useKey=true;
+  strlcpy(keyPem,pem,sizeof keyPem);
+  submitted=true;
+}
+bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut,size_t fingerLen){
+  bool active=state.load()!=Idle;
+  if(!active && ssh_init()!=SSH_OK)return false;
+  bool ok=false;
+  ssh_key priv=nullptr,pubkey=nullptr;
+  char *privB64=nullptr,*pubB64=nullptr,*fpText=nullptr;
+  unsigned char *hash=nullptr;
+  size_t hlen=0;
+  if(ssh_pki_generate(SSH_KEYTYPE_ED25519,0,&priv)==SSH_OK &&
+     ssh_pki_export_privkey_base64(priv,nullptr,nullptr,nullptr,&privB64)==SSH_OK &&
+     ssh_pki_export_privkey_to_pubkey(priv,&pubkey)==SSH_OK &&
+     ssh_pki_export_pubkey_base64(pubkey,&pubB64)==SSH_OK &&
+     ssh_get_publickey_hash(pubkey,SSH_PUBLICKEY_HASH_SHA256,&hash,&hlen)==SSH_OK){
+    fpText=ssh_get_fingerprint_hash(SSH_PUBLICKEY_HASH_SHA256,hash,hlen);
+    if(privB64 && pubB64 && fpText && strlen(privB64)<pemLen &&
+       strlen(fpText)==50 && !strncmp(fpText,"SHA256:",7) && strlen(fpText)<fingerLen){
+      int n=snprintf(pub,pubLen,"ssh-ed25519 %s cyberterm",pubB64);
+      if(n>12 && size_t(n)<pubLen){
+        strlcpy(pem,privB64,pemLen);
+        strlcpy(fingerOut,fpText,fingerLen);
+        ok=true;
+      }
+    }
+  }
+  if(privB64){wipe(privB64,strlen(privB64));ssh_string_free_char(privB64);}
+  if(pubB64)ssh_string_free_char(pubB64);
+  if(fpText)ssh_string_free_char(fpText);
+  if(hash)ssh_clean_pubkey_hash(&hash);
+  if(pubkey)ssh_key_free(pubkey);
+  if(priv)ssh_key_free(priv);
+  if(!active)ssh_finalize();
+  return ok;
 }
 size_t receive(void *data,size_t len){return xStreamBufferReceive(rx,data,len,0);}
 size_t writable(){return xStreamBufferSpacesAvailable(tx);}
@@ -157,9 +197,19 @@ static const char *connectShell(ssh_session s,ssh_channel &ch){
   }
   if(stop)return "SSH cancelled";
   state=SigningIn;
-  int auth=ssh_userauth_password(s,nullptr,password);
-  wipe(password,sizeof password);
-  if(auth!=SSH_AUTH_SUCCESS)return "SSH authentication failed";
+  int auth=SSH_AUTH_ERROR;
+  if(useKey){
+    ssh_key priv=nullptr;
+    int rc=ssh_pki_import_privkey_base64(keyPem,nullptr,nullptr,nullptr,&priv);
+    wipe(keyPem,sizeof keyPem);
+    if(rc==SSH_OK && priv)auth=ssh_userauth_publickey(s,nullptr,priv);
+    if(priv)ssh_key_free(priv);
+    if(auth!=SSH_AUTH_SUCCESS)return "SSH key authentication failed";
+  }else{
+    auth=ssh_userauth_password(s,nullptr,password);
+    wipe(password,sizeof password);
+    if(auth!=SSH_AUTH_SUCCESS)return "SSH authentication failed";
+  }
   if(stop)return "SSH cancelled";
   ch=ssh_channel_new(s);
   if(!ch || ssh_channel_open_session(ch)!=SSH_OK)return "SSH shell unavailable";
@@ -198,18 +248,19 @@ static void releaseBuffers(){
 bool start(const char *name,unsigned number,const char *login){
   if(state!=Idle)return false;
   strlcpy(host,name,sizeof host);strlcpy(user,login,sizeof user);port=number;
-  stop=false;submitted=false;spare=0;
+  stop=false;submitted=false;useKey=false;spare=0;
   queued=0;marker=UINT32_MAX;completed=0;
   rx=xStreamBufferCreate(4096,1);
   tx=xStreamBufferCreate(256,1);
   state=Connecting;
-  if(rx && tx && xTaskCreate(worker,"ssh",40*1024,nullptr,1,nullptr)==pdPASS)return true;
+  if(rx && tx && xTaskCreate(worker,"ssh",24*1024,nullptr,1,nullptr)==pdPASS)return true;
   releaseBuffers();state=Idle;
   return false;
 }
 const char *finish(){
   if(state!=Finished)return "SSH busy";
   wipe(password,sizeof password);
+  wipe(keyPem,sizeof keyPem);
   releaseBuffers();
   state=Idle;
   return result;
