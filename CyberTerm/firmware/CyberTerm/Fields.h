@@ -18,7 +18,20 @@ struct Field {
   }
   void edit(uint8_t key,uint8_t mods,char c,unsigned limit=96){
     unsigned n=strlen(text);
-    if(mods&0x11){if(key==24)clear();return;} // Ctrl+U
+    if(mods&0x11){
+      if(key==24){clear();return;} // Ctrl+U
+      if(key==4){pos=0;return;} // Ctrl+A
+      if(key==8){pos=n;return;} // Ctrl+E
+      if(key==14){text[pos]=0;return;} // Ctrl+K
+      if(key==11 && pos){memmove(text+pos-1,text+pos,n-pos+1);--pos;return;} // Ctrl+H
+      if(key==26 && pos){ // Ctrl+W: delete previous word
+        unsigned end=pos;
+        while(pos && text[pos-1]==' ')--pos;
+        while(pos && text[pos-1]!=' ')--pos;
+        memmove(text+pos,text+end,n-end+1);
+      }
+      return;
+    }
     if(mods&0x44)return;
     if(key==80 && pos){pos--;return;}
     if(key==79 && pos<n){pos++;return;}

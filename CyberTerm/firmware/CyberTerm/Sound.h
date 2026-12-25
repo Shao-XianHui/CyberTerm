@@ -53,11 +53,12 @@ static void setPa(bool on){
   if(on){
     writeReg(0x31,0x00); // unmute DAC
     digitalWrite(pinPa,HIGH);
-    // Feed silence while the class-D amplifier powers up (~35 ms) so short
-    // UI tones are never swallowed by amp turn-on muting or click pops.
-    writeSilence(35);
+    // DMA holds 4x128 frames (~32 ms) before blocking, and the Class-D amp
+    // (NS4150B) + ES8311 unmute ramp need ~100 ms to exit power-up mute.
+    // Feed 140 ms of silence so short 35 ms Move tones are never swallowed.
+    writeSilence(140);
   }else{
-    writeSilence(15);
+    writeSilence(40);
     digitalWrite(pinPa,LOW);
     writeReg(0x31,0x60); // mute DAC
   }
@@ -144,7 +145,7 @@ static bool playSegment(unsigned freqHz,unsigned ms,int16_t amp,uint32_t gen){
 }
 static void audioTask(void*){
   for(;;){
-    uint32_t waitMs=paActive?2000:portMAX_DELAY;
+    uint32_t waitMs=paActive?5000:portMAX_DELAY;
     ulTaskNotifyTake(pdTRUE,paActive?pdMS_TO_TICKS(waitMs):portMAX_DELAY);
     if(!enabled){
       pendingTone=None;
@@ -179,8 +180,8 @@ static void audioTask(void*){
     if(!enabled){
       setPa(false);
     }else if(ok){
-      // Drain DMA with short silence so the tail of the tone finishes cleanly.
-      writeSilence(30);
+      // Drain DMA (>32 ms) with silence so the tail of the tone finishes cleanly.
+      writeSilence(40);
     }
   }
 }

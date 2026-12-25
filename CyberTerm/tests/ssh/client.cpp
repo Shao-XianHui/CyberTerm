@@ -25,8 +25,8 @@ static void pcType(const char *s){
   while(*s)parser.feed(*s++,millis(),Launcher::key);
 }
 
-static void tap(uint8_t k){
-  uint8_t data[8]={0,0,k};
+static void tap(uint8_t k,uint8_t m=0){
+  uint8_t data[8]={m,0,k};
   usb.report(0,data,8,key);
   data[2]=0;
   usb.report(0,data,8,key);
@@ -73,7 +73,7 @@ int main(int argc,char **argv){
   ESP.freePsram=8000000;
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.1")!=string::npos);
+  draw(&screen);assert(screen.text.find("CyberTermV1.2")!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==Home);
   draw(&screen);
@@ -180,7 +180,7 @@ int main(int argc,char **argv){
   tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
   // Ed25519 device key generation, QR encoding, encrypted NVS storage, and SSH public-key login.
   assert(page==Accounts);
-  tap(14);assert(page==KeyInfo && !keyLoaded); // K -> SSH KEY
+  tap(14,2);assert(page==KeyInfo && !keyLoaded); // Shift+K -> SSH KEY
   tap(10);assert(keyLoaded && keyQr && keyQr->size>=37); // G -> generate Ed25519 key
   draw(&screen);assert(screen.text.find("Ed25519 key")!=string::npos);
   for(const auto &kv:Profiles::db.bytes){
@@ -202,7 +202,7 @@ int main(int argc,char **argv){
   assert((shell().cell(0,0)&Terminal::Glyph)=='O' && (shell().cell(0,1)&Terminal::Glyph)=='K');
   tap(69);assert(page==Settings);
   draw(&screen);assert(screen.text.find("Install device SSH key")!=string::npos);
-  tap(14);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys")); // F12 -> K
+  tap(14,2);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys")); // F12 -> Shift+K
   keyCmdOff=keyCmdLen=0; // don't send extra bytes into the strict loopback server fixture
   tap(69);tap(7);waitFor(Notice); // F12 -> D disconnect
   tap(40);assert(page==Accounts && Profiles::ssh.count==1);
@@ -213,7 +213,7 @@ int main(int argc,char **argv){
   assert(strstr(message,"key authentication failed"));
   tap(40);assert(page==Accounts);
   tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
-  tap(14);tap(76);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
+  tap(14,2);tap(76);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
   tap(41);assert(page==Accounts);
   puts("PASS Ed25519 device key, QR code, encrypted NVS, key login and key rejection");
   for(int i=0;i<5;i++){
@@ -322,5 +322,58 @@ int main(int argc,char **argv){
   assert(Sound::isEnabled() && Sound::playCount==0);
   Sound::simReset();
   puts("PASS operation sound: default muted, NVS persistence, UI feedback, TTY/password silence and fault handling");
+  // V1.2 Vi Normal mode, Command-line mode (:), :help, Scrollback in TTY, and Battery ADC.
+  Launcher::page=Launcher::Home;selected=0;
+  tap(13);assert(selected==1); // j -> down
+  tap(14);assert(selected==0); // k -> up
+  tap(10,2);assert(selected==1); // G -> bottom
+  tap(10);assert(selected==0); // g -> top
+  key(0,0,'?');assert(page==Help);draw(&screen);
+  assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("COMMAND MODE")!=string::npos);
+  tap(13);assert(helpScroll==1); // j scrolls help
+  tap(20);assert(page==Home); // q closes help
+  // Command mode: :help, :add, :sound, :info, unknown command, history Up/Down.
+  key(0,0,':');assert(cmdMode);
+  typeText("add -k alice@10.0.0.5:2222");tap(40);
+  assert(!cmdMode && page==Address && !strcmp(user.text,"alice") &&
+         !strcmp(host.text,"10.0.0.5") && !strcmp(port.text,"2222") && useKeyAuth);
+  tap(41);assert(page==Accounts);
+  tap(20);assert(page==Home); // q -> back to Home
+  key(0,0,':');typeText("bogus");tap(40);
+  assert(strstr(hint,"Unknown command"));
+  key(0,0,':');tap(82);assert(!strcmp(cmdField.text,"bogus")); // Up recalls history
+  tap(41);assert(!cmdMode);
+  key(0,0,':');typeText("info");tap(40);assert(page==Info);
+  tap(11);assert(page==Settings); // h -> back
+  tap(20);assert(page==Home); // q -> back
+  // TTY Scrollback via F12 -> [ and Shift+PgUp.
+  attachLocalTerminal(&term);
+  Launcher::page=Launcher::Cable;
+  for(int i=1;i<=30;i++){
+    std::string ln="tty-row-"+std::to_string(i)+"\r\n";
+    term.receive(ln.data(),ln.size());
+  }
+  tap(75,2);assert(term.inScrollMode() && term.scrollOffset()==9); // Shift+PgUp
+  tap(13);assert(term.scrollOffset()==8); // j
+  tap(14);assert(term.scrollOffset()==9); // k
+  key(0,0,'/');typeText("tty-row-5");tap(40);
+  assert(term.searchCount()==1);
+  char sbar[68];assert(scrollBarText(sbar,sizeof sbar) && strstr(sbar,"SCROLL"));
+  tap(20);assert(!term.inScrollMode()); // q exits scrollback
+  // Battery ADC simulation: USB-only hidden, 3920mV -> 82%, 3120mV -> 10% low alert.
+  Battery::simReset();
+  Battery::simSetMv(1200);
+  assert(!Battery::available() && !*Battery::text());
+  Battery::simSetMv(3920);
+  assert(Battery::available() && Battery::percent()==82 && !Battery::isLow() && !strcmp(Battery::text(),"82%"));
+  Launcher::page=Launcher::Info;draw(&screen);
+  assert(screen.text.find("3.92V 82%")!=string::npos);
+  Sound::simReset();Sound::setEnabled(true);
+  Battery::simSetMv(3120);
+  assert(Battery::isLow() && Battery::percent()==10);
+  poll();
+  assert(Sound::lastTone==Sound::Error);
+  Battery::simReset();Sound::simReset();
+  puts("PASS V1.2 Vi Normal/Command mode, :add/:help, TTY scrollback search and Battery ADC");
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

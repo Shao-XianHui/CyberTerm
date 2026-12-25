@@ -52,7 +52,8 @@ static void render(){
     barDirty=true;last=view;
   }
   Terminal &active=view==Launcher::Usb?term:Launcher::shell();
-  int cursor=active.cursor();
+  bool scrolling=active.inScrollMode();
+  int cursor=scrolling?-1:active.cursor();
   // Physical X is reversed relative to logical Y with U8G2_R1.
   int left[Terminal::rows],right[Terminal::rows],span=0;
   for(int r=0;r<Terminal::rows;r++){
@@ -67,7 +68,7 @@ static void render(){
     }
     left[r]=Terminal::cols;right[r]=0;
     for(int c=range.first;c<range.end;c++){
-      uint32_t cell=active.cell(r,c);
+      uint32_t cell=scrolling?active.viewCell(r,c):active.cell(r,c);
       if(cell && cursor==r*Terminal::cols+c)cell|=Terminal::Cursor;
       if(shown[r][c]==cell)continue;
       shown[r][c]=cell;
@@ -81,10 +82,23 @@ static void render(){
   if(barDirty){
     g->setDrawColor(1);g->drawBox(0,0,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
-    g->drawStr(3,10,view==Launcher::Ssh?"SSH 50x18  F12":
-              (haveHost?"TTY 50x18  F12":"TTY waiting F12"));
-    g->drawStr(105,10,Launcher::inputStatus());
-    g->drawStr(268,10,Launcher::wifiStatus());
+    char sbuf[68];
+    if(scrolling && Launcher::scrollBarText(sbuf,sizeof sbuf)){
+      g->drawStr(3,10,sbuf);
+    }else{
+      g->drawStr(3,10,view==Launcher::Ssh?"SSH 50x18 F12":
+                (haveHost?"TTY 50x18 F12":"TTY wait F12"));
+      g->drawStr(92,10,Launcher::inputStatus());
+      g->drawStr(236,10,Launcher::wifiStatus());
+      const char *bat=Launcher::batteryText();
+      if(*bat){
+        if(Launcher::batteryLow()){
+          g->setDrawColor(0);g->drawBox(320,1,32,10);
+          g->setDrawColor(1);g->drawStr(322,10,bat);
+          g->setDrawColor(0);
+        }else g->drawStr(322,10,bat);
+      }
+    }
     g->drawStr(364,10,Launcher::clockText());
     g->setDrawColor(1);
   }
@@ -107,7 +121,7 @@ static void input(unsigned id,const uint8_t *bytes,unsigned n){
 }
 static void switchInput(bool pc){
   if(!Launcher::setPcMode(pc))return;
-  pcKeys.reset();term.clearKeys();
+  pcKeys.reset();term.clearKeys();term.clearScrollback();
   // Neither old host output nor unconsumed keys may cross the mode boundary.
   int remaining=Serial.available();
   uint8_t junk[128];
@@ -179,6 +193,7 @@ void startConsole(){
     g->sendBuffer();return;
   }
   term.begin(&allocator);
+  Launcher::attachLocalTerminal(&term);
   Launcher::begin(&allocator);
   startKeyboard();
   started=barDirty=true;
@@ -188,6 +203,7 @@ void pollConsole(){
   if(!started){delay(200);return;}
   pollUserKey();
   if(pollKeyboard(input))barDirty=true;
+  if(!Launcher::pcMode())term.tickRepeat(millis(),Launcher::key);
   if(Launcher::pcMode()){
     // Drain only a short burst each loop so SSH can apply backpressure.
     for(int i=0;i<32 && Serial.available()>0;i++){

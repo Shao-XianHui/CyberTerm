@@ -17,6 +17,7 @@ void authenticate(const char *password);
 void authenticateKey(const char *pem);
 bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut,size_t fingerLen);
 void cancel();
+void setKeepaliveMs(uint32_t ms);
 size_t receive(void *data,size_t len);
 size_t writable();
 size_t send(const void *data,size_t len);

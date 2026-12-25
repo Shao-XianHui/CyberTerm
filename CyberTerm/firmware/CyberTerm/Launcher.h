@@ -3,14 +3,18 @@
 class U8G2;
 namespace Launcher {
 void begin(VTermAllocatorFunctions *allocator);
+void attachLocalTerminal(Terminal *localTerm);
 const char *wifiStatus();
 const char *clockText();
+const char *batteryText();
+bool batteryLow();
 bool statusChanged();
 void keyboardLost();
 bool key(uint8_t usage,uint8_t mods,char printable);
 bool pcMode();
 bool setPcMode(bool enable);
 const char *inputStatus();
+bool scrollBarText(char *buf,size_t len);
 void poll();
 void frameSent();
 bool inputActive();

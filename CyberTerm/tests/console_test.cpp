@@ -34,7 +34,71 @@ static void testFields(){
   localKey(74);localKey(76);localKey(77);
   assert(field.pos==95 && !t.pending());
   field.clear();
-  puts("PASS local HID isolation, password masking, editing, size limits, host and port");
+  // V1.2 Readline/Vim editing shortcuts: Ctrl+A, Ctrl+E, Ctrl+W, Ctrl+K, Ctrl+H
+  field.set("hello world foo");
+  localKey(26,1); // Ctrl+W -> "hello world "
+  assert(!strcmp(field.text,"hello world "));
+  localKey(11,1); // Ctrl+H -> "hello world"
+  assert(!strcmp(field.text,"hello world"));
+  localKey(4,1);assert(field.pos==0); // Ctrl+A
+  localKey(79);localKey(79);localKey(79);localKey(79);localKey(79); // move to space
+  localKey(14,1); // Ctrl+K -> "hello"
+  assert(!strcmp(field.text,"hello"));
+  localKey(8,1);assert(field.pos==5); // Ctrl+E
+  field.clear();
+  puts("PASS local HID isolation, password masking, editing, Readline Ctrl combos, size limits, host and port");
+}
+static void testRepeatAndScrollback(){
+  Terminal rt;
+  rt.begin();
+  // BLE key repeat: initial 400ms delay, then 45ms period; release stops repeat.
+  uint8_t down[8]={0,0,4,0,0,0,0,0},up[8]={};
+  rt.report(1,down,8);
+  char buf[32];
+  assert(rt.read(buf,sizeof buf)==1 && buf[0]=='a');
+  rt.tickRepeat(1000); // arm at t=1000
+  rt.tickRepeat(1350);assert(!rt.pending());
+  rt.tickRepeat(1400);assert(rt.read(buf,sizeof buf)==1 && buf[0]=='a');
+  rt.tickRepeat(1445);assert(rt.read(buf,sizeof buf)==1 && buf[0]=='a');
+  rt.report(1,up,8);
+  rt.tickRepeat(2000);assert(!rt.pending());
+  // Non-repeatable key (Enter) must not repeat.
+  uint8_t enterDown[8]={0,0,40,0,0,0,0,0};
+  rt.report(1,enterDown,8);
+  assert(rt.read(buf,sizeof buf)==1 && buf[0]=='\r');
+  rt.tickRepeat(3000);rt.tickRepeat(4000);assert(!rt.pending());
+  rt.report(1,up,8);
+
+  // 1000-line scrollback ring buffer & Vim search.
+  for(int i=1;i<=1200;i++){
+    std::string line="LINE-"+std::to_string(i)+(i==750?" ERR_TARGET":"")+"\r\n";
+    rt.receive(line.data(),line.size());
+  }
+  assert(rt.scrollTotal()==Terminal::scrollMax);
+  assert(rt.enterScroll(10) && rt.inScrollMode() && rt.scrollOffset()==10);
+  rt.scrollTop();assert(rt.scrollOffset()==Terminal::scrollMax);
+  // Oldest retained line should be > 150 (1200 lines pushed into 1000-line ring + 18 screen rows).
+  assert((rt.viewCell(0,0)&Terminal::Glyph)=='L');
+  assert(rt.search("err_target",true,true));
+  assert(rt.searchCount()==1 && rt.searchPos()==1);
+  // Highlighted match must have Reverse bit set on matched cells.
+  bool foundRev=false;
+  for(int r=0;r<Terminal::rows;r++)for(int c=0;c<Terminal::cols;c++){
+    if((rt.viewCell(r,c)&Terminal::Glyph)=='E' && (rt.viewCell(r,c)&Terminal::Reverse))foundRev=true;
+  }
+  assert(foundRev);
+  rt.scrollBottom();assert(rt.scrollOffset()==0);
+  rt.exitScroll();assert(!rt.inScrollMode());
+  // Alt screen suppresses scrollback entry.
+  const char *altOn="\x1b[?1049h";
+  rt.receive(altOn,strlen(altOn));
+  assert(rt.inAltScreen() && !rt.enterScroll(1));
+  const char *altOff="\x1b[?1049l";
+  rt.receive(altOff,strlen(altOff));
+  assert(!rt.inAltScreen());
+  rt.clearScrollback();
+  assert(rt.scrollTotal()==0 && rt.scrollOffset()==0);
+  puts("PASS BLE key repeat, 1000-line scrollback ring, Vim search highlight, alt-screen guard and wipe");
 }
 static void send(const std::string &s){
   for(char c:s)t.receive(&c,1); // split every escape sequence and UTF-8 codepoint
@@ -85,6 +149,7 @@ int main(){
   t.begin();
   testPc();
   testFields();
+  testRepeatAndScrollback();
   send("x5 login: ");
   assert(t.cursor()==10);
   key(4);key(40);expect("a\r");

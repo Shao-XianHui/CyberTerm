@@ -14,6 +14,7 @@ namespace Remote {
 static std::atomic<Phase> state{Idle};
 static std::atomic<unsigned> spare{0};
 static std::atomic<bool> stop{false},submitted{false},useKey{false};
+static std::atomic<uint32_t> keepaliveMs{25000};
 static char host[97],user[49],password[97],keyPem[512],finger[56];
 static unsigned port;
 static StreamBufferHandle_t rx,tx;
@@ -44,6 +45,7 @@ static void sampleStack(){
 }
 const char *fingerprint(){return finger;}
 void cancel(){stop=true;}
+void setKeepaliveMs(uint32_t ms){keepaliveMs=ms;}
 void authenticate(const char *secret){
   if(state!=CheckKey || submitted || stop)return;
   useKey=false;
@@ -116,14 +118,36 @@ static bool identify(ssh_session s){
 
 static const char *pump(ssh_session s,ssh_channel ch){
   ssh_set_blocking(s,0);
+#ifdef SOL_SOCKET
+  {
+    auto fd=ssh_get_fd(s);
+    if(fd!=SSH_INVALID_SOCKET){
+      int yes=1;
+      setsockopt(fd,SOL_SOCKET,SO_KEEPALIVE,(const char*)&yes,sizeof yes);
+#if defined(IPPROTO_TCP) && defined(TCP_KEEPIDLE)
+      int idle=25,intvl=5,cnt=3;
+      setsockopt(fd,IPPROTO_TCP,TCP_KEEPIDLE,(const char*)&idle,sizeof idle);
+      setsockopt(fd,IPPROTO_TCP,TCP_KEEPINTVL,(const char*)&intvl,sizeof intvl);
+      setsockopt(fd,IPPROTO_TCP,TCP_KEEPCNT,(const char*)&cnt,sizeof cnt);
+#endif
+    }
+  }
+#endif
   uint8_t out[128]={},in[512];
   size_t offset=0,count=0;
-  uint32_t sampled=millis();
+  uint32_t sampled=millis(),lastIo=sampled,lastPing=sampled;
   uint32_t written=0,tag=0,started=0,accepted=0;
   bool pending=false;
   sampleStack();
   while(!stop && WiFi.isConnected() && ssh_is_connected(s)){
-    if(millis()-sampled>=3000){sampleStack();sampled=millis();}
+    uint32_t now=millis();
+    if(now-sampled>=3000){sampleStack();sampled=now;}
+    uint32_t ka=keepaliveMs.load();
+    if(ka && now-lastIo>=ka && now-lastPing>=ka){
+      lastPing=now;
+      if(ssh_send_ignore(s,"")!=SSH_OK || !ssh_is_connected(s))
+        return "SSH keepalive failed";
+    }
     bool progress=false;
     if(!count){
       offset=0;
@@ -139,7 +163,7 @@ static const char *pump(ssh_session s,ssh_channel ch){
         }
         written+=n;
         wipe(out+offset,n);
-        offset+=n;count-=n;progress=true;
+        offset+=n;count-=n;progress=true;lastIo=millis();
       }else if(n!=SSH_AGAIN && n!=0)return "SSH write failed";
     }
     for(int stream=0;stream<2;stream++){
@@ -153,7 +177,7 @@ static const char *pump(ssh_session s,ssh_channel ch){
           completed=tag;pending=false;
         }
         if(xStreamBufferSend(rx,in,n,0)!=size_t(n))return "SSH buffer error";
-        progress=true;
+        progress=true;lastIo=millis();
       }
     }
     if(ssh_channel_is_eof(ch)||ssh_channel_is_closed(ch))return "SSH session ended";
