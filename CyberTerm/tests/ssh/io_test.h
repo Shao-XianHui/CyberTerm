@@ -100,6 +100,8 @@ static void testConsoleRouting(){
   assert(Serial.out=="\x1b[5;1R" && !Launcher::pcMode());
   Serial.out.clear();
   Launcher::since-=3000;pollConsole();
+  assert(Launcher::page==Launcher::TutorPage);
+  Launcher::key(20,0,'q');
   assert(Launcher::page==Launcher::Home);
   level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
   assert(Launcher::pcMode());

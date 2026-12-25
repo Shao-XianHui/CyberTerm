@@ -71,11 +71,14 @@ int main(int argc,char **argv){
   Launcher::online();
   assert(!Launcher::remote && Launcher::page==Closing);
   ESP.freePsram=8000000;
+  Profiles::db.bytes.erase("tut1");
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.2")!=string::npos);
+  draw(&screen);assert(screen.text.find("CyberTermV1.3")!=string::npos);
   tap(30);poll();assert(page==Splash);
-  since-=3000;poll();assert(page==Home);
+  since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
+  draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);
+  tap(20);assert(page==Home && Profiles::tutorSeen()); // q skips to Home and marks tut1
   draw(&screen);
   assert(screen.text.find("Local TTY")!=string::npos && screen.text.find("Remote SSH")!=string::npos);
   assert(setPcMode(true));
@@ -190,7 +193,7 @@ int main(int argc,char **argv){
   // Create a key-authenticated account and connect ("keyauth").
   tap(17);assert(page==Address);
   host.set("127.0.0.1");port.set(argv[1]);user.set("demo");
-  focus=3;tap(79);assert(useKeyAuth);
+  focus=4;tap(79);assert(useKeyAuth);
   tap(40);waitFor(Verify);
   tap(28);waitFor(Shell); // Y trusts host key and immediately authenticates with Ed25519 key
   shell().sendKey(0,0,'t');shell().sendKey(0,0,'o');shell().sendKey(0,0,'p');shell().sendKey(40,0,'\r');
@@ -201,7 +204,7 @@ int main(int argc,char **argv){
   }
   assert((shell().cell(0,0)&Terminal::Glyph)=='O' && (shell().cell(0,1)&Terminal::Glyph)=='K');
   tap(69);assert(page==Settings);
-  draw(&screen);assert(screen.text.find("Install device SSH key")!=string::npos);
+  draw(&screen);assert(screen.text.find("Install key")!=string::npos);
   tap(14,2);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys")); // F12 -> Shift+K
   keyCmdOff=keyCmdLen=0; // don't send extra bytes into the strict loopback server fixture
   tap(69);tap(7);waitFor(Notice); // F12 -> D disconnect
@@ -216,33 +219,37 @@ int main(int argc,char **argv){
   tap(14,2);tap(76);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
   tap(41);assert(page==Accounts);
   puts("PASS Ed25519 device key, QR code, encrypted NVS, key login and key rejection");
-  for(int i=0;i<5;i++){
+  for(int i=0;i<16;i++){
     snprintf(record.user,sizeof record.user,"account-%d",i);
+    snprintf(record.alias,sizeof record.alias,"srv-%d",i);
     assert(Profiles::ssh.put(-1,record));
   }
   assert(!Profiles::ssh.put(-1,record));Profiles::begin();
-  assert(Profiles::account(record.host,record.port,"account-0")==4);
-  assert(Profiles::account(record.host,record.port,"account-4")==0);
-  assert(Profiles::account(record.host,record.port+1,"account-4")==-1);
+  assert(Profiles::ssh.count==16);
+  assert(Profiles::account(record.host,record.port,"account-0")==15);
+  assert(Profiles::account(record.host,record.port,"account-15")==0);
+  assert(Profiles::accountByAlias("SRV-0")==15);
+  assert(Profiles::accountByAlias("srv-15")==0);
+  assert(Profiles::account(record.host,record.port+1,"account-15")==-1);
   assert(Profiles::ssh.read(3,record));
   Profiles::db.failWrite=true;
   assert(!Profiles::ssh.put(3,record));
   Profiles::db.failWrite=false;
-  assert(Profiles::account(record.host,record.port,"account-1")==3);
+  assert(Profiles::account(record.host,record.port,"account-12")==3);
   Profiles::db.recordReads=0;
   assert(Profiles::ssh.put(3,record));
-  printf("Record reads for one of five SSH updates: %u\n",Profiles::db.recordReads);
+  printf("Record reads for one of sixteen SSH updates: %u\n",Profiles::db.recordReads);
   assert(Profiles::db.recordReads==1);
   Profiles::db.failRemove=true;
-  assert(!Profiles::ssh.erase(0) && Profiles::ssh.count==5);
+  assert(!Profiles::ssh.erase(0) && Profiles::ssh.count==16);
   Profiles::db.failRemove=false;
-  assert(Profiles::account(record.host,record.port,"account-1")==0);
+  assert(Profiles::account(record.host,record.port,"account-12")==0);
   Profiles::begin();
-  assert(Profiles::account(record.host,record.port,"account-1")==0);
+  assert(Profiles::account(record.host,record.port,"account-12")==0);
   assert(Profiles::ssh.erase(0));Profiles::begin();
-  assert(Profiles::ssh.count==4 && Profiles::account(record.host,record.port,"account-1")==-1);
-  assert(Profiles::account(record.host,record.port,"account-4")==0);
-  puts("PASS SSH capacity, account isolation, recent order and failed password update");
+  assert(Profiles::ssh.count==15 && Profiles::account(record.host,record.port,"account-12")==-1);
+  assert(Profiles::account(record.host,record.port,"account-15")==0);
+  puts("PASS 16-slot SSH capacity, host aliases, account isolation, recent order and failed update");
   tap(41);tap(30);assert(view()==Usb);tap(4);assert(usb.pending()==1);
   tap(69);tap(33);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
   for(int i=0;i<5;i++){
@@ -375,5 +382,108 @@ int main(int argc,char **argv){
   assert(Sound::lastTone==Sound::Error);
   Battery::simReset();Sound::simReset();
   puts("PASS V1.2 Vi Normal/Command mode, :add/:help, TTY scrollback search and Battery ADC");
+
+  // --- V1.3 Verification Suite ---
+  // 1. Lossless V1.2 (s10..s14) -> V1.3 (s20..s2f) NVS migration + :alias + / filter.
+  assert(Profiles::factoryReset());
+  {
+    Profiles::LoginV1 legacy{};
+    legacy.order=7;
+    strlcpy(legacy.host,"legacy.local",sizeof legacy.host);
+    strlcpy(legacy.user,"ops",sizeof legacy.user);
+    strlcpy(legacy.finger,"SHA256:0123456789012345678901234567890123456789012",sizeof legacy.finger);
+    strlcpy(legacy.password,"oldpass",sizeof legacy.password);
+    legacy.port=2200;
+    Profiles::Sealed<Profiles::LoginV1> oldBlob{};
+    assert(oldBlob.crypt("s10",legacy,true));
+    assert(Profiles::db.putBytes("s10",&oldBlob,sizeof oldBlob)==sizeof oldBlob);
+  }
+  Profiles::begin();
+  assert(!Profiles::db.isKey("s10") && Profiles::ssh.count==1);
+  {
+    Profiles::Login mig{};
+    assert(Profiles::ssh.read(0,mig) && !strcmp(mig.host,"legacy.local") &&
+           !strcmp(mig.user,"ops") && mig.port==2200 && !mig.alias[0]);
+  }
+  Launcher::page=Launcher::Home;
+  key(0,0,':');typeText("alias 1 prod-box");tap(40);
+  assert(Profiles::accountByAlias("PROD-BOX")==0);
+  key(0,0,':');typeText("add -k -a lab-x5 dev@10.1.2.3:2222");tap(40);
+  assert(page==Address && !strcmp(alias.text,"lab-x5") && !strcmp(user.text,"dev") && useKeyAuth);
+  tap(41);assert(page==Accounts);
+  key(0,0,'/');typeText("prod");tap(40);
+  assert(acctMapCount==1);
+  draw(&screen);assert(screen.text.find("prod-box")!=string::npos);
+  tap(20);assert(!searchField.text[0]); // q clears filter
+  tap(20);assert(page==Home);
+  puts("PASS V1.3 lossless s1x->s2x migration, :alias, :add -a and / account filter");
+
+  // 2. Standby / Desk Clock mode, Blank Standby & idle auto-sleep.
+  Clock::simSync(1798214370);Clock::poll(true);
+  Launcher::page=Launcher::Home;
+  key(0,0,':');typeText("clock");tap(40);
+  assert(page==StandbyPage && inStandby());
+  draw(&screen);assert(screen.text.find("Any key to wake")!=string::npos);
+  wakeKey();assert(page==Home && !inStandby());
+  // Idle timeout triggers standby automatically.
+  idleMin=3;lastActivity=millis()-181000u;
+  poll();assert(page==StandbyPage);
+  stbStyle=1;draw(&screen);assert(screen.text.find("Standby")!=string::npos);
+  stbStyle=0;tap(40);assert(page==Home); // any key wakes
+  puts("PASS V1.3 Desk Clock, Blank Standby, :clock and idle auto-standby");
+
+  // 3. Optional PIN lock, wrong-PIN backoff, standby->PIN unlock, and Shift+F factory reset.
+  Launcher::page=Launcher::Home;
+  key(0,0,':');typeText("lock");tap(40);
+  assert(page==Home && strstr(hint,"Set a PIN first"));
+  key(0,0,':');typeText("pin");tap(40);assert(page==PinSetup);
+  typeText("2580");tap(40); // enter new PIN
+  typeText("2580");tap(40); // confirm PIN
+  assert(Profiles::hasPin() && page==Notice);
+  tap(40);assert(page==Settings);
+  tap(20);assert(page==Home);
+  // Standby -> wake must enter PinUnlock; PC keyboard toggle must stay locked and unlock via pcType!
+  key(0,0,':');typeText("clock");tap(40);assert(page==StandbyPage);
+  draw(&screen);assert(screen.text.find("LOCKED")!=string::npos);
+  tap(40);assert(page==PinUnlock);
+  assert(setPcMode(true) && page==PinUnlock);
+  assert(setPcMode(false) && page==PinUnlock);
+  // 3 wrong attempts trigger backoff
+  typeText("1111");tap(40);assert(page==PinUnlock && pinFails==1);
+  typeText("2222");tap(40);assert(page==PinUnlock && pinFails==2);
+  typeText("3333");tap(40);assert(page==PinUnlock && pinFails==3 && pinLockUntil>0);
+  pinLockUntil=0; // expire backoff for test
+  typeText("2580");tap(40);assert(page==Home && pinFails==0);
+  // Manual :lock + Shift+F factory reset wipes PIN and accounts.
+  key(0,0,':');typeText("lock");tap(40);assert(page==PinUnlock);
+  key(0,0,'F');assert(page==PinResetConfirm);
+  tap(28);assert(page==Notice && !Profiles::hasPin() && Profiles::ssh.count==0);
+  tap(40);assert(page==Home);
+  puts("PASS V1.3 PIN lock setup, backoff, standby-to-PIN wake and Shift+F factory reset");
+
+  // 4. Interactive Vi Mode Tutor (:vimtutor) full 6-trial playthrough.
+  key(0,0,':');typeText("vimtutor");tap(40);assert(page==TutorPage && Tutor::stage==0);
+  draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);
+  tap(40);assert(Tutor::stage==1); // Start Mission -> Trial 1 (Navigate)
+  tap(13);tap(13);assert(Tutor::t1HitMid); // j, j -> core-03
+  key(10,0,'G');assert(Tutor::t1HitBot && Tutor::t1Row==4); // G via PC keyboard (m=0, c='G') -> bottom!
+  key(10,0,'g');assert(Tutor::t1HitTop && Tutor::t1Row==0); // g via PC keyboard -> top!
+  tap(40);assert(Tutor::stage==2); // Trial 2 (Breach & Retreat)
+  tap(15);assert(Tutor::t2Opened); // l -> open dossier
+  tap(11);assert(Tutor::t2Done); // h -> retreat
+  tap(40);assert(Tutor::stage==3); // Trial 3 (Command Deck)
+  key(0,0,':');typeText("open");tap(40);assert(Tutor::t3Unlocked);
+  tap(40);assert(Tutor::stage==4); // Trial 4 (Surgical Edit)
+  tap(26,1);assert(Tutor::t4UsedCtrlW); // Ctrl+W snips CORRUPT
+  tap(40);assert(Tutor::t4Done);
+  tap(40);assert(Tutor::stage==5); // Trial 5 (Time Travel)
+  key(0,0,'/');typeText("ALERT");tap(40);assert(Tutor::t5Found);
+  tap(10,2);assert(Tutor::t5Done); // G -> live bottom
+  tap(40);assert(Tutor::stage==6); // Stage 6 (Graduation)
+  draw(&screen);assert(screen.text.find("CERTIFIED CYBERTERM OPERATOR")!=string::npos);
+  assert(screen.text.find("Vi Ninja")!=string::npos);
+  tap(40);assert(page==Home && Profiles::tutorSeen());
+  puts("PASS V1.3 interactive Vi Mode tutor (:vimtutor) 6-trial mission & sandbox isolation");
+
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

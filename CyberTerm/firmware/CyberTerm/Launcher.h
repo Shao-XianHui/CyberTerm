@@ -13,6 +13,8 @@ void keyboardLost();
 bool key(uint8_t usage,uint8_t mods,char printable);
 bool pcMode();
 bool setPcMode(bool enable);
+bool inStandby();
+void wakeKey();
 const char *inputStatus();
 bool scrollBarText(char *buf,size_t len);
 void poll();

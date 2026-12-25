@@ -159,7 +159,10 @@ static void pollUserKey(){
     }
   }else if(down){
     down=false;
-    if(!handled && now-pressedAt>=35 && Launcher::pcMode())Launcher::key(69,0,0);
+    if(!handled && now-pressedAt>=35){
+      if(Launcher::inStandby())Launcher::wakeKey();
+      else if(Launcher::pcMode())Launcher::key(69,0,0);
+    }
   }
 }
 static void transmit(){
@@ -228,5 +231,5 @@ void pollConsole(){
   if(Launcher::statusChanged())barDirty=true;
   if(Launcher::needsDraw())dirty=true;
   if((dirty||barDirty) && millis()-lastFrame>=(Launcher::inputActive()?2:12))render();
-  delay(1);
+  delay(Launcher::inStandby()?25:1);
 }

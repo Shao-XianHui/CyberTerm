@@ -16,4 +16,5 @@ struct Preferences {
     bytes[k]=std::string((const char*)v,n);return n;
   }
   bool remove(const char *k){return !failRemove && bytes.erase(k)==1;}
+  bool clear(){if(failRemove)return false;bytes.clear();return true;}
 };
