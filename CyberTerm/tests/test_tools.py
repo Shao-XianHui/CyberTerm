@@ -11,6 +11,15 @@ import ct
 
 
 class Tools(unittest.TestCase):
+    def test_offline_plan_has_no_lab_identifiers(self):
+        with patch.object(ct, "application", return_value=b"test"), patch("sys.stdout", new_callable=io.StringIO) as output:
+            ct.main("plan")
+        plan = output.getvalue()
+        self.assertIn("0x10000", plan)
+        self.assertIn(ct.digest(b"test"), plan)
+        self.assertNotIn(ct.ID, plan)
+        self.assertNotIn(ct.HOST, plan)
+
     def test_checkout_without_private_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

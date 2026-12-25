@@ -1,0 +1,86 @@
+# 从克隆到第一次贡献
+
+当前发布版为 [V1.0](build/README.md)，开发任务见 [V1.1 计划](docs/V1.1.md)。支持 Windows x64、PowerShell 7。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
+
+## 1. 获取代码
+
+安装 Git for Windows、PowerShell 7 和 Python 3.12 x64（启用 PATH、pip、venv）。打开 PowerShell 7，复制仓库页面的克隆地址。已有代码时在仓库根目录直接从校验开始。
+
+~~~powershell
+$repo = Read-Host '粘贴仓库克隆地址'
+git clone $repo CyberTerm-dev
+Set-Location CyberTerm-dev
+.\cyberterm.ps1 CheckReleases
+~~~
+
+看到 `OK: build/README.md and release images` 表示版本表和镜像匹配。只体验发布版可直接去第 3 节。参与开发先做第 2 节和第 4 节。
+
+## 2. 从源码编译，无需接板
+
+~~~powershell
+.\cyberterm.ps1 Init -BuildOnly
+.\cyberterm.ps1 Build
+~~~
+
+首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，本地应用位于 `.cyberterm/build/CyberTerm/CyberTerm.ino.bin`。同一源码重编哈希可能不同。不要覆盖根目录 build 的历史镜像。
+
+遇到问题先执行 `.\cyberterm.ps1 Doctor`。仅编译时可忽略 X5、摄像头、主机测试编译器和可选 Python 包缺失。Python 路径、下载中断、校验、离线包和重新初始化见 [Windows 指南](skills/cyberterm/references/windows-setup.md)。请勿提交缓存或本机配置。
+
+如果 Arduino CLI 下载中断，重新运行 Init 即可。也可从上面指南的官方链接另行下载相同版本的 Windows 64 位压缩包，放到 `.cyberterm/downloads/cli.zip` 后重试。脚本会校验再解压。若 ESP32 包下载失败且已有 `.cyberterm/data/package_esp32_index.json`，先运行 `.\rlcd-cache.ps1` 再重试 Init。
+
+## 3. 在匹配的黑白板上体验 V1.0（可选，会覆盖当前应用）
+
+仅适用于已有匹配引导程序、从 app0 启动的 **ESP32-S3-RLCD-4.2 黑白非触摸版**。空白板、三色板、未知引导布局或启用 Flash 加密的设备不要执行。先确认原应用有可用的恢复镜像。退出活动会话，关闭串口软件，直连一块目标板，核对设备管理器中的端口。下列命令分两段执行。
+
+**准备工具并只读核对分区**。读分区会复位设备。已完成第 2 节时直接使用本地工具，否则仅安装独立 esptool 环境。
+
+~~~powershell
+$esp = '.\.cyberterm\data\packages\esp32\tools\esptool_py\5.3.1\esptool.exe'
+if (!(Test-Path $esp)) {
+    python.exe -m venv .cyberterm\flash-env
+    if ($LASTEXITCODE) { throw '创建环境失败' }
+    .\.cyberterm\flash-env\Scripts\python.exe -m pip install esptool==5.3.1
+    if ($LASTEXITCODE) { throw '安装 esptool 失败' }
+    $esp = '.\.cyberterm\flash-env\Scripts\esptool.exe'
+}
+$port = Read-Host '输入已核对的端口，如 COM7'
+if ($port -notmatch '^COM[0-9]+$') { throw '请输入实际 COM 端口' }
+$table = ".\.cyberterm\partitions-$port-$([guid]::NewGuid()).bin"
+& $esp --chip esp32s3 --port $port read-flash 0x8000 0xc00 $table
+if ($LASTEXITCODE) { throw '分区读取失败，停止' }
+Get-FileHash $table
+~~~
+
+**确认写入**。在同一 PowerShell 窗口中执行，期间不要换板。分区校验值与 [ct.py](CyberTerm/tools/ct.py) 一致。只更新 app0，不写引导、分区表或 NVS。
+
+~~~powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    if ($port -notmatch '^COM[0-9]+$' -or $LASTEXITCODE -ne 0 -or (Get-FileHash $table -ErrorAction Stop).Hash -ne 'ACE02503447D0F470692E65FA76002F2D77A92DC81CD3813D8AA66718D716DA9') {
+        throw '分区不匹配或读取失败，停止'
+    }
+    .\cyberterm.ps1 CheckReleases
+    & $esp --chip esp32s3 --port $port write-flash 0x10000 .\build\CyberTerm-V1.0.bin
+    if ($LASTEXITCODE) { throw '写入失败，请保留错误信息并检查连接' }
+}
+~~~
+
+确认写入校验通过，复位后应出现 CyberTerm V1.0，约 3 秒后出现 TTY 和 SSH 两个入口。没有 K99 时参考 [PuTTY 操作](docs/独立联网终端.md#笔记本键盘模式)，长按 KEY 进入 PC 键盘模式，F12 → 2 配网，首页 2 进入 SSH。回退到 V1.0 时重新核对板型、端口和分区后重复本节。保留 NVS 意味着原配置仍可能存在。
+
+`cyberterm.ps1 Flash` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录。其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
+
+## 4. 修改、测试和提交
+
+1. 从最新主分支创建小分支，如 `git switch -c fix/ssh-cleanup`。在 [固件目录](CyberTerm/firmware/CyberTerm/) 找到模块，在 [tests](CyberTerm/tests/) 添加能重现问题的用例。
+2. 运行完整 Init。按 [MSYS2 安装说明](skills/cyberterm/references/windows-setup.md) 安装 GCC。普通测试用 UCRT64，SSH 回环另需匹配的 64 位 MinGW、OpenSSL 3、zlib 和 winpthreads。
+3. 在根目录运行下列命令。SSH、网络或输入分流相关改动用 SshTest 替代 Test，它包含基础回归。回环仅使用本机，无需真实主机账号。
+
+~~~powershell
+.\cyberterm.ps1 Init
+.\cyberterm.ps1 Test
+.\cyberterm.ps1 Build
+git diff --check
+git status -sb
+~~~
+
+4. 按文件暂存，检查 `git diff --cached` 后提交。在有权限的仓库或个人分支发起合并请求。说明复现步骤、改动、测试结果和未测项。性能提交附同条件前后数据，区分模拟与实机。不要附真实按键、凭据、主机指纹、设备标识、私人照片或原始日志。维护者单独登记正式发布镜像。

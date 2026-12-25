@@ -5,7 +5,15 @@ import socket
 import subprocess
 import threading
 import time
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+
+try:
+    paramiko_version = version("paramiko")
+except PackageNotFoundError:
+    paramiko_version = "0.0"
+if not (3, 5) <= tuple(map(int, paramiko_version.split(".")[:2])) < (5, 0):
+    raise SystemExit(r"SshTest requires Paramiko >=3.5,<5. Run .\cyberterm.ps1 Init without -BuildOnly, then retry SshTest.")
 
 import paramiko
 

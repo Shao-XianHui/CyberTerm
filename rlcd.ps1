@@ -92,7 +92,7 @@ try {
         $zip = Join-Path $root 'downloads\cli.zip'
         $hash = 'AF2575009A30A0E7963985322857C8EC2439F8ED026C06F293219EE314F99D87'
         if (!(Test-Path $zip) -or (Get-FileHash $zip).Hash -ne $hash) {
-            & "$env:SystemRoot\System32\curl.exe" -fsSL --retry 3 'https://downloads.arduino.cc/arduino-cli/arduino-cli_1.6.1_Windows_64bit.zip' -o "$zip.part"
+            & "$env:SystemRoot\System32\curl.exe" -fsSL --connect-timeout 20 --speed-limit 1 --speed-time 60 --retry 3 'https://downloads.arduino.cc/arduino-cli/arduino-cli_1.6.1_Windows_64bit.zip' -o "$zip.part"
             if ($LASTEXITCODE -or (Get-FileHash "$zip.part").Hash -ne $hash) { throw 'CLI download or checksum failed' }
             Move-Item -LiteralPath "$zip.part" -Destination $zip -Force
         }

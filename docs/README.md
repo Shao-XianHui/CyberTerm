@@ -1,5 +1,7 @@
 # CyberTerm 项目文档
 
+**当前迭代**　[V1.1 优化计划](V1.1.md) · [新开发者入门](../CONTRIBUTING.md) · [已发布镜像](../build/README.md)
+
 [V1.0 操作指南](独立联网终端.md) · TTY 与 SSH、F12 菜单、自动联网、账号管理和实机验收
 
 [固件开发](../CyberTerm/README.md) · [开发与实机工具](../CyberTerm/tools/README.md) · [Codex 技能](../skills/cyberterm/SKILL.md) · [PowerShell 入口](../cyberterm.ps1)
@@ -19,7 +21,7 @@
 | 产品策划书 | [Markdown](产品策划书.md) | [PDF](产品策划书.pdf) |
 | 技术开发路线图 | [Markdown](技术开发路线图.md) | [PDF](技术开发路线图.pdf) |
 
-**阅读顺序**　先读产品策划书的「从已跑通的原型出发」，再读路线图的「0.2 让本地终端可以每天使用」。蓝牙键盘直连黑白屏的实测进展见[验收记录](verification/README.md)。
+**阅读顺序**　先读 V1.0 操作指南和[验收记录](verification/README.md)，再按 V1.1 计划选择任务。下方原型资料和早期路线图供追溯设计决策。
 
 **文档与软件分别编号。** 0.2 是本轮策划文档版次。路线图中的软件版本和假期窗口是规划目标。固件版本与资源用量见[跨版本对照表](../build/README.md)。
 

@@ -207,7 +207,8 @@ def main(action):
         return
     if action in ("plan","flash"):
         app=application()
-        print(f"RLCD-4.2 mono {ID} | X5 {HOST} | app only 0x10000 | {len(app)} bytes")
+        target = f" {ID} | X5 {HOST}" if action == "flash" else ""
+        print(f"RLCD-4.2 mono{target} | app only 0x10000 | {len(app)} bytes")
         print("SHA256",digest(app))
         if action=="plan":
             print("Offline plan only. On-device layout and session not checked")
