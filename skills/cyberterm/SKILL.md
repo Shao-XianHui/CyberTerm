@@ -1,6 +1,6 @@
 ---
 name: cyberterm
-description: 用于 CyberTerm 从 Git 检出后的 Windows 环境初始化、下载解压、微雪 ESP32-S3-RLCD-4.2 黑白屏固件开发与版本发布、跨版本资源统计、K99 蓝牙输入、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
+description: 用于 CyberTerm Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固件开发与发布、跨版本资源统计、K99 蓝牙输入、Wi-Fi 与独立 SSH 终端、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
 ---
 
 # CyberTerm
@@ -18,6 +18,10 @@ description: 用于 CyberTerm 从 Git 检出后的 Windows 环境初始化、下
 准备发布新版本、核验固件、计算资源占比或比较版本时，先读[发布流程和计算规则](references/releases.md)。每版只增加 `build/CyberTerm-V版本号.bin` 和 `build/README.md` 中的一行。选定镜像后使用 Release，核验使用 CheckReleases。禁止以重新编译的不同镜像冒充实测版本。发布、烧写和远程推送分别处理。
 
 ## 选择路径
+
+- V1.0 笔记本键盘模式见 `docs/独立联网终端.md`。电脑直连黑白屏时在首页长按 KEY 约 1 秒，底栏确认 PC keys / COM 后才在 PuTTY 输入。115200、8N1、无流控，关闭本地回显、行编辑和日志。USB 默认用于 Local TTY，不能根据主机发来的字节自动切换模式。连接 X5 时不要启用 PC 键盘。测试后先注销 SSH，再长按 KEY 退出并关闭 PuTTY。修改 SerialKeys.h、Console.cpp 或 Launcher.cpp 后跑 SshTest，验证默认 TTY 应答、按键序列、切换清理和拔线恢复。
+
+- V1.0 直连 Wi-Fi 和 SSH 时读工作区 `docs/独立联网终端.md`。首页 1 为本地 TTY，2 为远程 SSH。F12 菜单的 2 管理 Wi-Fi，3 管理 K99，4 查看机器信息，SSH 中 F12 → 1 查看延迟。检查 Launcher.cpp 的输入分流、Networks.h 的自动连接、Profiles.h 的持久化和 Remote.cpp 的会话清理。已存账号直接登录，先校验主机指纹。不要自动接受陌生主机密钥，不要把部署凭据用于屏端 SSH 或把密码写入日志、文档和仓库。更新应用保留 NVS，禁止用清空整个 NVS 代替删除单条记录。执行 SshTest 后另验冷启动、已存网络切换、账号登录和删除。V0.5 仍为 USB 基线，不能将桌面测试当作实机验收。
 
 - 改固件先检查 `Terminal.h`、`Console.cpp`、`Keyboard.cpp` 中相关模块。用 `.\cyberterm.ps1 Test` 和 `.\cyberterm.ps1 Build` 验证。需要真实 top 数据时用 Replay。离线回放与实机结论分别说明。保留 X5Mini 和 K99Probe 实验供对照。
 - 板子经 X5 连接时，先 Doctor 再 Status。闪连电脑 192.168.128.100，X5 的 usb0 为 192.168.128.10。仅使用已信任的 known_hosts，优先 SSH 密钥或进程内凭据，不写密码到项目。若 RNDIS 为 169.254 地址，先查网卡和路由，隧道或回环 ping 成功不能证明设备在线。仅在获准修复闪连时调整已核对的接口。

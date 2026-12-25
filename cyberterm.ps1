@@ -1,7 +1,7 @@
 # PowerShell 7. With no arguments this command only checks the PC.
 [CmdletBinding()]
 param(
-    [ValidateSet('Init','Doctor','Build','Test','Replay','Plan','Status','Flash','Install','Capture','PairShots','Release','CheckReleases')]
+    [ValidateSet('Init','Doctor','Build','Test','SshTest','Replay','Plan','Status','Flash','Install','Capture','PairShots','Release','CheckReleases')]
     [string]$Action='Doctor',
     [string]$Python,
     [switch]$WithX5,
@@ -37,7 +37,7 @@ try {
         return
     }
     $gccDirs = @($env:CYBERTERM_MINGW_BIN, 'C:\msys64\ucrt64\bin', 'D:\msys64\ucrt64\bin', 'C:\msys64\mingw64\bin', 'D:\msys64\mingw64\bin')
-    if ($Action -in 'Test','Replay','Doctor','Init') {
+    if ($Action -in 'Test','SshTest','Replay','Doctor','Init') {
         foreach ($dir in $gccDirs) {
             if ($dir -and (Test-Path -LiteralPath "$dir\gcc.exe") -and (Test-Path -LiteralPath "$dir\g++.exe")) {
                 $env:Path="$dir;$env:Path"
@@ -75,7 +75,7 @@ try {
         Invoke-CyberTermTool plan
         if ($Action -eq 'Build') { return }
     }
-    if ($Action -in 'Test','Replay') {
+    if ($Action -in 'Test','Replay','SshTest') {
         & $Python -B -X utf8 -m unittest discover -s .\CyberTerm\tests -p test_tools.py -v
         if ($LASTEXITCODE) { throw 'Tool regression tests failed' }
         if ($Action -eq 'Replay') {
@@ -85,6 +85,9 @@ try {
             if ($LASTEXITCODE) { throw 'Ubuntu capture failed' }
         }
         & .\CyberTerm\tests\test.ps1
+        if ($Action -eq 'SshTest') {
+            & .\CyberTerm\tests\ssh\test.ps1 -Python $Python
+        }
         return
     }
     Invoke-CyberTermTool ($Action.ToLowerInvariant())

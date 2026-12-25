@@ -52,6 +52,8 @@ def doctor():
     for path in ("rlcd.ps1", "CyberTerm/firmware/CyberTerm/CyberTerm.ino"):
         check((ROOT / path).is_file(), "Missing source " + path)
     for path in ("tools/arduino-cli.exe",
+                 "libraries/ssh-client/LibSSH_ESP32-5.10.0/client.ready",
+                 "libraries/ssh-client/LibSSH_ESP32-5.10.0/src/libssh_esp32.h",
                  "ESP32-S3-RLCD-4.2/.github/product.json",
                  "ESP32-S3-RLCD-4.2/examples/arduino/libraries/U8g2/library.properties",
                  "data/packages/esp32/hardware/esp32/3.3.12/platform.txt"):
@@ -174,6 +176,11 @@ def capture(client, tty, top_only):
     fg = run(client,f"ps -t {tty} -o stat=,comm= | awk '$1 ~ /[+]/ {{print $2}}'")
     check(fg=="top" or (not top_only and fg in ("vi","vim","vim.basic","nano","htop","less")),
           "No approved foreground screen. Do not capture login, shell, PIN or credentials")
+    capture_frame(client,fg)
+
+
+def capture_frame(client,fg):
+    # Callers must first verify the visible page. USB processes cannot identify ESP-side pages.
     path = LOCAL/"CyberTerm/verification/captures"/(stamp()+"-"+fg+".jpg")
     path.parent.mkdir(parents=True,exist_ok=True)
     src = ROOT/"RDK-X5-RLCD-Terminal/capture.py"

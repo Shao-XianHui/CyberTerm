@@ -13,6 +13,39 @@ function Confirm-CtHash([string]$File,[string]$Hash) {
         throw "SHA-256 mismatch. Inspect the existing file before retrying: $File"
     }
 }
+function Initialize-CtSshClient {
+    $name='LibSSH_ESP32-5.10.0'
+    $archive="downloads\$name.zip"
+    $sha='E1B6AB338FF2087AB4427363350849416C371F90AE675D1304C6B78721E5B9E3'
+    if (!(Test-Path -LiteralPath $archive)) {
+        & "$env:SystemRoot\System32\curl.exe" -fsSL --retry 3 --connect-timeout 20 "https://downloads.arduino.cc/libraries/github.com/ewpa/$name.zip" -o "$archive.part"
+        if ($LASTEXITCODE) { throw 'LibSSH-ESP32 download failed' }
+        Confirm-CtHash "$archive.part" $sha
+        Move-Item -LiteralPath "$archive.part" -Destination $archive
+    }
+    Confirm-CtHash $archive $sha
+    # Prepare only the client in a separate directory. Keep the verified ZIP pristine.
+    $dir="libraries\ssh-client\$name"
+    if (!(Test-Path -LiteralPath "$dir\client.ready")) {
+        Expand-Archive -LiteralPath $archive -DestinationPath 'libraries\ssh-client' -Force
+        foreach ($file in 'server.c','bind.c','bind_config.c','scp.c') {
+            Move-Item -LiteralPath "$dir\src\$file" -Destination "$dir\$file.disabled" -Force
+        }
+        foreach ($file in 'libssh_esp32_config.h','libssh\libssh_esp32_config.h') {
+            $path="$dir\src\$file"
+            $config=Get-Content -LiteralPath $path -Raw
+            foreach ($flag in 'WITH_SERVER','DEBUG_CALLTRACE') {
+                if (!$config.Contains("#define $flag 1")) { throw "Unknown SSH configuration $flag" }
+                $config=$config.Replace("#define $flag 1","#undef $flag")
+            }
+            Set-Content -LiteralPath $path -Value $config -NoNewline -Encoding utf8NoBOM
+        }
+        Set-Content -LiteralPath "$dir\client.ready" -Value $sha -Encoding ascii
+    }
+    if (!(Select-String -LiteralPath "$dir\library.properties" -Pattern '^version=5\.10\.0$' -Quiet)) {
+        throw 'Unexpected LibSSH-ESP32 version'
+    }
+}
 function Initialize-CtArmTool {
     $exe='tools\esptool-linux-aarch64\esptool'
     $binHash='78DB2803F59F355E396339A928ACB63A9060B3AAEA7612B23F7B6AFF3F6A8891'
@@ -40,7 +73,7 @@ try {
     if (!$Python) { $Python='python.exe' }
     & $Python -c 'import sys,sysconfig; sys.exit(0 if sys.version_info >= (3,10) and sysconfig.get_platform()=="win-amd64" else "Use native Windows x64 Python 3.10+")'
     if ($LASTEXITCODE) { throw 'Use -Python with an installed Python 3.12 x64 executable' }
-    foreach ($dir in 'tools','downloads','data','build') {
+    foreach ($dir in 'tools','downloads','data','build','libraries') {
         if (!(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
     }
     if (!(Test-Path -LiteralPath $vendor)) {
@@ -60,6 +93,7 @@ try {
         !(Select-String -LiteralPath $lib -Pattern '^version=2\.36\.18$' -Quiet)) { throw 'Unexpected ESP32 or U8g2 version' }
     $cli='tools\arduino-cli.exe'
     if (Test-Path -LiteralPath $cli) { Confirm-CtHash $cli $cliHash }
+    Initialize-CtSshClient
     & "$root\rlcd.ps1" -Setup
     Confirm-CtHash $cli $cliHash
     if (!$BuildOnly) {

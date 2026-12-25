@@ -1,0 +1,80 @@
+#pragma once
+#include <winsock2.h>
+#include <windows.h>
+#include <cstring>
+#include <cstdio>
+#include <thread>
+#include <chrono>
+#include <deque>
+#include <mutex>
+#include <cassert>
+#include <string>
+using std::string;
+using std::mutex;
+using std::deque;
+using std::lock_guard;
+inline unsigned millis(){return GetTickCount();}
+inline uint32_t micros(){return millis()*1000U;}
+using TickType_t=unsigned;
+inline void vTaskDelay(unsigned n){Sleep(n);}
+#define pdMS_TO_TICKS(x) (x)
+#define pdPASS 1
+inline int xTaskCreate(void(*fn)(void*),const char*,int,void*,int,void*){std::thread(fn,nullptr).detach();return 1;}
+inline void vTaskDelete(void*){}
+inline size_t strlcpy(char *dest,const char *src,size_t len){snprintf(dest,len,"%s",src);return strlen(src);}
+struct Buffer {mutex m; deque<char> q; size_t size;};
+using StreamBufferHandle_t=Buffer*;
+inline Buffer* xStreamBufferCreate(int len,int){auto b=new Buffer;b->size=len;return b;}
+inline size_t xStreamBufferSpacesAvailable(Buffer*b){lock_guard<mutex> l(b->m);return b->size-b->q.size();}
+inline size_t xStreamBufferSend(Buffer*b,const void *p,size_t n,int){
+ lock_guard<mutex> l(b->m);if(b->size-b->q.size()<n)return 0;
+ b->q.insert(b->q.end(),(char*)p,(char*)p+n);return n;
+}
+inline size_t xStreamBufferReceive(Buffer*b,void*p,size_t len,int wait){
+ if(wait)Sleep(2);
+ lock_guard<mutex> l(b->m);
+ size_t i=0;
+ while(i<len && !b->q.empty()){((char*)p)[i++]=b->q.front();b->q.pop_front();}
+ return i;
+}
+inline void vStreamBufferDelete(Buffer*b){delete b;}
+enum {WIFI_OFF,WIFI_STA,WIFI_AUTH_OPEN,WIFI_AUTH_WPA2_PSK,WIFI_AUTH_WPA_WPA2_PSK,WIFI_AUTH_WPA3_PSK,WIFI_AUTH_WPA2_WPA3_PSK,WL_CONNECT_FAILED,WIFI_SCAN_FAILED=-2};
+struct MockWiFi{
+ string current;
+ int channel(){return 6;}
+ MockWiFi &gatewayIP(){return *this;}
+ string SSID(){return current;}
+ bool on=false,sleep=true;
+ void setSleep(bool enabled){sleep=enabled;}
+ int getSleep(){return sleep?1:0;}
+ int RSSI(){return -40;}
+ void scanDelete(){}
+ void disconnect(bool,bool){on=false;}
+ void persistent(bool persistent){assert(!persistent);}
+ bool mode(int){return true;}
+ void setAutoReconnect(bool){}
+ void setScanTimeout(int){}
+ int scanNetworks(bool,bool,bool,int){return -1;}
+ int scanComplete(){return 1;}
+ int encryptionType(int){return WIFI_AUTH_WPA2_PSK;}
+ string SSID(int){return "loopback";}
+ void setMinSecurity(int){}
+ MockWiFi &STA=*this;
+ bool begin(){return true;}
+ bool connect(const char* name,const char *pwd){
+   current=name;assert(pwd && !strcmp(pwd,"example-test"));
+   on=current!="offline";return on;
+ }
+ bool isConnected(){return on;}
+ int status(){return 0;}
+ MockWiFi &localIP(){return *this;}
+ string toString(){return "127.0.0.1";}
+ int RSSI(int){return -34;}
+};
+inline MockWiFi WiFi;
+constexpr int WIFI_PS_NONE=0;
+inline struct FakeESP{
+ unsigned getFreeHeap(){return 90000;} unsigned getMinFreeHeap(){return 64000;} unsigned getFreePsram(){return 8000000;}
+ unsigned getFlashChipSize(){return 16<<20;} unsigned getCpuFreqMHz(){return 240;}
+ unsigned getPsramSize(){return 8<<20;} unsigned getSketchSize(){return 1700000;}
+} ESP;

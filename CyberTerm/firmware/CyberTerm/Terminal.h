@@ -44,7 +44,9 @@ public:
       (c.attrs.bold?Bold:0);
   }
   void clearKeys(){memset(held,0,sizeof held);caps=false;}
-  void report(unsigned id,const uint8_t *p,unsigned n){
+  // Route each new key exactly once, before it can enter either terminal.
+  using LocalKey=bool (*)(uint8_t usage,uint8_t mods,char printable);
+  void report(unsigned id,const uint8_t *p,unsigned n,LocalKey local=nullptr){
     if(!p){clearKeys();return;}
     if(id>=40)return;
     if(n==9){p++;n--;}
@@ -52,7 +54,7 @@ public:
     for(int i=2;i<8;i++)if(p[i] && p[i]<4)return;
     for(int i=2;i<8;i++)
       if(p[i] && !memchr(held[id],p[i],6) && !memchr(p+2,p[i],i-2))
-        press(p[i],p[0]);
+        press(p[i],p[0],local);
     memcpy(held[id],p+2,6);
   }
 private:
@@ -65,10 +67,22 @@ private:
     if(prop==VTERM_PROP_CURSORVISIBLE)static_cast<Terminal*>(ctx)->visible=value->boolean;
     return 1;
   }
-  void press(uint8_t k,uint8_t m){
+  void press(uint8_t k,uint8_t m,LocalKey local){
     if(m&0x88)return;
-    bool shift=m&0x22,ctrl=m&0x11,alt=m&0x44;
+    bool shift=m&0x22;
     if(k==57){caps=!caps;return;}
+    char c=0;
+    if(k>=4 && k<=29)c=(shift!=caps?'A':'a')+k-4;
+    if(k>=30 && k<=39)c=(shift?"!@#$%^&*()":"1234567890")[k-30];
+    if(k>=44 && k<=56)c=(shift?" _+{}|~:\"~<>?":" -=[]\\#;'\x60,./")[k-44];
+    if(k>=84 && k<=87)c="/*-+"[k-84];
+    if(k>=89 && k<=99)c="1234567890."[k-89];
+    if(local && local(k,m,c))return;
+    sendKey(k,m,c);
+  }
+public:
+  void sendKey(uint8_t k,uint8_t m,char c){
+    bool shift=m&0x22,ctrl=m&0x11,alt=m&0x44;
     auto mods=VTermModifier((shift?VTERM_MOD_SHIFT:0)|(ctrl?VTERM_MOD_CTRL:0)|(alt?VTERM_MOD_ALT:0));
     static const VTermKey nav[]={VTERM_KEY_INS,VTERM_KEY_HOME,VTERM_KEY_PAGEUP,
       VTERM_KEY_DEL,VTERM_KEY_END,VTERM_KEY_PAGEDOWN,VTERM_KEY_RIGHT,
@@ -81,12 +95,6 @@ private:
     if(k==42)key=VTERM_KEY_BACKSPACE;
     if(k==43)key=VTERM_KEY_TAB;
     if(key!=VTERM_KEY_NONE){vterm_keyboard_key(vt,key,mods);return;}
-    char c=0;
-    if(k>=4 && k<=29)c=(shift!=caps?'A':'a')+k-4;
-    if(k>=30 && k<=39)c=(shift?"!@#$%^&*()":"1234567890")[k-30];
-    if(k>=44 && k<=56)c=(shift?" _+{}|~:\"~<>?":" -=[]\\#;'\x60,./")[k-44];
-    if(k>=84 && k<=87)c="/*-+"[k-84];
-    if(k>=89 && k<=99)c="1234567890."[k-89];
     if(!c)return;
     // Keep conventional TTY control bytes even when Shift or Caps is active.
     if(ctrl && ((k>=4 && k<=29) || (c>='@' && c<='_') || c==' '))c&=31;

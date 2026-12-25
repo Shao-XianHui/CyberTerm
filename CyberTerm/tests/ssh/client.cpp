@@ -1,0 +1,190 @@
+// Compile the firmware's UI with a simulated keyboard, Wi-Fi radio and display.
+#include "Launcher.cpp"
+#include "SerialKeys.h"
+#include "io_test.h"
+const char *keyboardStatus(){return "K99 ready";}
+uint32_t keyboardReportAt(){return micros();}
+static bool shared;
+bool keyboardReady(){return true;}
+bool keyboardReconnect(){return true;}
+void keyboardShareRadio(bool share){shared=share;}
+unsigned keyboardIntervalUs(){return shared?22500:7500;}
+using namespace Launcher;
+static Terminal usb;
+static U8G2 screen;
+static void pcType(const char *s){
+  static SerialKeys parser;
+  assert(pcMode());
+  while(*s)parser.feed(*s++,millis(),Launcher::key);
+}
+
+static void tap(uint8_t k){
+  uint8_t data[8]={0,0,k};
+  usb.report(0,data,8,key);
+  data[2]=0;
+  usb.report(0,data,8,key);
+}
+static void typeText(const char *s){while(*s)key(0,0,*s++);}
+static void waitFor(Page target){
+  for(int i=0;i<1000;i++){
+    poll();
+    if(page==target)return;
+    if(page==Notice)break;
+    Sleep(10);
+  }
+  fprintf(stderr,"Page %d, expected %d, %s\n",page,target,message);
+  exit(9);
+}
+static void loginForm(){
+  tap(40); // dismiss notice
+  assert(page==Accounts);tap(8); // edit saved account
+  assert(page==Address);
+  tap(40);tap(40);tap(40);
+}
+static void submit(const char *password="loopback-only"){
+  typeText(password);
+  draw(&screen);
+  assert(screen.text.find(password)==std::string::npos);
+  tap(40);
+  for(char c:secret.text)assert(!c);
+}
+int main(int argc,char **argv){
+  assert(argc==3);
+  usb.begin();
+  testConsoleRouting();
+  Launcher::page=Splash;splashShown=false;
+  Launcher::begin(nullptr);
+  draw(&screen);assert(screen.text.find("CyberTermV1.0")!=string::npos);
+  tap(30);poll();assert(page==Splash);
+  since-=3000;poll();assert(page==Home);
+  draw(&screen);
+  assert(screen.text.find("Local TTY")!=string::npos && screen.text.find("Remote SSH")!=string::npos);
+  assert(setPcMode(true));
+  pcType("1");assert(page==Home && !usb.pending());
+  pcType("\x1b[24~\x1b[B\r\n");assert(page==Wireless);
+  pcType("s");waitFor(Networks);pcType("\r");assert(page==WifiPass);
+  pcType("temp\x15" "a1!\x1b[D\x7f");
+  assert(!strcmp(secret.text,"a!") && !usb.pending());
+  assert(setPcMode(false) && !*secret.text && page==Home);
+  puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
+  tap(69);tap(33);assert(page==Info);draw(&screen);
+  assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("MCHOSE")!=string::npos);
+  tap(41);tap(32);assert(page==Bluetooth);tap(21);assert(page==Reconnect);
+  tap(28);tap(41);tap(31);assert(page==Wireless);
+  tap(40);waitFor(Networks);tap(40);assert(page==WifiPass);
+  typeText("discard");keyboardLost();
+  assert(page==Wireless && !secret.text[0]);
+  tap(40);waitFor(Networks);tap(40);
+  typeText("example-test");draw(&screen);
+  assert(screen.text.find("example-test")==std::string::npos);
+  tap(40);waitFor(Network);assert(!secret.text[0]);
+  assert(Profiles::wifi.count==1 && Net::saved);
+  Profiles::Wifi w{};
+  strlcpy(w.name,"offline",sizeof w.name);strlcpy(w.password,"example-test",sizeof w.password);
+  assert(Profiles::wifi.put(-1,w));
+  Profiles::begin();assert(Profiles::wifi.count==2 && Profiles::network("offline")==0);
+  tap(40);Net::off();Net::idle();
+  poll();assert(Net::state==Net::Joining);
+  poll();poll();assert(Net::online() && !strcmp(Net::ssid,"loopback") && page==Home);
+  Profiles::begin();assert(Profiles::network("loopback")==0);
+  WiFi.on=false;poll();poll();poll();poll();assert(Net::online());
+  tap(69);tap(31);tap(16);assert(page==SavedWifi);
+  tap(81);
+  tap(76);tap(17);assert(Profiles::wifi.count==2);
+  tap(76);tap(28);assert(Profiles::wifi.count==1 && Net::online());
+  tap(41);tap(41);tap(41);assert(page==Home);
+  puts("PASS splash, home, system info, Wi-Fi fallback, reconnect and deletion");
+  assert(setPcMode(true));pcType("2\r");assert(page==Address);pcType("127.0.0.1\r");
+  port.set(argv[1]);tap(40);typeText("demo");tap(40);
+  waitFor(Verify);
+  assert(!strcmp(Remote::fingerprint(),argv[2]));
+  tap(40);assert(page==Verify);
+  tap(28);assert(page==Password);
+  submit();waitFor(Shell);
+  assert(!WiFi.sleep && shared);
+  pcType("t");poll();
+  // No speculative echo, and a second key may be sent before the first echo.
+  assert((shell().cell(0,0)&Terminal::Glyph)!='t');
+  Sleep(12);
+  pcType("op\r\n");
+  for(int i=0;i<500;i++){
+    poll();assert(page==Shell);
+    if((shell().cell(0,1)&Terminal::Glyph)=='K')break;
+    Sleep(10);
+  }
+  assert((shell().cell(0,0)&Terminal::Glyph)=='O');
+  assert((shell().cell(0,1)&Terminal::Glyph)=='K');
+  assert(!usb.pending());
+  frameSent();
+  assert(Profiles::ssh.count==1 && !saveFailed);
+  for(const auto &kv:Profiles::db.bytes){
+    assert(kv.second.find("loopback-only")==string::npos && kv.second.find("example-test")==string::npos);
+  }
+  pcType("\x1b[24~");assert(page==Settings);pcType("1");assert(page==Leave);draw(&screen);
+  assert(screen.text.find("stack minimum")!=std::string::npos);
+  assert(screen.text.find("Key to RX")!=std::string::npos);
+  assert(screen.text.find("SSH write")!=std::string::npos);
+  assert(screen.text.find("22.50 ms")!=std::string::npos);
+  assert(waitMs>=70 && waitMs<=replyMs && dispatchMs<=replyMs);
+  printf("PASS delayed echo: dispatch %u, write %u, wait %u, UI %u ms\n",
+         dispatchMs,writeMs,waitMs,deliverMs);
+  tap(5);assert(!shared && !measured);
+  tap(5);assert(shared);
+  tap(15);assert(WiFi.sleep);
+  tap(15);assert(!WiFi.sleep);
+  tap(41);tap(41);assert(page==Shell);
+  pcType("\x1b[24~d");waitFor(Notice);
+  assert(WiFi.sleep && !shared);
+
+  loginForm();waitFor(Password);submit("wrong-test-only");waitFor(Notice);
+  assert(strstr(message,"authentication failed"));
+  Profiles::Login record{};
+  assert(Profiles::ssh.read(0,record) && !strcmp(record.password,"loopback-only"));
+  loginForm();waitFor(Password);
+  assert(setPcMode(false));
+  typeText("discard");keyboardLost();waitFor(Notice);
+  for(char c:secret.text)assert(!c);
+  Profiles::begin();
+  tap(40);assert(page==Accounts);
+  tap(12);assert(page==Details);draw(&screen);
+  assert(screen.text.find("loopback-only")==string::npos && screen.text.find("127.0.0.1")!=string::npos);
+  tap(40);waitFor(Shell);
+  keyboardLost();waitFor(Notice);
+  assert(!remote && Remote::phase()==Remote::Idle);
+  tap(40);tap(40);waitFor(Notice);
+  assert(strstr(message,"Host key changed"));
+  assert(!usb.pending());
+  tap(40);tap(76);tap(17);assert(Profiles::ssh.count==1);
+  tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
+  for(int i=0;i<5;i++){
+    snprintf(record.user,sizeof record.user,"account-%d",i);
+    assert(Profiles::ssh.put(-1,record));
+  }
+  assert(!Profiles::ssh.put(-1,record));Profiles::begin();
+  assert(Profiles::account(record.host,record.port,"account-0")==4);
+  assert(Profiles::account(record.host,record.port,"account-4")==0);
+  assert(Profiles::account(record.host,record.port+1,"account-4")==-1);
+  assert(Profiles::ssh.read(3,record) && Profiles::ssh.put(3,record));
+  assert(Profiles::account(record.host,record.port,"account-1")==0);
+  assert(Profiles::ssh.erase(0));Profiles::begin();
+  assert(Profiles::ssh.count==4 && Profiles::account(record.host,record.port,"account-1")==-1);
+  assert(Profiles::account(record.host,record.port,"account-4")==0);
+  puts("PASS SSH capacity, account isolation, recent order and failed password update");
+  tap(41);tap(30);assert(view()==Usb);tap(4);assert(usb.pending()==1);
+  tap(69);tap(33);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
+  for(int i=0;i<5;i++){
+    snprintf(w.name,sizeof w.name,"fixture%d",i);
+    assert(Profiles::wifi.put(-1,w));
+  }
+  assert(!Profiles::wifi.put(-1,w) && Profiles::wifi.count==6);
+  assert(Profiles::wifi.erase(3));
+  strlcpy(w.name,"replacement",sizeof w.name);
+  assert(Profiles::wifi.put(-1,w));Profiles::begin();
+  assert(Profiles::wifi.count==6 && Profiles::network("replacement")==0);
+  assert(Profiles::network("loopback")==5);
+  Net::off();poll();assert(!Net::online() && !Net::enabled);
+  Profiles::db.bytes["w10"][15]^=1;Profiles::begin();
+  assert(Profiles::damaged && Profiles::wifi.count==5 && Profiles::network("loopback")==-1);
+  puts("PASS encrypted storage, saved sign-in, host pinning, deletion and invalid data");
+  puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
+}

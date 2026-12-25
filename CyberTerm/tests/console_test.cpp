@@ -1,10 +1,40 @@
 #include "../firmware/CyberTerm/Terminal.h"
+#include "../firmware/CyberTerm/Fields.h"
+#include "../firmware/CyberTerm/SerialKeys.h"
 #include <cassert>
 #include <cstdio>
 #include <string>
 #include <fstream>
 #include <iterator>
 static Terminal t;
+static Field field;
+static bool local(uint8_t k,uint8_t m,char c){
+  field.edit(k,m,c);return true;
+}
+static void localKey(uint8_t k,uint8_t m=0){
+  uint8_t data[8]={m,0,k};
+  t.report(2,data,8,local);t.report(2,data,8,local);
+  data[2]=0;t.report(2,data,8,local);
+}
+static void testFields(){
+  assert(parsePort("22")==22 && parsePort("65535")==65535);
+  assert(!parsePort("0") && !parsePort("65536") && !parsePort("2x") && !parsePort(""));
+  assert(validHost("server-1.example") && validHost("192.168.1.1"));
+  assert(!validHost("") && !validHost("user@server") && !validHost("bad name"));
+  localKey(4);localKey(30,2);localKey(80);localKey(5,2);
+  assert(!strcmp(field.text,"aB!") && !t.pending());
+  char visible[45]={};
+  assert(field.window(visible,true)==2 && !strcmp(visible,"***"));
+  localKey(76);localKey(42);assert(!strcmp(field.text,"a"));
+  localKey(24,1);
+  for(char c:field.text)assert(!c);
+  for(int i=0;i<100;i++)localKey(29);
+  assert(strlen(field.text)==96 && field.window(visible,true)==42);
+  localKey(74);localKey(76);localKey(77);
+  assert(field.pos==95 && !t.pending());
+  field.clear();
+  puts("PASS local HID isolation, password masking, editing, size limits, host and port");
+}
 static void send(const std::string &s){
   for(char c:s)t.receive(&c,1); // split every escape sequence and UTF-8 codepoint
 }
@@ -18,8 +48,34 @@ static void key(int usage,int mod=0){
   uint8_t down[]={uint8_t(mod),0,uint8_t(usage),0,0,0,0,0},up[8]={};
   t.report(1,down,8); t.report(1,down,8); t.report(1,up,8);
 }
+static bool pcToTerm(uint8_t k,uint8_t m,char c){
+  t.sendKey(k,m,c);return true;
+}
+static void testPc(){
+  SerialKeys parser;
+  uint32_t tick=0xfffffff0;
+  auto type=[&](const std::string &s){
+    for(uint8_t c:s){parser.feed(c,tick,pcToTerm);tick+=2;}
+  };
+  type("aA@!09\r\n\t\x7f\b\x03\x04\x15\x1a");
+  expect("aA@!09\r\t\x7f\x7f\x03\x04\x15\x1a");
+  type("\x1b[A\x1bOB\x1b[C\x1bOD");
+  expect("\x1b[A\x1b[B\x1b[C\x1b[D");
+  send("\x1b[?1h");type("\x1b[A\x1b[D");expect("\x1bOA\x1bOD");send("\x1b[?1l");
+  type("\x1b[1~\x1b[4~\x1b[2~\x1b[3~\x1b[5~\x1b[6~");
+  expect("\x1b[H\x1b[F\x1b[2~\x1b[3~\x1b[5~\x1b[6~");
+  type("\x1b[11~\x1bOQ\x1b[24~\x1b[Z");
+  expect("\x1bOP\x1bOQ\x1b[24~\x1b[Z");
+  type("\x1b");parser.tick(tick+30,pcToTerm);expect("");
+  parser.tick(tick+50,pcToTerm);expect("\x1b");
+  type("\x1b:q\r");expect("\x1b:q\r");
+  type("\x1b[1;5A\x1b[99999~\x1b[2");parser.tick(tick+80,pcToTerm);expect("");
+  puts("PASS PC keyboard CSI/SS3, controls, split input, CRLF, Esc and application cursor");
+}
 int main(){
   t.begin();
+  testPc();
+  testFields();
   send("x5 login: ");
   assert(t.cursor()==10);
   key(4);key(40);expect("a\r");

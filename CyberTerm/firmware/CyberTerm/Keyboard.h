@@ -5,3 +5,7 @@ void startKeyboard();
 bool pollKeyboard(KeySink sink);
 const char *keyboardStatus();
 bool keyboardReady();
+uint32_t keyboardReportAt();
+void keyboardShareRadio(bool share);
+unsigned keyboardIntervalUs();
+bool keyboardReconnect();

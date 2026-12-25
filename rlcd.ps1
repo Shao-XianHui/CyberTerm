@@ -120,6 +120,11 @@ try {
     $Sketch = (Resolve-Path -LiteralPath $Sketch).Path.Replace("$PSScriptRoot\","$drive\")
     $build = Join-Path $root "build\$(Split-Path $Sketch -Leaf)"
     $options = @("compile","--fqbn",$board.fqbn,"--build-path",$build,"--jobs","8")
+    if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
+        $ssh=Join-Path $root 'libraries\ssh-client\LibSSH_ESP32-5.10.0'
+        if (!(Test-Path "$ssh\client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
+        $options += @('--library',$ssh)
+    }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })
     & $cli @options $Sketch 2>&1 | Tee-Object -FilePath $logPath

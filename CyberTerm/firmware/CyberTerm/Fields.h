@@ -1,0 +1,61 @@
+#pragma once
+#include <stdint.h>
+#include <string.h>
+
+struct Field {
+  char text[97]{};
+  unsigned pos=0;
+  void clear(){
+    volatile char *p=text;
+    for(unsigned i=0;i<sizeof text;i++)p[i]=0;
+    pos=0;
+  }
+  void set(const char *s){
+    clear();
+    pos=strlen(s);
+    if(pos>=sizeof text)pos=sizeof text-1;
+    memcpy(text,s,pos);
+  }
+  void edit(uint8_t key,uint8_t mods,char c,unsigned limit=96){
+    unsigned n=strlen(text);
+    if(mods&0x11){if(key==24)clear();return;} // Ctrl+U
+    if(mods&0x44)return;
+    if(key==80 && pos){pos--;return;}
+    if(key==79 && pos<n){pos++;return;}
+    if(key==74){pos=0;return;}
+    if(key==77){pos=n;return;}
+    if(key==42 && pos){--pos;key=76;}
+    if(key==76 && pos<n){memmove(text+pos,text+pos+1,n-pos);return;}
+    if(c>=32 && c<=126 && n<limit && n<sizeof text-1){
+      memmove(text+pos+1,text+pos,n-pos+1);text[pos++]=c;
+    }
+  }
+  // Produce a single visible window. Never copy secrets into a display buffer.
+  unsigned window(char (&line)[45],bool hide) const{
+    unsigned start=pos>42?pos-42:0;
+    unsigned n=strlen(text)-start;
+    if(n>44)n=44;
+    if(hide)memset(line,'*',n);
+    else memcpy(line,text+start,n);
+    line[n]=0;
+    return pos-start;
+  }
+};
+inline unsigned parsePort(const char *p){
+  unsigned port=0;
+  for(;*p;p++){
+    if(*p<'0'||*p>'9')return 0;
+    port=port*10+*p-'0';
+    if(port>65535)return 0;
+  }
+  return port;
+}
+inline bool validHost(const char *p){
+  if(!*p || *p=='-' || *p=='.')return false;
+  for(;*p;p++){
+    if((*p>='a' && *p<='z')||(*p>='A' && *p<='Z')||
+       (*p>='0' && *p<='9')||*p=='-'||*p=='.')continue;
+    return false;
+  }
+  return true;
+}

@@ -15,6 +15,8 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             for path in ("tools/arduino-cli.exe","rlcd.ps1","CyberTerm/firmware/CyberTerm/CyberTerm.ino",
+                         "libraries/ssh-client/LibSSH_ESP32-5.10.0/client.ready",
+                         "libraries/ssh-client/LibSSH_ESP32-5.10.0/src/libssh_esp32.h",
                          "ESP32-S3-RLCD-4.2/.github/product.json",
                          "ESP32-S3-RLCD-4.2/examples/arduino/libraries/U8g2/library.properties",
                          "data/packages/esp32/hardware/esp32/3.3.12/platform.txt"):

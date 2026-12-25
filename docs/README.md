@@ -1,5 +1,7 @@
 # CyberTerm 项目文档
 
+[V1.0 操作指南](独立联网终端.md) · TTY 与 SSH、F12 菜单、自动联网、账号管理和实机验收
+
 [固件开发](../CyberTerm/README.md) · [开发与实机工具](../CyberTerm/tools/README.md) · [Codex 技能](../skills/cyberterm/SKILL.md) · [PowerShell 入口](../cyberterm.ps1)
 
 [黑白屏实机联调通过 · 登录、交互式 top 与两帧实拍](verification/README.md)

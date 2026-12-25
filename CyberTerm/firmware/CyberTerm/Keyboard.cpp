@@ -256,13 +256,34 @@ void startKeyboard(){
   nimble_port_freertos_init(host);
 }
 const char *keyboardStatus(){return status;}
+static uint32_t reportAt;
+uint32_t keyboardReportAt(){return reportAt;}
 bool keyboardReady(){return ui==READY && phase==READY;}
+bool keyboardReconnect(){
+  // The existing disconnect handler restarts discovery without deleting bonds.
+  return keyboardReady() && !ble_gap_terminate(conn,BLE_ERR_REM_USER_CONN_TERM);
+}
+unsigned keyboardIntervalUs(){
+  ble_gap_conn_desc d{};
+  return keyboardReady() && !ble_gap_conn_find(conn,&d)?d.conn_itvl*1250u:0;
+}
+void keyboardShareRadio(bool share){
+  // Give Wi-Fi more airtime during SSH. The keyboard may reject an update.
+  unsigned interval=keyboardIntervalUs();
+  if(!interval)return;
+  ble_gap_upd_params p{};
+  p.itvl_min=share?18:6;
+  p.itvl_max=share?24:12;
+  p.supervision_timeout=400;
+  if(interval<p.itvl_min*1250u || interval>p.itvl_max*1250u)
+    ble_gap_update_params(conn,&p);
+}
 bool pollKeyboard(KeySink sink){
   bool dirty=false;
   Event e;
   for(int i=0;i<32 && events && xQueueReceive(events,&e,0)==pdTRUE;i++){
     if(e.state==READY && e.value<0){
-      if(keyboardReady())sink(e.source,e.bytes,-e.value);
+      if(keyboardReady()){reportAt=e.at;sink(e.source,e.bytes,-e.value);}
       continue;
     }
     sink(0,nullptr,0);

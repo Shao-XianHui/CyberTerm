@@ -9,6 +9,7 @@
 | `.\cyberterm.ps1 Init` | 准备微雪源码、Arduino CLI、ESP32 工具链及 Python 环境。仅编译加 -BuildOnly，另备 X5 工具加 -WithX5 | Windows 本机下载和解压 |
 | `.\cyberterm.ps1 Doctor` | 检查开发文件、可选存档哈希、Python 依赖、MinGW 和 RNDIS 地址 | 仅本机，不修改网络 |
 | `.\cyberterm.ps1 Test` | 工具保护测试、编译终端核心并运行 HID、ANSI 和中文测试，有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
+| `.\cyberterm.ps1 SshTest` | 包含 Test，再用模拟的屏和按键驱动固件中的 SSH 客户端与本机测试服务器通信 | Windows x64，首次下载校验 MSYS2 测试库。测试只监听 127.0.0.1 |
 | `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
 | `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，不检查实物和源码新旧 |
@@ -40,4 +41,4 @@
 
 ## 验证边界
 
-工具已进行本机构建、Python 单元测试、Linux 离线模拟、真实 top 回放和 X5 只读状态检查。模拟覆盖成功、端口占用、分区不符、写入失败和无 DSR。此前手动执行的上板流程有实测记录，本次未用新封装重新写入、安装或打开实机摄像头。
+工具已进行本机构建、Python 单元测试、Linux 离线模拟、真实 top 回放、SSH 本机回环和 X5 只读状态检查。模拟覆盖成功、端口占用、分区不符、写入失败和无 DSR。已用 ct.py 的 flash 流程通过 X5 写入联网开发版，核验应用哈希和终端应答，见[实机记录](../../docs/verification/README.md)。联网功能的操作步骤见[独立联网终端](../../docs/独立联网终端.md)。

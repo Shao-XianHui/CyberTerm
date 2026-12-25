@@ -1,6 +1,8 @@
 #include "ST7305_U8g2.h"
 #include "Keyboard.h"
 #include "Terminal.h"
+#include "Launcher.h"
+#include "SerialKeys.h"
 
 static ST7305_U8g2 lcd(11,12,5,40,41);
 static U8G2 *g;
@@ -10,6 +12,8 @@ static bool haveHost,dirty,barDirty,started;
 static uint32_t lastFrame;
 static uint8_t tx[128];
 static size_t sent,used;
+static constexpr uint8_t userKey=18; // Waveshare KEY, active low
+static SerialKeys pcKeys;
 
 static void *allocate(size_t size,void*){return ps_calloc(1,size);}
 static void release(void *ptr,void*){free(ptr);}
@@ -34,13 +38,24 @@ static void drawCell(int row,int col,uint32_t cell){
   if(cell&Terminal::Underline)g->drawHLine(x,y+15,w);
 }
 static void render(){
-  int cursor=term.cursor();
+  static Launcher::View last=Launcher::Local;
+  auto view=Launcher::view();
+  if(view==Launcher::Local){
+    Launcher::draw(g);
+    last=view;dirty=barDirty=false;lastFrame=millis();return;
+  }
+  if(view!=last){
+    memset(shown,0xff,sizeof shown);g->clearBuffer();
+    barDirty=true;last=view;
+  }
+  Terminal &active=view==Launcher::Usb?term:Launcher::shell();
+  int cursor=active.cursor();
   // Physical X is reversed relative to logical Y with U8G2_R1.
   int left[18],right[18],span=0;
   for(int r=0;r<18;r++){
     left[r]=50;right[r]=0;
     for(int c=0;c<50;c++){
-      uint32_t cell=term.cell(r,c);
+      uint32_t cell=active.cell(r,c);
       if(cell && cursor==r*50+c)cell|=Terminal::Cursor;
       if(shown[r][c]==cell)continue;
       shown[r][c]=cell;
@@ -53,8 +68,10 @@ static void render(){
   if(barDirty){
     g->setDrawColor(1);g->drawBox(0,288,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
-    g->drawStr(3,298,haveHost?"CyberTerm  50x18":"CyberTerm  waiting for X5");
-    g->drawStr(164,298,keyboardStatus());
+    g->drawStr(3,298,view==Launcher::Ssh?"SSH 50x18  F12":
+              (haveHost?"TTY 50x18  F12":"TTY waiting F12"));
+    g->drawStr(105,298,Launcher::inputStatus());
+    g->drawStr(284,298,Launcher::wifiStatus());
     g->setDrawColor(1);
   }
   if(span>250)g->sendBuffer();
@@ -67,12 +84,52 @@ static void render(){
     if(barDirty)g->updateDisplayArea(0,0,2,50);
   }
   dirty=barDirty=false;
+  Launcher::frameSent();
   lastFrame=millis();
 }
 static void input(unsigned id,const uint8_t *bytes,unsigned n){
-  term.report(id,bytes,n);
+  if(Launcher::pcMode())return;
+  if(!bytes)Launcher::keyboardLost();
+  term.report(id,bytes,n,Launcher::key);
+}
+static void switchInput(bool pc){
+  if(!Launcher::setPcMode(pc))return;
+  pcKeys.reset();term.clearKeys();
+  // Neither old host output nor unconsumed keys may cross the mode boundary.
+  int remaining=Serial.available();
+  uint8_t junk[128];
+  while(remaining>0){
+    int n=Serial.read(junk,remaining>128?128:remaining);
+    if(n<=0)break;
+    remaining-=n;
+  }
+  while(term.pending())term.read((char*)junk,sizeof junk);
+  memset(tx,0,sizeof tx);sent=used=0;
+  barDirty=true;
+}
+static void pollUserKey(){
+  static uint32_t pressedAt,unpluggedAt;
+  static bool down,handled,offline;
+  uint32_t now=millis();
+  bool plugged=Serial.isPlugged();
+  if(!plugged && Launcher::pcMode()){
+    if(!offline){offline=true;unpluggedAt=now;}
+    if(now-unpluggedAt>=250)switchInput(false);
+  }else offline=false;
+  if(digitalRead(userKey)==LOW){
+    if(!down){down=true;handled=false;pressedAt=now;}
+    if(!handled && now-pressedAt>=1000){
+      handled=true;
+      if(Launcher::pcMode())switchInput(false);
+      else if(plugged)switchInput(true);
+    }
+  }else if(down){
+    down=false;
+    if(!handled && now-pressedAt>=35 && Launcher::pcMode())Launcher::key(69,0,0);
+  }
 }
 static void transmit(){
+  if(Launcher::pcMode())return;
   // Only terminal responses and HID keystrokes use CDC. Never send debug text.
   if(sent==used){
     if(!term.pending())return;
@@ -84,6 +141,7 @@ static void transmit(){
   }
 }
 void startConsole(){
+  pinMode(userKey,INPUT_PULLUP);
   Serial.setRxBufferSize(32768);
   Serial.setTxBufferSize(2048);
   Serial.begin(115200);
@@ -97,23 +155,38 @@ void startConsole(){
     g->sendBuffer();return;
   }
   term.begin(&allocator);
+  Launcher::begin(&allocator);
   startKeyboard();
   started=barDirty=true;
   render();
 }
 void pollConsole(){
   if(!started){delay(200);return;}
+  pollUserKey();
   if(pollKeyboard(input))barDirty=true;
+  if(Launcher::pcMode()){
+    // Drain only a short burst each loop so SSH can apply backpressure.
+    for(int i=0;i<32 && Serial.available()>0;i++){
+      if(Launcher::view()==Launcher::Ssh && Launcher::shell().pending()>128)break;
+      int b=Serial.read();
+      if(b<0)break;
+      pcKeys.feed(uint8_t(b),millis(),Launcher::key);
+    }
+    if(!Serial.available())pcKeys.tick(millis(),Launcher::key);
+  }
+  Launcher::poll();
   transmit();
   uint8_t chunk[256];
-  for(unsigned i=0;i<12 && Serial.available()>0;i++){
+  for(unsigned i=0;!Launcher::pcMode() && i<12 && Serial.available()>0;i++){
     size_t n=Serial.read(chunk,sizeof chunk);
     if(!n || n>sizeof chunk)break;
     if(!haveHost)haveHost=barDirty=true;
     term.receive((char*)chunk,n);
-    dirty=true;
+    if(Launcher::view()==Launcher::Usb)dirty=true;
     transmit();
   }
-  if((dirty||barDirty) && millis()-lastFrame>=12)render();
+  if(Launcher::statusChanged())barDirty=true;
+  if(Launcher::needsDraw())dirty=true;
+  if((dirty||barDirty) && millis()-lastFrame>=(Launcher::inputActive()?2:12))render();
   delay(1);
 }
