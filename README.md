@@ -2,15 +2,15 @@
 
 微雪 ESP32-S3-RLCD-4.2 黑白反射屏上的独立字符终端。支持 K99 蓝牙键盘或 USB 笔记本键盘，可通过 Wi-Fi 直接登录 SSH，也可连接 Linux 主机使用本地串口终端。
 
-**[首次运行与参与开发](CONTRIBUTING.md)** · [V1.8 多 SSH 会话管理](docs/V1.8.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
+**[首次运行与参与开发](CONTRIBUTING.md)** · [V1.9.1 加密版本化配置备份](docs/V1.9.1.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
 
-当前正式版本为 [V1.8](build/README.md)。本版采用单共享 `select()` I/O 泵架构实现最多 4 路并发 SSH 会话管理，支持 Local Shell（`ps` / `fg` / `bg` / `kill`）、Vi Mode（`:b` / `:bn` / `:bp` / `:b#`）与 `F12 → B` 后台保活切换；同时精简 `F12` 设置页层级（4 项主菜单 + `More` 二级菜单）、移除顶栏版本号，并支持开机 PIN 锁屏期间后台自动连网与 NTP 校时。自动化测试覆盖 37 个主命令、29 种 V1.3 兼容写法与 115 项用例。
+当前正式版本为 [V1.9.1](build/README.md)。本版新增基于 SD 卡的加密版本化一键备份与跨板恢复（`:save` / `:backup`、`:load` / `:restore`），采用 AES-256-GCM 认证加密并在快照头记录来源固件版本号与格式版本，支持完整迁移 Wi-Fi、16 槽位 SSH 账号、设备 Ed25519 密钥、PIN 及个人偏好。自动化测试覆盖 39 个主命令、29 种 V1.3 兼容写法与 121 项用例。
 
 保留全页面 Vi Mode、BLE 按键连发、1000 行 PSRAM 回看与 `/` 搜索、SSH 保活重连、电量监控、16 槽位 SSH 账号与主机别名（`:ssh <alias>`）、桌面时钟待机（`:clock` / `:sleep`）、PIN 锁屏（`:pin` / `:lock`）和交互式教程（`:tutor` / `:vimtutor`）。
 
 [操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 3 进入本地 Shell（REPL），按 4 或 F12 设置网络、蓝牙、操作音或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
 
-[下载 V1.8 黑白屏应用固件](build/CyberTerm-V1.8.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
+[下载 V1.9.1 黑白屏应用固件](build/CyberTerm-V1.9.1.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
 
 **首次从 Git 检出**　使用 Windows x64、PowerShell 7、Git 和 Python 3.12，先在根目录运行 `.\cyberterm.ps1 Init`，然后运行 `.\cyberterm.ps1 Build`。仅编译可用 `Init -BuildOnly`，经 X5 开发可用 `Init -WithX5`。详见 [Windows 初始化、下载与解压目录](skills/cyberterm/references/windows-setup.md)。
 

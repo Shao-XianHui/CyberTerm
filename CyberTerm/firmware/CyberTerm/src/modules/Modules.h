@@ -17,6 +17,8 @@
 {"touch","",":touch <path>       Create SD file",Normal,intent<Action::SdTouch>},
 {"sdrm","",":sdrm <path>        Delete SD item",Normal,intent<Action::SdRemove>},
 {"mv","",":mv <old> <new>     Rename SD item",Normal,intent<Action::SdRename>},
+{"save","backup",":save [name]        Backup config to SD",OfflineOnly,intent<Action::BackupSave>},
+{"load","restore",":load [file]        Restore config from SD",OfflineOnly,intent<Action::BackupLoad>},
 {"scroll","",":scroll             Scrollback",NoArgs,intent<Action::Scroll>},
 {"bt","",":bt [reconnect|forget]",Normal,bluetooth},
 {"wifi","",":wifi [scan|saved|on|off]",Normal,wifi},

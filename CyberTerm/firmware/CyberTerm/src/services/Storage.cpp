@@ -449,6 +449,58 @@ Error touchFile(const char *relPath) {
   return Error::Ok;
 }
 
+Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!buf || !maxLen) return Error::InvalidPath;
+  bool isDir = false;
+  size_t fileSize = 0;
+  Error st = statPath(relPath, isDir, fileSize);
+  if (st != Error::Ok) return st;
+  if (isDir) return Error::NotFile;
+  if (fileSize > maxLen) return Error::TooLarge;
+  if (!fileSize) return Error::Ok;
+  size_t got = 0;
+  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), fileSize, got, fileSize);
+  if (rd != Error::Ok) return rd;
+  outRead = got;
+  return Error::Ok;
+}
+
+Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
+  static char norm[MaxPath];
+  norm[0] = 0;
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if (len && !data) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  Error pe = ensureParentDirs(norm);
+  if (pe != Error::Ok) return pe;
+  static char full[MaxPath + 32];
+  int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
+  if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) return Error::NotFile;
+  FILE *f = fopen(full, "wb");
+  if (!f) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::IoError;
+  }
+  size_t written = len ? fwrite(data, 1, len, f) : 0;
+  int flushed = fflush(f);
+  fclose(f);
+  if (written != len || flushed != 0 || sdmmc_get_status(sCard) != ESP_OK) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+
 Error removePath(const char *relPath) {
   static char norm[MaxPath];
   norm[0] = 0;
@@ -727,6 +779,39 @@ Error touchFile(const char *relPath) {
     simMkdir(parent);
   }
   sSim.files[norm] = "";
+  return Error::Ok;
+}
+
+Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!buf || !maxLen) return Error::InvalidPath;
+  bool isDir = false;
+  size_t fileSize = 0;
+  Error st = statPath(relPath, isDir, fileSize);
+  if (st != Error::Ok) return st;
+  if (isDir) return Error::NotFile;
+  if (fileSize > maxLen) return Error::TooLarge;
+  if (!fileSize) return Error::Ok;
+  size_t got = 0;
+  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), fileSize, got, fileSize);
+  if (rd != Error::Ok) return rd;
+  outRead = got;
+  return Error::Ok;
+}
+
+Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
+  char norm[MaxPath]{};
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if (len && !data) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.dirs.count(norm)) return Error::NotFile;
+  char parent[MaxPath]{};
+  if (parentPath(norm, parent, sizeof parent) && parent[0]) {
+    if (sSim.files.count(parent)) return Error::NotDir;
+    simMkdir(parent);
+  }
+  sSim.files[norm] = len ? std::string(reinterpret_cast<const char *>(data), len) : std::string();
   return Error::Ok;
 }
 

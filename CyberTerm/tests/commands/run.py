@@ -26,7 +26,8 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "pc.pin.login", "sdrm.guards", "sd.browser.del", "mv.guards", "view.search",
          "ssh.form.order", "engine.abbrev",
          "ssh.multi.4", "ssh.multi.altscreen", "ssh.multi.bgflood",
-         "ssh.multi.isolate", "ssh.multi.churn", "ssh.multi.pin", "ssh.multi.f12bg"]
+         "ssh.multi.isolate", "ssh.multi.churn", "ssh.multi.pin", "ssh.multi.f12bg",
+         "backup.roundtrip", "backup.tamper"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 

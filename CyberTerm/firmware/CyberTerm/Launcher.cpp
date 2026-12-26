@@ -215,8 +215,10 @@ Terminal &shell(){return (page==LocalShellPage && shellTerm)?*shellTerm:*remote;
 bool needsDraw(){bool value=redraw;redraw=false;return value;}
 static void rebuildAcctMap();
 static void go(Page p){
-  if(page==Password || page==WifiPass || page==Manual || page==PinUnlock || page==PinSetup)secret.clear();
+  if(page==Password || page==WifiPass || page==Manual || page==PinUnlock || page==PinSetup ||
+     page==BackupSavePage || page==BackupLoadPage)secret.clear();
   if(page==PinSetup && p!=PinSetup)Profiles::wipe(pinDraft,sizeof pinDraft);
+  if(page==BackupSavePage && p!=BackupSavePage)Profiles::wipe(backupPassDraft,sizeof backupPassDraft);
   cmdMode=false;cmdField.clear();cmdHistPos=-1;
   if(p!=SdViewer)viewSearching=false;
   if(p!=Accounts){acctFiltering=false;searchField.clear();}
@@ -722,7 +724,7 @@ static Result openLocalShell(){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
-    shellWrite("CyberTerm V1.8 Local Shell\r\nType 'help' or 'exit'.\r\n");
+    shellWrite("CyberTerm V1.9.1 Local Shell\r\nType 'help' or 'exit'.\r\n");
   }
   shellPrompt();
   return {};
@@ -835,6 +837,27 @@ static void back(bool audible=true){
     case LocalShellPage:
       if(audible)Sound::play(Sound::Back);
       go(shellReturn);
+      return;
+    case BackupSavePage:
+      if(audible)Sound::play(Sound::Back);
+      CT::Storage::unmount();
+      go(backupReturn);
+      if(backupReturn==LocalShellPage){shellWriteLn("Cancelled");shellPrompt();}
+      return;
+    case BackupListPage:
+      if(audible)Sound::play(Sound::Back);
+      CT::Storage::unmount();
+      go(backupReturn);
+      if(backupReturn==LocalShellPage)shellPrompt();
+      return;
+    case BackupLoadPage:
+      if(audible)Sound::play(Sound::Back);
+      if(backupFromList)go(BackupListPage);
+      else{
+        CT::Storage::unmount();
+        go(backupReturn);
+        if(backupReturn==LocalShellPage){shellWriteLn("Cancelled");shellPrompt();}
+      }
       return;
     case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:case MoreSettings:if(audible)Sound::play(Sound::Back);go(Settings);return;
     case PinResetConfirm:if(audible)Sound::play(Sound::Back);go(PinUnlock);return;
@@ -1367,6 +1390,60 @@ static Result perform(CT::Action action,const char *args){
       if(target<0 || !switchToSlot(target))return {Status::Failed,"No alternate SSH session"};
       return {};
     }
+    case A::BackupSave:{
+      uint32_t nowUtc=0;
+#ifdef ARDUINO_ARCH_ESP32
+      time_t tnow=time(nullptr);
+      if(tnow>=1700000000)nowUtc=uint32_t(tnow);
+#endif
+      auto st=CT::Backup::resolveSavePath(args,nowUtc,backupPath,sizeof backupPath);
+      if(st!=CT::Backup::Status::Ok)
+        return {st==CT::Backup::Status::InvalidName?Status::Invalid:Status::Failed,
+                CT::Backup::statusMessage(st)};
+      backupReturn=(page==BackupSavePage || page==BackupListPage || page==BackupLoadPage)?backupReturn:page;
+      backupStep=0;
+      secret.clear();
+      Profiles::wipe(backupPassDraft,sizeof backupPassDraft);
+      Sound::play(Sound::Confirm);
+      go(BackupSavePage);
+      return {Status::Confirm,"Enter backup passphrase on device"};
+    }
+    case A::BackupLoad:{
+      Page ret=(page==BackupSavePage || page==BackupListPage || page==BackupLoadPage)?backupReturn:page;
+      if(*args){
+        auto rst=CT::Backup::resolveLoadPath(args,backupPath,sizeof backupPath);
+        if(rst!=CT::Backup::Status::Ok)
+          return {rst==CT::Backup::Status::InvalidName?Status::Invalid:Status::Failed,
+                  CT::Backup::statusMessage(rst)};
+        auto ist=CT::Backup::inspect(backupPath,backupMeta);
+        if(ist!=CT::Backup::Status::Ok)
+          return {Status::Failed,CT::Backup::statusMessage(ist)};
+        backupReturn=ret;backupFromList=false;
+        secret.clear();
+        Sound::play(Sound::Confirm);
+        go(BackupLoadPage);
+        return {Status::Confirm,"Enter backup passphrase on device"};
+      }
+      auto merr=CT::Storage::ensureMounted();
+      if(merr!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(merr)};
+      size_t cnt=0;bool trunc=false;
+      auto lerr=CT::Storage::listDir("cyberterm/backups",sdEntries,CT::Storage::MaxEntries,cnt,trunc);
+      if(lerr!=CT::Storage::Error::Ok)return {Status::Failed,"No backups in ~/backups/"};
+      backupCount=0;
+      for(size_t i=0;i<cnt;++i){
+        if(sdEntries[i].isDir)continue;
+        size_t nl=strlen(sdEntries[i].name);
+        if(nl>6 && !strcmp(sdEntries[i].name+nl-6,".ctbak")){
+          if(backupCount!=i)sdEntries[backupCount]=sdEntries[i];
+          ++backupCount;
+        }
+      }
+      if(!backupCount)return {Status::Failed,"No backups in ~/backups/"};
+      backupReturn=ret;backupRow=int(backupCount)-1; // newest at bottom/end
+      Sound::play(Sound::Confirm);
+      go(BackupListPage);
+      return {};
+    }
   }
   return {Status::Invalid};
 }
@@ -1471,7 +1548,8 @@ static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
   return true;
 }
 static bool isTextInputPage(Page p){
-  return p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup;
+  return p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup ||
+         p==BackupSavePage || p==BackupLoadPage;
 }
 static int currentAccountIdx(){
   if(page==Accounts)return (row>=0 && row<acctMapCount)?acctMap[row]:-1;
@@ -2109,6 +2187,21 @@ bool key(uint8_t k,uint8_t m,char c){
         if(err==CT::Storage::Error::Ok){
           Sound::play(Sound::Confirm);
           if(ret==SdBrowser)loadSdDir(sdDir);
+          else if(ret==BackupListPage){
+            size_t cnt=0;bool trunc=false;
+            backupCount=0;
+            if(CT::Storage::listDir("cyberterm/backups",sdEntries,CT::Storage::MaxEntries,cnt,trunc)==CT::Storage::Error::Ok){
+              for(size_t i=0;i<cnt;++i){
+                size_t nl=strlen(sdEntries[i].name);
+                if(!sdEntries[i].isDir && nl>6 && !strcmp(sdEntries[i].name+nl-6,".ctbak")){
+                  if(backupCount!=i)sdEntries[backupCount]=sdEntries[i];
+                  ++backupCount;
+                }
+              }
+            }
+            if(backupRow>=int(backupCount))backupRow=backupCount?int(backupCount)-1:0;
+            if(!backupCount)ret=backupReturn;
+          }
           go(ret);
           if(ret==LocalShellPage){shellWriteLn("Deleted");shellPrompt();}
           else hint="Deleted";
@@ -2123,6 +2216,111 @@ bool key(uint8_t k,uint8_t m,char c){
         back();
       }
       break;
+    case BackupSavePage:{
+      if(enter){
+        if(backupStep==0){
+          if(strlen(secret.text)<4){hint="Passphrase min 4 chars";Sound::play(Sound::Error);break;}
+          strlcpy(backupPassDraft,secret.text,sizeof backupPassDraft);
+          secret.clear();backupStep=1;Sound::play(Sound::Move);
+        }else{
+          if(strcmp(secret.text,backupPassDraft)!=0){
+            secret.clear();Profiles::wipe(backupPassDraft,sizeof backupPassDraft);
+            backupStep=0;hint="Passphrases did not match";Sound::play(Sound::Error);
+            break;
+          }
+          uint32_t nowUtc=0;
+#ifdef ARDUINO_ARCH_ESP32
+          time_t tnow=time(nullptr);
+          if(tnow>=1700000000)nowUtc=uint32_t(tnow);
+#endif
+          CT::Backup::Status st=CT::Backup::Status::AuthFailed;
+          CT::commands.submit(LocalOp::BackupSave,context(),[&]()->Result{
+            st=CT::Backup::save(backupPath,version,nowUtc,secret.text,&backupMeta);
+            return st==CT::Backup::Status::Ok?Result{}:Result{Status::Failed,CT::Backup::statusMessage(st)};
+          });
+          secret.clear();Profiles::wipe(backupPassDraft,sizeof backupPassDraft);
+          CT::Storage::unmount();
+          if(st==CT::Backup::Status::Ok){
+            Sound::play(Sound::Confirm);
+            Page ret=backupReturn;
+            go(ret);
+            if(ret==LocalShellPage){
+              char line[80];
+              snprintf(line,sizeof line,"Saved /%s (%s)",backupMeta.path,backupMeta.fwVersion);
+              shellWriteLn(line);shellPrompt();
+            }else{
+              static char okMsg[64];
+              snprintf(okMsg,sizeof okMsg,"Saved (%s)",backupMeta.fwVersion);
+              hint=okMsg;
+            }
+          }else{
+            backupStep=0;hint=CT::Backup::statusMessage(st);Sound::play(Sound::Error);
+          }
+        }
+        break;
+      }
+      secret.edit(k,m,c,64);
+      break;
+    }
+    case BackupListPage:{
+      if(isBackKey(k,m)){back();break;}
+      if(moveRow(k,m,c,backupRow,int(backupCount)))break;
+      if(isDelKey(k,m) && backupCount && backupRow>=0 && backupRow<int(backupCount)){
+        if(CT::Storage::joinPath("cyberterm/backups",sdEntries[backupRow].name,sdDeletePath,sizeof sdDeletePath)){
+          sdDeleteIsDir=false;sdDeleteReturn=BackupListPage;
+          Sound::play(Sound::Confirm);go(SdDeleteConfirm);
+        }
+        break;
+      }
+      if((enter || k==79 || (isPlain(m) && k==15)) && backupCount && backupRow>=0 && backupRow<int(backupCount)){
+        if(!CT::Storage::joinPath("cyberterm/backups",sdEntries[backupRow].name,backupPath,sizeof backupPath)){
+          hint="Invalid backup path";Sound::play(Sound::Error);break;
+        }
+        auto ist=CT::Backup::inspect(backupPath,backupMeta);
+        if(ist!=CT::Backup::Status::Ok){
+          hint=CT::Backup::statusMessage(ist);Sound::play(Sound::Error);break;
+        }
+        backupFromList=true;secret.clear();
+        Sound::play(Sound::Confirm);go(BackupLoadPage);
+      }
+      break;
+    }
+    case BackupLoadPage:{
+      if(enter){
+        if(strlen(secret.text)<4){hint="Enter backup passphrase";Sound::play(Sound::Error);break;}
+        CT::Backup::Status st=CT::Backup::Status::AuthFailed;
+        CT::commands.submit(LocalOp::BackupLoad,context(),[&]()->Result{
+          st=CT::Backup::load(backupPath,secret.text,&backupMeta);
+          return st==CT::Backup::Status::Ok?Result{}:Result{Status::Failed,CT::Backup::statusMessage(st)};
+        });
+        secret.clear();
+        if(st==CT::Backup::Status::Ok){
+          Sound::setEnabled(Profiles::soundEnabled());
+          idleMin=Profiles::idleMinutes();
+          stbStyle=Profiles::standbyStyle();
+          Net::idle();
+          CT::Storage::unmount();
+          Sound::play(Sound::Confirm);
+          Page ret=backupReturn;
+          go(ret);
+          if(ret==LocalShellPage){
+            char line[80];
+            snprintf(line,sizeof line,"Restored from %s (WiFi %u, SSH %u)",
+                     backupMeta.fwVersion,unsigned(backupMeta.wifiCount),unsigned(backupMeta.sshCount));
+            shellWriteLn(line);shellPrompt();
+          }else{
+            static char okMsg[64];
+            snprintf(okMsg,sizeof okMsg,"Restored from %s",backupMeta.fwVersion);
+            hint=okMsg;
+          }
+        }else{
+          hint=CT::Backup::statusMessage(st);Sound::play(Sound::Error);
+        }
+        break;
+      }
+      secret.edit(k,m,c,64);
+      break;
+    }
     default:break;
   }
   return true;
@@ -2406,6 +2604,7 @@ void draw(U8G2 *g){
     page>=Wireless && page<=ForgetWifi?"WI-FI":page==Notice?"STATUS":
     page==Help?"VI HELP":page==Disconnected?"OFFLINE":
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?"SD CARD":
+    page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?"BACKUP":
     page>=KeyInfo && page<=ForgetKey?"SSH KEY":"SSH";
   const char *clk=Clock::text();
   int rightX=388-g->getStrWidth(clk);
@@ -2832,6 +3031,53 @@ void draw(U8G2 *g){
       if(sdDeleteIsDir)label(g,132,"Only empty directories can be deleted.");
       else label(g,132,"This cannot be undone.");
       help="Y Delete    N / Esc Cancel";break;
+    }
+    case BackupSavePage:{
+      snprintf(buf,sizeof buf,"Encrypted backup (%s)",version);
+      label(g,48,buf,true);
+      size_t pl=strlen(backupPath);
+      if(pl>40)snprintf(buf,sizeof buf,"/...%s",backupPath+(pl-37));
+      else snprintf(buf,sizeof buf,"/%s",backupPath);
+      label(g,76,buf);
+      field(g,106,backupStep==0?"Set passphrase (min 4 chars)":"Confirm passphrase",secret,true,true);
+      snprintf(buf,sizeof buf,"Wi-Fi %d  SSH %d  Key %s  PIN %s",
+               Profiles::wifi.count,Profiles::ssh.count,
+               Profiles::hasKey()?"Yes":"No",Profiles::hasPin()?"Yes":"No");
+      label(g,188,buf);
+      label(g,212,"AES-256-GCM encrypted. Safe across boards.");
+      help="Enter Next   Ctrl+U Clear   Esc Cancel";break;
+    }
+    case BackupListPage:{
+      snprintf(buf,sizeof buf,"Backups in ~/backups/ (%u)",unsigned(backupCount));
+      label(g,46,buf);
+      constexpr int vis=8;
+      int first=0;
+      if(backupRow>=vis)first=backupRow-vis+1;
+      if(first+vis>int(backupCount))first=int(backupCount)>vis?int(backupCount)-vis:0;
+      for(int vi=0;vi<vis && first+vi<int(backupCount);++vi){
+        int idx=first+vi;
+        int y=70+vi*22;
+        const auto &e=sdEntries[idx];
+        snprintf(buf,sizeof buf,"%-36.36s %4uB",e.name,unsigned(e.size));
+        label(g,y,buf,idx==backupRow);
+      }
+      help="j/k Move   Enter Load   x Del   q Back";break;
+    }
+    case BackupLoadPage:{
+      snprintf(buf,sizeof buf,"Restore backup  (From FW: %s)",backupMeta.fwVersion[0]?backupMeta.fwVersion:"?");
+      label(g,46,buf,true);
+      size_t pl=strlen(backupPath);
+      if(pl>40)snprintf(buf,sizeof buf,"/...%s",backupPath+(pl-37));
+      else snprintf(buf,sizeof buf,"/%s",backupPath);
+      label(g,74,buf);
+      snprintf(buf,sizeof buf,"Wi-Fi %u  SSH %u  Key %s  PIN %s  fmt v%u",
+               unsigned(backupMeta.wifiCount),unsigned(backupMeta.sshCount),
+               backupMeta.hasKey?"Yes":"No",backupMeta.hasPin?"Yes":"No",
+               unsigned(backupMeta.formatVer));
+      label(g,98,buf);
+      field(g,124,"Enter backup passphrase",secret,true,true);
+      label(g,204,"Overwrites current device NVS settings.");
+      help="Enter Restore   Ctrl+U Clear   Esc Cancel";break;
     }
     case ScriptConfirm:{
       label(g,46,"Confirm script execution",true);

@@ -20,7 +20,8 @@ enum class Action : uint8_t {
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
   SdBrowse, SdView, SdSource, SdMkdir, SdTouch, SdRemove, SdRename,
-  SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt
+  SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
+  BackupSave, BackupLoad
 };
 struct Context {
   bool locked, session, pc, keyboard;
@@ -58,7 +59,8 @@ enum class Local : uint8_t {
   Unlock, Reset, VerifyPin, SavePin, ClearPin, SaveIdle, SaveStyle, SaveTutor,
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
-  LoginForm, SetLatency, ShareRadio, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel
+  LoginForm, SetLatency, ShareRadio, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
+  BackupSave, BackupLoad
 };
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {

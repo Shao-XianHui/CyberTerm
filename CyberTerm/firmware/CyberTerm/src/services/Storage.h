@@ -37,6 +37,8 @@ Error statPath(const char *relPath, bool &isDir, size_t &fileSize);
 Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
                 size_t &outRead, size_t &fileSize);
 Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
+Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead);
+Error writeAll(const char *relPath, const uint8_t *data, size_t len);
 Error makeDir(const char *relPath);
 Error touchFile(const char *relPath);
 Error removePath(const char *relPath);

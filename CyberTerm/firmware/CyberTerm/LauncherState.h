@@ -20,16 +20,18 @@
 #include "src/services/Script.h"
 #include "src/services/PcFeedback.h"
 #include "src/services/Session.h"
+#include "src/services/Backup.h"
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.8";
+inline constexpr char version[]="V1.9.1";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
-            SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings };
+            SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
+            BackupSavePage, BackupListPage, BackupLoadPage };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
@@ -104,6 +106,15 @@ inline Page sdDeleteReturn=SdBrowser;
 inline bool viewSearching=false;
 inline char viewSearchTerm[33]{};
 inline size_t viewSearchPos=0;
+
+// V1.9.1 Encrypted versioned backup/restore state.
+inline char backupPath[CT::Storage::MaxPath]{};
+inline char backupPassDraft[65]{};
+inline int backupStep=0,backupRow=0;
+inline Page backupReturn=Home;
+inline bool backupFromList=false;
+inline CT::Backup::Summary backupMeta{};
+inline size_t backupCount=0;
 
 void online();
 CT::Result execCommand(const char *raw);

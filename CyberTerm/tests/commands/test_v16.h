@@ -28,7 +28,7 @@ static bool testV16(const std::string &name) {
     run(name);
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
-    CHECK(scr.find("CyberTerm V1.8 Local Shell") != std::string::npos);
+    CHECK(scr.find("CyberTerm V1.9.1 Local Shell") != std::string::npos);
     CHECK(scr.find("ct>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
@@ -54,7 +54,7 @@ static bool testV16(const std::string &name) {
     // Continuous command execution preserves multi-line output and stays in shell.
     CHECK(execShellLine("version").ok());
     CHECK(page == LocalShellPage);
-    CHECK(shellScreenText().find("V1.8 ") != std::string::npos);
+    CHECK(shellScreenText().find("V1.9.1 ") != std::string::npos);
 
     CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
     CHECK(execShellLine("ls").ok());
@@ -111,7 +111,7 @@ static bool testV16(const std::string &name) {
     key(25, 0x02, 'V');
     key(30, 0, '1');
     key(55, 0, '.');
-    key(37, 0, '8');
+    key(38, 0, '9');
     key(40, 0, 0);
     CHECK(!scrollSearching && shellTerm->searchCount() > 0);
     // 'q' exits scrollback back to live shell.
@@ -137,11 +137,11 @@ static bool testV16(const std::string &name) {
     feedPc(sk, ":shell\r");
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
-    CHECK(intro.find("CyberTerm V1.8 Local Shell") != std::string::npos);
+    CHECK(intro.find("CyberTerm V1.9.1 Local Shell") != std::string::npos);
     CHECK(intro.find("ct> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
-    CHECK(out.find("V1.8 ") != std::string::npos);
+    CHECK(out.find("V1.9.1 ") != std::string::npos);
     CHECK(out.find("ct> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
@@ -345,9 +345,9 @@ static bool testV16(const std::string &name) {
   } else if (name == "engine.abbrev") {
     // Unambiguous prefix resolves directly to the single matching command.
     auto r1 = execCommand("ver");
-    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.8 ") == r1.message);
+    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.9.1 ") == r1.message);
     auto r2 = execCommand("ve");
-    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.8 ") == r2.message);
+    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.9.1 ") == r2.message);
     // Exact match always wins over prefix collisions (e.g. 'h' -> help, not ambiguous with home; 'sd' -> sd, not sdrm).
     page = Home;
     run("h");
@@ -370,7 +370,7 @@ static bool testV16(const std::string &name) {
     page = Home;
     run("shell");
     CHECK(execShellLine("ve").ok());
-    CHECK(shellScreenText().find("V1.8 ") != std::string::npos);
+    CHECK(shellScreenText().find("V1.9.1 ") != std::string::npos);
     auto shAmb = execShellLine("so");
     CHECK(shAmb.status == Status::Invalid && shAmb.message && strstr(shAmb.message, "sound") != nullptr);
     // Scripts remain strict exact-match only.

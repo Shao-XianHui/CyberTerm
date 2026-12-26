@@ -391,6 +391,21 @@ inline bool savePin(const char *pin){
   if(ok)pinCached=true;
   return ok;
 }
+inline bool readPinRecord(PinRecord &rec){
+  if(!ready || !db.isKey("pin1"))return false;
+  Sealed<PinRecord> blob{};
+  return db.getBytes("pin1",&blob,sizeof blob)==sizeof blob &&
+         blob.crypt("pin1",rec,false) && rec.valid();
+}
+inline bool savePinRecord(PinRecord &rec){
+  if(!ready || !rec.valid())return false;
+  Sealed<PinRecord> blob{};
+  if(!blob.crypt("pin1",rec,true) || db.putBytes("pin1",&blob,sizeof blob)!=sizeof blob)return false;
+  PinRecord verify{};
+  bool ok=readPinRecord(verify);
+  if(ok)pinCached=true;
+  return ok;
+}
 inline bool clearPin(){
   if(!ready)return false;
   bool ok=!db.isKey("pin1") || db.remove("pin1");
