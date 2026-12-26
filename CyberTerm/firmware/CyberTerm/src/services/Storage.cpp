@@ -194,6 +194,7 @@ bool isMounted() { return sCard != nullptr; }
 
 void unmount() {
   if (sCard) {
+    ++generation;
     esp_vfs_fat_sdcard_unmount(MountPoint, sCard);
     sCard = nullptr;
   }
@@ -260,6 +261,7 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
       truncated = true;
       break;
     }
+    if(strlen(ent->d_name)>=MaxName){truncated=true;continue;}
     int n = snprintf(child, sizeof child, "%s/%s", full, ent->d_name);
     if (n <= 0 || size_t(n) >= sizeof child) continue;
     struct stat st {};
@@ -502,12 +504,13 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-Error removePath(const char *relPath) {
+Error removePath(const char *relPath,uint32_t expected) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  if(expected!=generation)return Error::NoCard;
   static char full[MaxPath + 32];
   int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
   if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
@@ -614,15 +617,15 @@ void simPut(const char *relPath, const char *content) {
 }
 
 bool isMounted() { return sSim.mounted; }
-void unmount() { sSim.mounted = false; }
+void unmount() { if(sSim.mounted)++generation; sSim.mounted = false; }
 
 Error ensureMounted() {
   if (!sSim.inserted) {
-    sSim.mounted = false;
+    unmount();
     return Error::NoCard;
   }
   if (sSim.ioError) {
-    sSim.mounted = false;
+    unmount();
     return Error::IoError;
   }
   if (!sSim.mounted) {
@@ -657,6 +660,7 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
     std::string rest = d.substr(prefix.size());
     size_t sl = rest.find('/');
     std::string child = sl == std::string::npos ? rest : rest.substr(0, sl);
+    if(child.size()>=MaxName){truncated=true;continue;}
     if (child.empty() || child[0] == '.') continue;
     seenDirs.insert(child);
   }
@@ -675,6 +679,7 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
     if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0) continue;
     std::string rest = path.substr(prefix.size());
     if (rest.find('/') != std::string::npos) continue;
+    if(rest.size()>=MaxName){truncated=true;continue;}
     if (rest.empty() || rest[0] == '.') continue;
     if (outCount >= maxEntries) {
       truncated = true;
@@ -816,11 +821,12 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-Error removePath(const char *relPath) {
+Error removePath(const char *relPath,uint32_t expected) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  if(expected!=generation)return Error::NoCard;
   auto fit = sSim.files.find(norm);
   if (fit != sSim.files.end()) {
     sSim.files.erase(fit);

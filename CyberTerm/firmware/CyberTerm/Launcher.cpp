@@ -4,6 +4,7 @@
 #include "src/modules/Accounts.h"
 #include "src/services/Operation.h"
 #include "src/services/Options.h"
+#include "src/services/ObjectOps.h"
 #include "DeviceLabel.h"
 
 #include "src/services/Session.h"
@@ -109,7 +110,36 @@ static bool local(LocalOp action,Fn run){
     return run()?Result{}:Result{Status::Failed};
   }).ok();
 }
-static uint32_t deleteOrder;
+namespace T=CT::Tree;
+namespace S=CT::Storage;
+namespace O=CT::Objects;
+using Domain=CT::Namespace;
+static uint32_t deleteOrder,deleteRevision,deleteMedium;
+static int deleteId;
+static char deletePath[T::Path];
+static bool sdContext(){
+  return page==SdBrowser || page==SdViewer || (page==LocalShellPage && shellDomain==Domain::SD);
+}
+static const char *cwd(bool sd){
+  static char full[S::MaxPath+2];
+  if(sd)snprintf(full,sizeof full,"/%s",sdDir);
+  else{
+    char path[T::Path];
+    if(!T::path(ctDir,path)){ctDir=0;strcpy(path,"/");}
+    strcpy(full,path);
+  }
+  return full;
+}
+static const char *shortPath(bool sd,int cells){
+  const char *s=cwd(sd),*tail=s;
+  int n=0;
+  while(*tail)n+=CT::Text::next(tail)>=128?2:1;
+  if(n<=cells)return s;
+  while(n>cells-4)n-=CT::Text::next(s)>=128?2:1;
+  static char clipped[S::MaxPath+6];
+  snprintf(clipped,sizeof clipped,"/...%s",s);
+  return clipped;
+}
 static bool inputOverflow;
 static void releaseScan(){
   local(LocalOp::ReleaseScan,[]{WiFi.scanDelete();return true;});
@@ -201,6 +231,7 @@ static void menuOption(CT::Options::Key key,int value){
 
 
 void begin(VTermAllocatorFunctions *a){
+  ctDir=0;sdDir[0]=0;shellDomain=Domain::CT;
   allocator=a;port.set("22");Profiles::begin();CT::Identity::init();
   Sound::begin(Profiles::soundEnabled());
   idleMin=Profiles::idleMinutes();stbStyle=Profiles::standbyStyle();
@@ -325,6 +356,7 @@ static void go(Page p){
   if(p==SavedWifi)row=Vi::clamp(row,Profiles::wifi.count);
   if(pc && (p==Forget || p==ForgetWifi || p==SdDeleteConfirm || p==ForgetKey))
     pcFeedback.emitRaw("Check item on device. y deletes, Esc cancels.\r\n");
+  if(p==SdDeleteConfirm)deleteMedium=S::generation;
   page=p;since=millis();hint="";redraw=true;
 }
 static void notice(const char *s,Page next=Home,bool error=true){
@@ -568,6 +600,7 @@ static Result connect(){
   strlcpy(sl.meta.alias,alias.text,sizeof sl.meta.alias);
   sl.meta.port=uint16_t(number);
   if(useKeyAuth)strlcpy(sl.meta.password,Profiles::Login::KeyMarker,sizeof sl.meta.password);
+  sl.sess.parent=ctDir;
   Result r=sl.sess.start(host.text,number,user.text,alias.text,useSaved,useKeyAuth,millis());
   if(r.status!=Status::Pending){
     if(!anySshActive())wifiLatency(false);
@@ -854,22 +887,27 @@ static void shellWriteLn(const char *s){
   if(s && *s)shellWrite(s);
   shellWrite("\r\n");
 }
-static void shellPrompt(){
-  shellWrite("ct> ");
+static const char *prompt(){
+  static char text[64];
+  bool sd=shellDomain==Domain::SD;
+  snprintf(text,sizeof text,"%s:%s> ",sd?"sd":"ct",shortPath(sd,18));
+  return text;
 }
+static void shellPrompt(){shellWrite(prompt());}
 static void shellRedrawInput(){
   if(shellTerm){
-    char line[96];
-    size_t len=strlen(shellField.text);
-    if(len>64)len=64;
-    int n=snprintf(line,sizeof line,"\r\x1b[Kct> %.*s",int(len),shellField.text);
-    if(n>0)shellTerm->receive(line,size_t(n));
-    if(shellField.pos<len){
-      int m=snprintf(line,sizeof line,"\x1b[%uD",unsigned(len-shellField.pos));
-      if(m>0)shellTerm->receive(line,size_t(m));
+    char line[120];
+    unsigned offset=shellField.pos>23?shellField.pos-23:0;
+    unsigned n=strlen(shellField.text+offset);
+    if(n>24)n=24;
+    int len=snprintf(line,sizeof line,"\r\x1b[K%s%.*s",prompt(),int(n),shellField.text+offset);
+    shellTerm->receive(line,len);
+    if(shellField.pos<offset+n){
+      int m=snprintf(line,sizeof line,"\x1b[%uD",offset+n-shellField.pos);
+      shellTerm->receive(line,m);
     }
   }
-  if(pc)pcFeedback.echoLine(shellField.text,shellField.pos,"ct> ");
+  if(pc)pcFeedback.echoLine(shellField.text,shellField.pos,prompt());
   redraw=true;
 }
 static bool ensureShellTerm(){
@@ -884,9 +922,9 @@ static Result openLocalShell(){
   if(page!=LocalShellPage){
     Page ret=(page==Settings)?resume:page;
     if(ret==Splash || ret==PinUnlock || ret==StandbyPage || ret==SdDeleteConfirm || ret==ScriptConfirm)ret=Home;
-    shellReturn=ret;
+    shellReturn=ret;shellDomain=Domain::CT;
   }
-  shellField.clear();shellHistPos=-1;
+  shellField.clear();shellHistPos=-1;inputOverflow=false;
   Sound::play(Sound::Confirm);
   go(LocalShellPage);
   if(!shellStarted){
@@ -1192,12 +1230,146 @@ static bool enterScrollOn(Page target){
   return true;
 }
 static void pushHistory(const char *cmd){
-  if(!cmd || !*cmd)return;
+  if(!cmd || !*cmd || strlen(cmd)>=sizeof cmdHist[0])return;
   if(cmdHistCount && !strcmp(cmdHist[0],cmd))return;
   int lim=cmdHistCount<8?cmdHistCount:7;
   for(int i=lim;i>0;i--)strlcpy(cmdHist[i],cmdHist[i-1],sizeof cmdHist[i]);
   strlcpy(cmdHist[0],cmd,sizeof cmdHist[0]);
   if(cmdHistCount<8)++cmdHistCount;
+}
+static Result confirmCt(int id){
+  if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+  auto e=T::removable(id);
+  if(e!=T::Error::Ok)return O::result(e);
+  if(id==ctDir || !T::path(id,deletePath))return {Status::Denied,CT_TEXT(InvalidCtPath)};
+  deleteReturn=page;previousRow=row;deleteId=id;deleteRevision=T::revision;
+  go(Forget);
+  return {Status::Confirm,CT_TEXT(ConfirmDeleteOnDevice)};
+}
+static Result confirmSd(const char *resolved,bool folder,size_t size){
+  if(!*resolved || (folder && !strcasecmp(resolved,sdDir)))return O::result(S::Error::InvalidPath);
+  strlcpy(sdDeletePath,resolved,sizeof sdDeletePath);
+  sdDeleteIsDir=folder;sdDeleteSize=size;sdDeleteReturn=page;
+  Sound::play(Sound::Confirm);go(SdDeleteConfirm);
+  return {Status::Confirm,CT_TEXT(ConfirmDeleteOnDevice)};
+}
+static void leaveSd(){
+  shellDomain=Domain::CT;
+  prefix.reset();cmdMode=false;cmdField.clear();shellField.clear();inputOverflow=false;
+  listingOwner=Home;
+  if(page==SdDeleteConfirm)go(sdDeleteReturn);
+  if(page==SdBrowser || page==SdViewer)openAccounts();
+  hint=CT_TEXT(NoSdCardDetected);
+  if(page==LocalShellPage){shellWriteLn(hint);shellPrompt();}
+}
+static Result objects(CT::Action action,const char *args){
+  using A=CT::Action;
+  bool sd=sdContext();
+  if(sd && action!=A::CtBrowse && S::ensureMounted()!=S::Error::Ok){
+    leaveSd();return O::result(S::Error::NoCard);
+  }
+  O::Path a{},b{},resolved{};
+  if(*args && !O::parse(args,a,action==A::Move?&b:nullptr))
+    return {Status::Invalid,action==A::Move?CT_TEXT(UsageMvOldNew):CT_TEXT(InvalidSdPath)};
+  if(action==A::Pwd)return {Status::Ok,cwd(sd)};
+  if(action==A::CtBrowse || (action==A::List && !sd)){
+    if(!shellActive){openAccounts();return {};}
+    if(action==A::CtBrowse){shellDomain=Domain::CT;prefix.reset();return {};}
+    uint8_t ids[T::Up];
+    int n=T::list(ctDir,ids);
+    if(!n)shellWriteLn(CT_TEXT(Empty));
+    for(int i=0;i<n;i++){
+      int id=ids[i];
+      if(id==T::Up)shellWriteLn("../");
+      else if(*T::name(id)){shellWrite(T::name(id));shellWriteLn(T::group(id)?"/":"");}
+      else{
+        Profiles::Login t{};
+        if(Profiles::ssh.read(T::accountIndex(id),t)){
+          shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
+        }
+      }
+    }
+    shellPrinted=true;return {};
+  }
+  if(action==A::ChangeDir && !*a)return {Status::Invalid,CT_TEXT(UsageCd)};
+  if(action==A::ChangeDir && !sd){
+    int id=T::resolve(ctDir,a);
+    if(id!=0 && !T::group(id))return O::result(T::Error::Missing);
+    ctDir=id;prefix.reset();accountSearch={};
+    if(!shellActive)openAccounts();
+    return {};
+  }
+  if(action==A::SdBrowse || action==A::ChangeDir || action==A::List){
+    if(*a){
+      if(!O::sdPath(action==A::SdBrowse?"":sdDir,a,resolved))return O::result(S::Error::InvalidPath);
+    }else strcpy(resolved,sdDir);
+    bool temporary=shellActive && action==A::SdBrowse && *a;
+    O::Path saved;strcpy(saved,sdDir);
+    auto e=loadSdDir(resolved);
+    bool reset=!*a && (e==S::Error::NotFound || e==S::Error::NotDir);
+    if(reset)e=loadSdDir("");
+    if(e!=S::Error::Ok){
+      if(page==SdBrowser)loadSdDir(sdDir);
+      return O::result(e);
+    }
+    sdRow=0;sdDepth=0;prefix.reset();
+    if(shellActive){
+      if(!temporary)shellDomain=Domain::SD;
+      if(temporary || action==A::List){
+        if(*sdDir)shellWriteLn("../");
+        if(!sdCount)shellWriteLn(CT_TEXT(Empty));
+        for(size_t i=0;i<sdCount;i++){
+          shellWrite(sdEntries[i].name);shellWriteLn(sdEntries[i].isDir?"/":"");
+        }
+        shellPrinted=true;
+      }
+      if(temporary){strcpy(sdDir,saved);listingOwner=Home;}
+    }else{
+      if(page!=SdBrowser && page!=SdViewer)sdReturn=page;
+      go(SdBrowser);
+    }
+    return {Status::Ok,reset?CT_TEXT(CwdReset):nullptr};
+  }
+  if(!*a || ((action==A::Remove || action==A::Move || action==A::SdRemove) && O::pseudo(a)))
+    return {Status::Invalid,CT_TEXT(UsageRm)};
+  if(!sd && action!=A::SdRemove && action!=A::SdTouch){
+    if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+    if(action==A::Mkdir)return O::result(T::mkdir(ctDir,a));
+    int id=T::resolve(ctDir,a);
+    if(id<0)return O::result(T::Error::Missing);
+    if(action==A::Remove){
+      // Old rm N addressed the Nth account. Require an explicit path for numeric names.
+      if(strspn(a,"0123456789")==strlen(a))return {Status::Invalid,CT_TEXT(NumericRemoval)};
+      return confirmCt(id);
+    }
+    return O::result(T::move(id,ctDir,b));
+  }
+  Result r;
+  if(action==A::Move)r=O::moveSd(sdDir,a,b);
+  else{
+    if(!sd){
+      auto e=action==A::SdRemove?S::resolveReadPath(a,resolved,sizeof resolved):
+             S::normalizePath(a,resolved,sizeof resolved)?S::Error::Ok:S::Error::InvalidPath;
+      if(e!=S::Error::Ok)return O::result(e);
+    }else if(!O::sdPath(sdDir,a,resolved))return O::result(S::Error::InvalidPath);
+    if(!*resolved)return O::result(S::Error::InvalidPath);
+    if(action==A::Remove || action==A::SdRemove){
+      bool folder;size_t size;
+      auto e=S::statPath(resolved,folder,size);
+      if(e!=S::Error::Ok)return O::result(e);
+      if(!folder && O::trailing(a))return O::result(S::Error::NotDir);
+      return confirmSd(resolved,folder,size);
+    }
+    if(action==A::Mkdir){
+      auto e=O::checkParent(resolved);
+      if(e!=S::Error::Ok)return O::result(e);
+      r=O::result(S::makeDir(resolved));
+    }else r=O::result(O::trailing(a)?S::Error::NotFile:S::touchFile(resolved));
+  }
+  if(r.ok() && page==SdBrowser)loadSdDir(sdDir);
+  if(r.ok() && !r.message)r.message=action==A::Mkdir?CT_TEXT(FolderCreated):
+                                   action==A::Move?CT_TEXT(Renamed):CT_TEXT(FileCreated);
+  return r;
 }
 // Resolve navigation in the UI adapter. The engine and modules know no pages.
 static Result perform(CT::Action action,const char *args){
@@ -1338,8 +1510,18 @@ static Result perform(CT::Action action,const char *args){
     case A::AccountsChanged:
       Sound::play(Sound::Confirm);return {};
     case A::EditAccount:case A::Login:{
+      if(action==A::EditAccount){
+        if(sdContext())return {Status::Denied,CT_TEXT(CtOnly)};
+        if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+        if(!*args || (!strchr(args,'@') && Profiles::validAlias(args))){
+          addressReturn=page;alias.set(args);user.clear();host.clear();port.set("22");
+          useKeyAuth=useSaved=false;focus=*args?1:0;return display(Address);
+        }
+      }
       if(action==A::Login && *args && !strchr(args,'@') && !strchr(args,' ')){
-        int idx=Profiles::accountByAlias(args);
+        O::Path target;
+        if(!O::parse(args,target))return {Status::Invalid,CT_TEXT(UsageSsh)};
+        int idx=strchr(target,'/')?T::accountIndex(T::resolve(ctDir,target)):Profiles::accountByAlias(target);
         Profiles::Login t{};
         if(idx<0 || !Profiles::ssh.read(idx,t))
           return {Status::Failed,CT_TEXT(UnknownAlias)};
@@ -1356,48 +1538,20 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::DeleteAccount:{
       int idx=CT::resolveAccountArg(args);
-      Profiles::Login target{};
-      if(idx<0 || !Profiles::ssh.read(idx,target))return {Status::Failed,CT_TEXT(AccountNotFound)};
-      deleteReturn=page;
-      previousRow=row;deleteOrder=target.order;row=idx;
-      display(Forget);return {Status::Confirm};
+      if(idx<0)return {Status::Failed,CT_TEXT(AccountNotFound)};
+      return confirmCt(T::leaf(Profiles::ssh.slot(idx)));
     }
-    case A::SdBrowse:{
-      Page ret=(page==SdBrowser || page==SdViewer || page==ScriptConfirm)?sdReturn:page;
-      static char target[CT::Storage::MaxPath];
-      target[0]=0;
-      if(*args){
-        if(!CT::Storage::normalizePath(args,target,sizeof target))
-          return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      }
-      sdRow=0;
-      auto err=loadSdDir(target);
-      if(err!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(err)};
-      if(shellActive){
-        char hdr[64];
-        snprintf(hdr,sizeof hdr,"/%s%s (%u)",sdDir,sdDir[0]?"/":"",unsigned(sdCount));
-        shellWriteLn(hdr);
-        if(!sdCount)shellWriteLn(CT_TEXT(Empty));
-        else{
-          char line[72];
-          for(size_t i=0;i<sdCount;++i){
-            const auto &e=sdEntries[i];
-            if(e.isDir)snprintf(line,sizeof line,"[D] %.42s/",e.name);
-            else if(e.size>=1024)snprintf(line,sizeof line,"[F] %-36.36s %4uK",e.name,unsigned((e.size+512)/1024));
-            else snprintf(line,sizeof line,"[F] %-36.36s %4uB",e.name,unsigned(e.size));
-            shellWriteLn(line);
-          }
-        }
-        shellPrinted=true;return {};
-      }
-      sdReturn=ret;sdDepth=0;
-      Sound::play(Sound::Confirm);go(SdBrowser);return {};
-    }
+    case A::CtBrowse:case A::SdBrowse:case A::List:case A::ChangeDir:case A::Pwd:
+    case A::Mkdir:case A::Move:case A::Remove:case A::SdRemove:case A::SdTouch:
+      return objects(action,args);
     case A::SdView:{
       if(!*args)return {Status::Invalid,CT_TEXT(UsageViewPath)};
       static char norm[CT::Storage::MaxPath];
       norm[0]=0;
-      auto rerr=CT::Storage::resolveReadPath(args,norm,sizeof norm);
+      O::Path file;
+      if(!O::parse(args,file) || O::trailing(file))return {Status::Invalid,CT_TEXT(InvalidSdPath)};
+      auto rerr=sdContext()?(O::sdPath(sdDir,file,norm)?S::Error::Ok:S::Error::InvalidPath)
+                           :S::resolveReadPath(file,norm,sizeof norm);
       if(rerr!=CT::Storage::Error::Ok)
         return {rerr==CT::Storage::Error::InvalidPath?Status::Invalid:Status::Failed,
                 CT::Storage::errorMessage(rerr)};
@@ -1435,10 +1589,16 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::SdSource:{
       if(!*args)return {Status::Invalid,CT_TEXT(UsageSourcePath)};
-      const char *target=args;
-      if(!strcmp(args,"%")){
+      O::Path file,resolved;
+      char absolute[S::MaxPath+2];
+      if(!O::parse(args,file) || O::trailing(file))return {Status::Invalid,CT_TEXT(InvalidSdPath)};
+      const char *target=file;
+      if(!strcmp(file,"%")){
         if(page!=SdViewer || !viewPath[0])return {Status::Invalid,CT_TEXT(NoOpenFile)};
-        target=viewPath;
+        snprintf(absolute,sizeof absolute,"/%s",viewPath);target=absolute;
+      }else if(sdContext()){
+        if(!O::sdPath(sdDir,file,resolved))return {Status::Invalid,CT_TEXT(InvalidSdPath)};
+        snprintf(absolute,sizeof absolute,"/%s",resolved);target=absolute;
       }
       static CT::Script::Plan draftPlan;
       draftPlan.clear();
@@ -1455,75 +1615,6 @@ static Result perform(CT::Action action,const char *args){
       Sound::play(Sound::Confirm);
       go(ScriptConfirm);
       return scriptOp.result;
-    }
-    case A::SdMkdir:case A::SdTouch:{
-      if(!*args)return {Status::Invalid,action==A::SdMkdir?CT_TEXT(UsageMkdirPath):CT_TEXT(UsageTouchPath)};
-      static char resolved[CT::Storage::MaxPath];
-      resolved[0]=0;
-      if(args[0]!='/' && args[0]!='~' && page==SdBrowser && sdDir[0]){
-        static char joined[CT::Storage::MaxPath*2];
-        int n=snprintf(joined,sizeof joined,"%s/%s",sdDir,args);
-        if(n<=0 || size_t(n)>=sizeof joined || !CT::Storage::normalizePath(joined,resolved,sizeof resolved))
-          return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      }else if(!CT::Storage::normalizePath(args,resolved,sizeof resolved) || !resolved[0]){
-        return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      }
-      auto err=(action==A::SdMkdir)?CT::Storage::makeDir(resolved):CT::Storage::touchFile(resolved);
-      if(err!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(err)};
-      if(page==SdBrowser)loadSdDir(sdDir);
-      Sound::play(Sound::Confirm);
-      return {Status::Ok,action==A::SdMkdir?CT_TEXT(FolderCreated):CT_TEXT(FileCreated)};
-    }
-    case A::SdRemove:{
-      if(!*args)return {Status::Invalid,CT_TEXT(UsageSdrmPath)};
-      static char resolved[CT::Storage::MaxPath];
-      resolved[0]=0;
-      if(args[0]!='/' && args[0]!='~' && page==SdBrowser && sdDir[0]){
-        static char joined[CT::Storage::MaxPath*2];
-        int n=snprintf(joined,sizeof joined,"%s/%s",sdDir,args);
-        if(n<=0 || size_t(n)>=sizeof joined || !CT::Storage::normalizePath(joined,resolved,sizeof resolved))
-          return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      }else{
-        auto rerr=CT::Storage::resolveReadPath(args,resolved,sizeof resolved);
-        if(rerr!=CT::Storage::Error::Ok)
-          return {rerr==CT::Storage::Error::InvalidPath?Status::Invalid:Status::Failed,
-                  CT::Storage::errorMessage(rerr)};
-      }
-      bool isDir=false;size_t fs=0;
-      auto st=CT::Storage::statPath(resolved,isDir,fs);
-      if(st!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(st)};
-      strlcpy(sdDeletePath,resolved,sizeof sdDeletePath);
-      sdDeleteIsDir=isDir;sdDeleteSize=fs;
-      sdDeleteReturn=(page==SdDeleteConfirm)?sdDeleteReturn:page;
-      Sound::play(Sound::Confirm);
-      go(SdDeleteConfirm);
-      return {Status::Confirm,CT_TEXT(ConfirmDeleteOnDevice)};
-    }
-    case A::SdRename:{
-      if(!*args)return {Status::Invalid,CT_TEXT(UsageMvOldNew)};
-      const char *sp=strchr(args,' ');
-      if(!sp)return {Status::Invalid,CT_TEXT(UsageMvOldNew)};
-      size_t oldLen=size_t(sp-args);
-      while(*sp==' ')++sp;
-      if(!oldLen || !*sp || strchr(sp,' '))return {Status::Invalid,CT_TEXT(UsageMvOldNew)};
-      static char oldArg[CT::Storage::MaxPath],oldRes[CT::Storage::MaxPath],newRes[CT::Storage::MaxPath];
-      if(oldLen>=sizeof oldArg)return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      memcpy(oldArg,args,oldLen);oldArg[oldLen]=0;
-      auto resolveWrite=[](const char *arg,char *out,size_t outLen)->bool{
-        if(arg[0]!='/' && arg[0]!='~' && page==SdBrowser && sdDir[0]){
-          static char joined[CT::Storage::MaxPath*2];
-          int n=snprintf(joined,sizeof joined,"%s/%s",sdDir,arg);
-          return n>0 && size_t(n)<sizeof joined && CT::Storage::normalizePath(joined,out,outLen) && out[0];
-        }
-        return CT::Storage::normalizePath(arg,out,outLen) && out[0];
-      };
-      if(!resolveWrite(oldArg,oldRes,sizeof oldRes) || !resolveWrite(sp,newRes,sizeof newRes))
-        return {Status::Invalid,CT::Storage::errorMessage(CT::Storage::Error::InvalidPath)};
-      auto err=CT::Storage::renamePath(oldRes,newRes);
-      if(err!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(err)};
-      if(page==SdBrowser)loadSdDir(sdDir);
-      Sound::play(Sound::Confirm);
-      return {Status::Ok,CT_TEXT(Renamed)};
     }
     case A::SshPs:{
       Result r=listSessions(shellActive);
@@ -1655,9 +1746,10 @@ Result execShellLine(const char *raw){
   if(!raw)return {};
   while(*raw==' ')++raw;
   if(!*raw)return {};
-  char line[65]{};
+  if(context().locked)return {Status::Denied,CT_TEXT(UnlockFirst)};
+  char line[CT::CommandLimit+1]{};
   size_t len=strlen(raw);
-  if(len>64)len=64;
+  if(len>CT::CommandLimit)return {Status::Invalid,CT_TEXT(CommandTooLong)};
   memcpy(line,raw,len);line[len]=0;
   while(len && line[len-1]==' ')line[--len]=0;
   if(!len)return {};
@@ -1665,6 +1757,9 @@ Result execShellLine(const char *raw){
   while(*cmd==' ')++cmd;
   if(!*cmd)return {};
   if(!context().locked)pushHistory(cmd);
+  if(!strcmp(cmd,"exit") && shellDomain==Domain::SD){
+    shellDomain=Domain::CT;prefix.reset();return {};
+  }
   if(!strcmp(cmd,"exit") || !strcmp(cmd,"quit") || !strcmp(cmd,"q") || !strcmp(cmd,"q!")){
     Sound::play(Sound::Back);
     go(shellReturn);
@@ -2032,7 +2127,7 @@ bool key(uint8_t k,uint8_t m,char c){
       Sound::play(Sound::Move);return true;
     }
     if((m&0x11) && k==6){ // Ctrl+C
-      shellField.clear();shellHistPos=-1;
+      shellField.clear();shellHistPos=-1;inputOverflow=false;
       if(pc)pcFeedback.echoCancel();
       shellWrite("^C\r\n");
       shellPrompt();
@@ -2042,8 +2137,8 @@ bool key(uint8_t k,uint8_t m,char c){
     if((m&0x11) && k==7 && !shellField.text[0]){ // Ctrl+D on empty line
       if(pc)pcFeedback.echoCancel();
       shellWriteLn("exit");
-      Sound::play(Sound::Back);
-      go(shellReturn);
+      execShellLine("exit");
+      if(page==LocalShellPage)shellPrompt();
       return true;
     }
     if((m&0x11) && k==15){ // Ctrl+L
@@ -2068,16 +2163,20 @@ bool key(uint8_t k,uint8_t m,char c){
       return true;
     }
     if(enter){
-      char line[65];
+      char line[CT::CommandLimit+1];
+      bool overflow=inputOverflow;
       strlcpy(line,shellField.text,sizeof line);
-      shellField.clear();shellHistPos=-1;
+      shellField.clear();shellHistPos=-1;inputOverflow=false;
       if(shellTerm)shellTerm->receive("\r\n",2);
       if(pc)pcFeedback.echoSubmit();
-      execShellLine(line);
+      if(overflow)shellWriteLn(CT_TEXT(CommandTooLong));
+      else execShellLine(line);
       if(page==LocalShellPage)shellPrompt();
       return true;
     }
-    shellField.edit(k,m,c,64);
+    if(c>=32 && !(m&0x55) && strlen(shellField.text)>=CT::CommandLimit)inputOverflow=true;
+    shellField.edit(k,m,c,CT::CommandLimit);
+    if(!*shellField.text)inputOverflow=false;
     shellRedrawInput();
     return true;
   }
@@ -2106,18 +2205,18 @@ bool key(uint8_t k,uint8_t m,char c){
       return true;
     }
     if(enter){
-      char cmd[65];strlcpy(cmd,cmdField.text,sizeof cmd);
+      char cmd[CT::CommandLimit+1];strlcpy(cmd,cmdField.text,sizeof cmd);
       cmdMode=false;cmdField.clear();cmdHistPos=-1;
       if(pc)pcFeedback.echoSubmit();
       Result r=inputOverflow?present({Status::Invalid,CT_TEXT(CommandTooLong)}):execCommand(cmd);
       if(pc && !context().locked && (*cmd || inputOverflow))pcFeedback.track(r);
       return true;
     }
-    if(c>=32 && !(m&0x55) && strlen(cmdField.text)>=64){
+    if(c>=32 && !(m&0x55) && strlen(cmdField.text)>=CT::CommandLimit){
       inputOverflow=true;
       Sound::play(Sound::Error);
     }
-    cmdField.edit(k,m,c,64);
+    cmdField.edit(k,m,c,CT::CommandLimit);
     if(!*cmdField.text)inputOverflow=false;
     if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
     return true;
@@ -2332,11 +2431,12 @@ bool key(uint8_t k,uint8_t m,char c){
     case Forget:
       if(isPlain(m) && k==28){
         if(local(LocalOp::DeleteAccount,[]{
-          Profiles::Login target{};
-          return Profiles::ssh.read(row,target) && target.order==deleteOrder && Profiles::ssh.erase(row);
+          char current[T::Path];
+          return deleteRevision==T::revision && T::path(deleteId,current) &&
+                 !strcmp(current,deletePath) && T::remove(deleteId)==T::Error::Ok;
         })){host.clear();user.clear();port.set("22");Sound::play(Sound::Confirm);
           if(deleteReturn==LocalShellPage){go(LocalShellPage);shellWriteLn(CT_TEXT(Deleted));shellPrompt();}
-          else{go(Accounts);hint=CT_TEXT(Deleted);}
+          else{row=previousRow;go(deleteReturn==Details?Accounts:deleteReturn);hint=CT_TEXT(Deleted);}
         }
         else{hint=CT_TEXT(CouldNotDeleteAccount);Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
@@ -2516,9 +2616,10 @@ bool key(uint8_t k,uint8_t m,char c){
       if(isPlain(m) && k==28){
         bool isDir=false;size_t size=0;
         auto err=CT::Storage::statPath(sdDeletePath,isDir,size);
+        if(deleteMedium!=S::generation || context().locked || err==S::Error::NoCard){leaveSd();break;}
         if(err==CT::Storage::Error::Ok){
           if(isDir!=sdDeleteIsDir || size!=sdDeleteSize){back();hint=CT_TEXT(TargetChangedRefreshAndRetry);break;}
-          err=CT::Storage::removePath(sdDeletePath);
+          err=CT::Storage::removePath(sdDeletePath,deleteMedium);
         }
         Page ret=sdDeleteReturn;
         if(err==CT::Storage::Error::Ok){
@@ -2736,6 +2837,12 @@ void online(){
   else if(ESP.getFreePsram()<256*1024 && !context().locked)go(Closing);
 }
 void poll(){
+  static uint32_t lastCardCheck;
+  if((sdContext() || page==SdDeleteConfirm) && uint32_t(millis()-lastCardCheck)>=350){
+    lastCardCheck=millis();
+    if(S::ensureMounted()!=S::Error::Ok || (page==SdDeleteConfirm && deleteMedium!=S::generation))
+      leaveSd();
+  }
   if(page==Splash){
     if(!splashShown || millis()-since<3000)return;
     touchActivity();
@@ -2860,7 +2967,8 @@ static void label(U8G2 *g,int y,const char *s,bool selected=false){
   g->setFont(selected?u8g2_font_8x13B_tf:u8g2_font_8x13_tf);
   CT::Text::draw(g,16,y,s,368);g->setDrawColor(1);
 }
-static void field(U8G2 *g,int y,const char *name,const Field &f,bool active,bool masked=false){
+template<unsigned Size>
+static void field(U8G2 *g,int y,const char *name,const InputField<Size> &f,bool active,bool masked=false){
   char line[45];
   unsigned column=f.window(line,masked);
   label(g,y,name);
@@ -3191,7 +3299,18 @@ void draw(U8G2 *g){
       if(!Net::online())label(g,230,CT_TEXT(AccountsOffline));
       help=total?CT_TEXT(AccountListKeys):CT_TEXT(NoAccountsKeys);break;
     }
-    case Details:case Forget:{
+    case Forget:{
+      label(g,46,T::group(deleteId)?CT_TEXT(DeleteGroup):CT_TEXT(DeleteLeaf),true);
+      CT::Text::wrapped(g,16,72,deletePath,368,4);
+      Profiles::Login record{};
+      if(!T::group(deleteId) && deleteRevision==T::revision && Profiles::ssh.read(T::accountIndex(deleteId),record)){
+        CT::Text::wrapped(g,16,155,record.user,368,2);
+        CT::Text::wrapped(g,16,194,record.host,368,3);
+        snprintf(buf,sizeof buf,"Port %u",record.port);label(g,256,buf);
+      }
+      help=CT_TEXT(DeleteKeys);break;
+    }
+    case Details:{
       Profiles::Login t{};
       if(!Profiles::ssh.read(row,t))break;
       if(page==Forget)snprintf(buf,sizeof buf,CT_TEXT(DeleteSavedLogin),row+1);
@@ -3490,7 +3609,7 @@ void draw(U8G2 *g){
   if(*hint && !cmdMode && !searching)label(g,248,hint);
   if(cmdMode || searching){
     char cline[45];
-    unsigned col=(searching?searchField:cmdField).window(cline,false);
+    unsigned col=searching?searchField.window(cline,false):cmdField.window(cline,false);
     g->drawBox(0,256,400,32);g->setDrawColor(0);
     g->setFont(u8g2_font_8x13B_tf);
     g->drawStr(10,277,searching?(reverseDraft?"?":"/"):":");

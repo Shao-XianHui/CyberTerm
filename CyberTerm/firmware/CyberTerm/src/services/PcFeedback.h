@@ -11,7 +11,7 @@ namespace CT {
 // accumulate stale edits or block keys, display, or SSH. Results have priority.
 class PcFeedback {
   static constexpr size_t ResultCap = 1024;
-  static constexpr size_t EchoCap = 112;
+  static constexpr size_t EchoCap = 128;
   char results[ResultCap]{};
   size_t resLen = 0;
   char echoBuf[EchoCap]{};
@@ -48,8 +48,10 @@ public:
     if (!text) text = "";
     if (!prefix) prefix = ":";
     size_t len = strlen(text);
-    if (len > 64) len = 64;
     if (cursorPos > len) cursorPos = unsigned(len);
+    unsigned start=cursorPos>48?cursorPos-48:0;
+    cursorPos-=start;text+=start;len-=start;
+    if(len>52)len=52;
     int n = snprintf(echoBuf, sizeof echoBuf, "\r%s%.*s\x1b[K", prefix, int(len), text);
     if (n < 0 || size_t(n) >= sizeof echoBuf) {
       echoLen = 0;
@@ -85,7 +87,7 @@ public:
   }
 
   void emitStatus(const Result &r) {
-    char line[128]{};
+    char line[256]{};
     int n = 0;
     switch (r.status) {
       case Status::Ok:
@@ -111,7 +113,7 @@ public:
                      (r.message && *r.message) ? r.message : "Failed");
         break;
     }
-    if (n > 0) pushResultRaw(line, size_t(n));
+    if (n > 0 && size_t(n) < sizeof line) pushResultRaw(line, size_t(n));
   }
 
   void track(const Result &r) {

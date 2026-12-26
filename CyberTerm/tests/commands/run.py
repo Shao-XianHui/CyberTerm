@@ -10,7 +10,7 @@ BASE = {
     "bt": [], "wifi": [], "tutor": ["vimtutor"], "clock": ["sleep"],
     "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
 }
-EXTRA = ["tree.paths", "tree.capacity", "tree.power", "sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
+EXTRA = ["objects.shell", "objects.ssh", "tree.paths", "tree.capacity", "tree.power", "sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
          "set.identity", "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
          "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
@@ -59,7 +59,7 @@ def main():
             production = registry
             primary = set(production.values())
             for name in standard:
-                if registry.get(name) != standard[name]:
+                if registry.get(name) != (name if name in ("ls","rm") else standard[name]):
                     errors.append(f"registry {name}: expected {standard.get(name)}, got {registry.get(name)}")
             # Every new spelling automatically gets a case, which must have
             # an independent behavioral assertion in the desktop runner.

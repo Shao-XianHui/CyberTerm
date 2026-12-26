@@ -12,6 +12,7 @@ struct Session {
   Operation login,closing;
   Status stopReason=Status::Cancelled;
   Profiles::Login pending{};
+  int parent=0;
   bool saved=false,key=false,canSave=false;
 
   bool isIdle() const {return step==Step::Idle && remoteId<0;}
@@ -88,7 +89,7 @@ struct Session {
     Profiles::Login old{};
     bool unchanged=i==0 && Profiles::ssh.read(0,old) && !strcmp(old.password,pending.password)
                    && !strcmp(old.alias,pending.alias);
-    bool saveFailed=!unchanged && !Profiles::ssh.put(i,pending);
+    bool saveFailed=!unchanged && !Profiles::ssh.put(i,pending,i<0?parent:-1);
     step=Step::Live;
     login.update(login.serial,saveFailed?Status::Unsaved:Status::Ok,
                  saveFailed?CT_TEXT(AccountNotSaved):nullptr);

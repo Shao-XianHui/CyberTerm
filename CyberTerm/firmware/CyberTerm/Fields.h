@@ -2,8 +2,8 @@
 #include <stdint.h>
 #include <string.h>
 
-struct Field {
-  char text[97]{};
+template<unsigned Size> struct InputField {
+  char text[Size]{};
   unsigned pos=0;
   void clear(){
     volatile char *p=text;
@@ -56,6 +56,7 @@ struct Field {
     return pos-start;
   }
 };
+using Field=InputField<97>;
 inline unsigned parsePort(const char *p){
   unsigned port=0;
   for(;*p;p++){

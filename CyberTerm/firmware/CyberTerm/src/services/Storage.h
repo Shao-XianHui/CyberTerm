@@ -27,6 +27,7 @@ bool normalizePath(const char *input, char *out, size_t outLen);
 bool joinPath(const char *dir, const char *name, char *out, size_t outLen);
 bool parentPath(const char *relPath, char *out, size_t outLen);
 
+inline uint32_t generation;
 Error ensureMounted();
 void unmount();
 bool isMounted();
@@ -41,7 +42,7 @@ Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRea
 Error writeAll(const char *relPath, const uint8_t *data, size_t len);
 Error makeDir(const char *relPath);
 Error touchFile(const char *relPath);
-Error removePath(const char *relPath);
+Error removePath(const char *relPath,uint32_t expected=generation);
 Error renamePath(const char *oldRelPath, const char *newRelPath);
 Error resolveReadPath(const char *input, char *out, size_t outLen);
 

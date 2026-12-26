@@ -29,7 +29,7 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
     CHECK(scr.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
-    CHECK(scr.find("ct>") != std::string::npos);
+    CHECK(scr.find("ct:/>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
     U8G2 homeScr;
@@ -138,11 +138,11 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
     CHECK(intro.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
-    CHECK(intro.find("ct> ") != std::string::npos);
+    CHECK(intro.find("ct:/> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
     CHECK(out.find("V1.9.2 ") != std::string::npos);
-    CHECK(out.find("ct> ") != std::string::npos);
+    CHECK(out.find("ct:/> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
     CHECK(drainPc().find("OK\r\n") != std::string::npos);
@@ -251,6 +251,7 @@ static bool testV16(const std::string &name) {
   } else if (name == "mv") {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/a.txt", "content");
+    run("sd");
     run("mv ~/notes/a.txt ~/notes/b.txt");
     CHECK(CT::Storage::sim().files.count("cyberterm/notes/a.txt") == 0);
     CHECK(CT::Storage::sim().files["cyberterm/notes/b.txt"] == "content");
@@ -265,6 +266,7 @@ static bool testV16(const std::string &name) {
     CT::Storage::simPut("cyberterm/a.txt", "1");
     CT::Storage::simPut("cyberterm/b.txt", "2");
     CT::Storage::simMkdir("cyberterm/sub");
+    run("sd");
     run("mv", Status::Invalid);
     run("mv ~/a.txt", Status::Invalid);
     run("mv ~/a.txt ~/b.txt ~/c.txt", Status::Invalid);
@@ -273,7 +275,7 @@ static bool testV16(const std::string &name) {
     run("mv ~/a.txt ~/b.txt", Status::Failed);
     CHECK(CT::Storage::sim().files["cyberterm/b.txt"] == "2");
     // Refuse moving directory into itself.
-    run("mv ~/sub ~/sub/inner", Status::Failed);
+    run("mv ~/sub ~/sub/inner", Status::Invalid);
   } else if (name == "view.search") {
     sdSetupHome();
     std::string text;

@@ -1,13 +1,13 @@
 static bool testEngine(const string &name){
   if(name=="engine.bounds"){
     run(string(16,'a'),Status::Invalid);
-    run("sound on"+string(57,' '),Status::Invalid);
+    run("sound on"+string(CT::CommandLimit-7,' '),Status::Invalid);
     CHECK(!Sound::isEnabled());
     run("sound on"+string(56,' '));CHECK(Sound::isEnabled());
     run("unknown",Status::Unknown);
   }else if(name=="engine.overflow"){
     key(0,0,':');
-    for(char c:string("sound on")+string(57,' '))key(0,0,c);
+    for(char c:string("sound on")+string(CT::CommandLimit-7,' '))key(0,0,c);
     key(40,0,0);
     CHECK(!Sound::isEnabled() && !cmdHistCount && strstr(hint,"too long"));
   }else if(name=="engine.collision"){

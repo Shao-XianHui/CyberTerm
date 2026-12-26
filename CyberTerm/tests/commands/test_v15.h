@@ -104,9 +104,10 @@ static bool testV15(const std::string &name) {
   } else if (name == "mkdir") {
     CT::Storage::sim().inserted = true;
     run("mkdir", Status::Invalid);
-    run("mkdir ../escape", Status::Invalid);
+    run("sd");
+    run("mkdir missing/child", Status::Failed);
     run("mkdir /logs");
-    run("mkdir ~/notes/sub");
+    run("mkdir ~/notes");run("mkdir ~/notes/sub");
     run("mkdir /logs", Status::Failed); // already exists
     run("sd /logs");
     CHECK(page == SdBrowser && !strcmp(sdDir, "logs") && sdCount == 0);
@@ -346,8 +347,8 @@ static bool testV15(const std::string &name) {
     sk.tick(fakeTime, Launcher::key);
     std::string escOut = drainPc();
     CHECK(!cmdMode && escOut.find("\r\x1b[K") != std::string::npos);
-    // Overflow (>64 bytes) returns ERROR.
-    std::string over = ":" + std::string(66, 'a') + "\r";
+    // Overflow beyond the interactive limit returns ERROR.
+    std::string over = ":" + std::string(CT::CommandLimit+1, 'a') + "\r";
     feedPc(sk, over.c_str());
     std::string overOut = drainPc();
     CHECK(overOut.find("ERROR Command too long\r\n") != std::string::npos);

@@ -15,12 +15,14 @@ struct Result {
   const char *unit=nullptr;
   bool ok() const {return status==Status::Ok;}
 };
+constexpr size_t CommandLimit=400;
+enum class Namespace : uint8_t { CT, SD };
 enum class Origin : uint8_t { Vi, Menu, Script, Shell };
 enum class Action : uint8_t {
   Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
-  SdBrowse, SdView, SdSource, SdMkdir, SdTouch, SdRemove, SdRename,
+  CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, SdTouch, SdRemove, Move,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
   BackupSave, BackupLoad, Hostname
 };

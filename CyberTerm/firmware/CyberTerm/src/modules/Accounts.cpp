@@ -71,10 +71,9 @@ Result renameAccount(const Request &r,const Context &ctx){
   if(idx<0)return {Status::Failed,CT_TEXT(AccountNotFound)};
   int duplicate=*name?Profiles::accountByAlias(name):-1;
   if(duplicate>=0 && duplicate!=idx)return {Status::Invalid,CT_TEXT(AliasAlreadyInUse)};
-  Profiles::Login rec{};
-  if(!Profiles::ssh.read(idx,rec))return {Status::Failed,CT_TEXT(CouldNotReadAccount)};
-  strlcpy(rec.alias,name,sizeof rec.alias);
-  if(!Profiles::ssh.put(idx,rec))return {Status::Failed,CT_TEXT(SaveAliasFailed)};
+  auto e=Tree::rename(Tree::leaf(Profiles::ssh.slot(idx)),name);
+  if(e==Tree::Error::Exists)return {Status::Invalid,CT_TEXT(AliasAlreadyInUse)};
+  if(e!=Tree::Error::Ok && e!=Tree::Error::Unchanged)return {Status::Failed,CT_TEXT(SaveAliasFailed)};
   ctx.perform(Action::AccountsChanged,"");
   return {Status::Ok,*name?CT_TEXT(AliasUpdated):CT_TEXT(AliasCleared)};
 }

@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 namespace CT {
-static constexpr size_t maxVerb=15,maxLine=64;
+static constexpr size_t maxVerb=15,maxLine=CommandLimit;
 static bool matches(const char *names,const char *name,size_t len){
   while(*names){
     const size_t n=strcspn(names," ");
@@ -93,7 +93,7 @@ Result Registry::submit(Request request,const Context &ctx) const {
 }
 Result Registry::parse(const char *text,const Context &ctx,Origin source) const {
   size_t n=strlen(text);
-  if(n>maxLine)return {Status::Invalid,CT_TEXT(CommandTooLong)};
+  if(n>maxLine || (source==Origin::Script && n>64))return {Status::Invalid,CT_TEXT(CommandTooLong)};
   char line[maxLine+1];
   memcpy(line,text,n+1);
   while(n && line[n-1]==' ')line[--n]=0;
