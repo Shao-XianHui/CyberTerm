@@ -17,6 +17,8 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 
 规划与已发布行为分开说明。按检出版本核对 `LauncherState.h`、`Launcher.cpp`、`src/modules/Modules.h` 及对应测试。下文带版本号的旧键位只用于复现该版。
 
+开发版 V1.9.3-dev 的目录、定位、配置和备份契约见工作区 `docs/V1.9.3.md`，正式版仍为 V1.9.2。变更命令时同步运行 179 项前缀对照并更新矩阵。涉及树和恢复时检查 `tree.power`、`backup.compat`、`backup.power`，分别覆盖单条变更和备用命名空间切换。升级实机前先保留旧版可读的 v1 备份。离线开发不写板、不发布。
+
 ## Windows 首次检出与更新
 
 下载、依赖、缓存、编译中间文件和本机私有记录统一放入 Git 忽略的 `.cyberterm/`。本机编译写 `.cyberterm/build/`。根目录 `build/` 专供 Git 跟踪的正式固件和唯一的跨版本对照表。清理缓存时保留发布目录、私有实拍、SSH 记录和历史固件。工具源码留在 `CyberTerm/tools/`。
