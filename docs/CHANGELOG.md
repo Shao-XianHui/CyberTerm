@@ -1,6 +1,6 @@
 # CyberTerm 版本演进记录（Changelog）
 
-本文档按时间顺序汇总 CyberTerm 自首个实机基线 **V0.5** 到当前正式版 **V1.5** 的全部新增功能、核心优化与资源占用变化。适用于 **微雪 ESP32-S3-RLCD-4.2 黑白反射屏**。
+本文档按时间顺序汇总 CyberTerm 自首个实机基线 **V0.5** 到当前正式版 **V1.6** 的全部新增功能、核心优化与资源占用变化。适用于 **微雪 ESP32-S3-RLCD-4.2 黑白反射屏**。
 
 ## 版本总览
 
@@ -12,7 +12,25 @@
 | [V1.2](V1.2.md) | 2026-12-26 | 开发基线 | 1,912,416 B (`60.79%`) | 88,712 B | 全页面 Vi Mode 与 `:` 命令模式、1000 行回看、SSH 保活重连与电量监控 |
 | [V1.3](../build/CyberTerm-V1.3.bin) | 2026-12-26 | 已发布 | 1,935,360 B (`61.52%`) | 89,368 B | 16 槽位主机别名与无损迁移、桌面时钟待机、PIN 锁屏与可交互 Vi 教程 |
 | [V1.4](../build/CyberTerm-V1.4.bin) | 2026-12-26 | 已发布 | 1,941,984 B (`61.73%`) | 89,544 B | 统一命令引擎、编译期模块清单与命令自动化回归测试 |
-| [V1.5](../build/CyberTerm-V1.5.bin) | 2026-12-26 | **当前正式版** | 2,010,864 B (`63.92%`) | 109,752 B | SD 卡浏览/脚本执行/`:mkdir`/`:touch`、PC 键盘回显与反馈、`:version` 构建信息 |
+| [V1.5](../build/CyberTerm-V1.5.bin) | 2026-12-26 | 已发布 | 2,010,864 B (`63.92%`) | 109,752 B | SD 卡浏览/脚本执行/`:mkdir`/`:touch`、PC 键盘回显与反馈、`:version` 构建信息 |
+| [V1.6](../build/CyberTerm-V1.6.bin) | 2026-12-26 | **当前正式版** | 2,019,840 B (`64.21%`) | 113,520 B | 本地持续命令模式（`:shell` REPL）、主界面 4 入口、PC 终端 PIN 登录门禁、SD 删除/重命名/搜索与运行期监控 |
+
+---
+
+## V1.6（2026-12-26 · 本地持续命令模式、PC 终端 PIN 登录与功能收口）
+
+- **本地持续命令模式（`:shell` / `:sh` 轻量级 REPL）与主界面 4 入口**
+  - 复用 `Terminal`（`libvterm` 50×18 网格、1000 行 PSRAM 回看与 `/` 搜索）与 `CT::commands` 统一命令引擎，新增 `View::LocalShell` 与 `Origin::Shell`，与单行 `:` 模式并存。
+  - 支持 `ct> ` 持续交互、`help`/`version`/`info`/`ls`/`sd`/`view`/`wifi`/`bt`/`sound`/`mkdir`/`touch`/`sdrm`/`mv`/`source` 内联多行输出、行内编辑与 `↑`/`↓` 历史、`Ctrl+C` 中断、`clear`/`Ctrl+L` 清屏、`exit`/`quit`/`Ctrl+D` 退出，以及 `PC keys / COM` 模式同步使用。
+  - 主界面新增 `3   Local Shell` 与 `4   Settings` 菜单入口（支持 `1-4` 数字直达与 `j/k` 导航），`Settings` 页 `[` 回看同步支持 `Local Shell`。
+- **PC 终端（`PC keys / COM`）PIN 密码登录安全门禁**
+  - 设备启用 PIN 时，切入 `PC keys / COM` 统一进入 PIN 登录门禁（未设 PIN 保持零门槛）。
+  - PIN 输入期间串口零明文回显，仅返回脱敏提示与状态（`PIN: `、`OK Unlocked`、`ERROR Wrong PIN`、`ERROR Locked, retry in <N>s`）；与本机共享 `Profiles::verifyPin()` 及 3 次失败递增冷却，切换模式或重连不可绕过，退出/拔线立即清零缓冲。
+- **SD 卡管理收口与 `:info` 运行期健康监控**
+  - 新增 `:sdrm <path>` 与 `:sd` 浏览页 `x`/`d`/`Del` 二次确认删除（仅允许删除文件或空目录，拒绝非空目录）及 `:mv <old> <new>` 重命名（拒绝覆盖与自嵌套移动）。
+  - 新增 `:view` 长文本查看器内 `/` 关键字搜索与 `n`/`N` 跳转。
+  - 增强 `:info` 与 Shell `info`：补充 `loopTask` 与 SSH 任务栈高水位（Stack HWM）、最低可用堆、最大连续堆块、PSRAM 占用及格式化运行时长（Uptime）。
+  - 自动化回归覆盖 28 个主命令、29 种 V1.3 兼容写法与 97 项用例。
 
 ---
 

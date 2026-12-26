@@ -23,7 +23,7 @@ void frameSent();
 bool inputActive();
 bool needsDraw();
 void draw(U8G2 *g);
-enum View { Local, Usb, Ssh };
+enum View { Local, Usb, Ssh, LocalShell };
 View view();
 Terminal &shell();
 }

@@ -14,12 +14,12 @@ struct Result {
   const char *unit=nullptr;
   bool ok() const {return status==Status::Ok;}
 };
-enum class Origin : uint8_t { Vi, Menu, Script };
+enum class Origin : uint8_t { Vi, Menu, Script, Shell };
 enum class Action : uint8_t {
-  Help, Quit, Home, Tty, Accounts, Info, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
+  Help, Quit, Home, Tty, LocalShell, Accounts, Info, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
-  SdBrowse, SdView, SdSource, SdMkdir, SdTouch
+  SdBrowse, SdView, SdSource, SdMkdir, SdTouch, SdRemove, SdRename
 };
 struct Context {
   bool locked, session, pc, keyboard;
@@ -47,7 +47,7 @@ struct Registry {
   bool valid() const;
   Result submit(Request request,const Context &context) const;
   template<class Run> Result submit(Local op,const Context &context,Run run) const;
-  Result parse(const char *line,const Context &context) const;
+  Result parse(const char *line,const Context &context,Origin source=Origin::Vi) const;
 };
 extern const Registry commands;
 

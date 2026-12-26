@@ -22,13 +22,13 @@
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.5";
+inline constexpr char version[]="V1.6";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
-            SdBrowser, SdViewer, ScriptConfirm };
+            SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
@@ -81,7 +81,21 @@ inline uint32_t scriptSshOp=0;
 inline char scriptAppliedNote[48]{};
 inline CT::PcFeedback pcFeedback;
 
+// V1.6 Local Shell (REPL), SD delete confirmation, and SdViewer search state.
+inline Terminal *shellTerm=nullptr;
+inline Page shellReturn=Home;
+inline bool shellActive=false,shellStarted=false;
+inline Field shellField;
+inline int shellHistPos=-1;
+inline char sdDeletePath[CT::Storage::MaxPath]{};
+inline bool sdDeleteIsDir=false;
+inline Page sdDeleteReturn=SdBrowser;
+inline bool viewSearching=false;
+inline char viewSearchTerm[33]{};
+inline size_t viewSearchPos=0;
+
 void online();
 CT::Result execCommand(const char *raw);
+CT::Result execShellLine(const char *raw);
 CT::Result operationResult(uint32_t id);
 }

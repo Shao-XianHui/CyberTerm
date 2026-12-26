@@ -395,13 +395,17 @@ static bool testV15(const std::string &name) {
     CHECK(setPcMode(true));
     CHECK(Profiles::savePin("4821"));
     SerialKeys sk;
-    // Lock screen: pending feedback cleared, PIN entry produces ZERO echo!
+    // Lock screen: pending feedback cleared, PIN prompt emitted, PIN digits produce ZERO echo!
     feedPc(sk, ":lock\r");
     CHECK(page == PinUnlock);
+    CHECK(drainPc() == "PIN: ");
+    feedPc(sk, "4821");
     CHECK(drainPc().empty());
-    feedPc(sk, "4821\r");
+    feedPc(sk, "\r");
     CHECK(page == Home);
-    CHECK(drainPc().empty());
+    std::string unlocked = drainPc();
+    CHECK(unlocked.find("OK Unlocked\r\n") != std::string::npos);
+    CHECK(unlocked.find("4821") == std::string::npos);
     // Stalled PC reader: stale echoes coalesced, result preserved!
     feedPc(sk, ":so");
     feedPc(sk, "und off");
@@ -416,9 +420,9 @@ static bool testV15(const std::string &name) {
     CHECK(!pcFeedback.pending() && drainPc().empty());
   } else if (name == "version") {
     auto r = execCommand("version");
-    CHECK(r.ok() && r.message && strstr(r.message, "V1.5 ") == r.message);
+    CHECK(r.ok() && r.message && strstr(r.message, "V1.6 ") == r.message);
     CHECK(strstr(r.message, ":") != nullptr); // build time HH:MM:SS
-    CHECK(strstr(hint, "V1.5 ") == hint);
+    CHECK(strstr(hint, "V1.6 ") == hint);
 #if CT_GIT_DIRTY
     CHECK(strstr(r.message, "(dirty)") != nullptr);
 #else
@@ -429,7 +433,7 @@ static bool testV15(const std::string &name) {
     SerialKeys sk;
     feedPc(sk, ":version\r");
     std::string out = drainPc();
-    CHECK(out.find("OK V1.5 ") != std::string::npos);
+    CHECK(out.find("OK V1.6 ") != std::string::npos);
     // Rejects unexpected arguments.
     run("version extra", Status::Invalid);
   } else {

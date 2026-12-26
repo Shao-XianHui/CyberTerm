@@ -9,7 +9,7 @@
 
 namespace CT::Storage {
 enum class Error : uint8_t {
-  Ok, NoCard, MissingHome, InvalidPath, NotFound, NotFile, NotDir, AlreadyExists, TooLarge, IoError
+  Ok, NoCard, MissingHome, InvalidPath, NotFound, NotFile, NotDir, AlreadyExists, NotEmpty, TooLarge, IoError
 };
 
 static constexpr size_t MaxPath = 192;
@@ -39,6 +39,8 @@ Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
 Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
 Error makeDir(const char *relPath);
 Error touchFile(const char *relPath);
+Error removePath(const char *relPath);
+Error renamePath(const char *oldRelPath, const char *newRelPath);
 Error resolveReadPath(const char *input, char *out, size_t outLen);
 
 #ifndef ARDUINO_ARCH_ESP32

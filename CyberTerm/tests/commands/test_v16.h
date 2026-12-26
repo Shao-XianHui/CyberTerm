@@ -1,0 +1,318 @@
+#pragma once
+#include "SerialKeys.h"
+
+static void sdSetupHome() {
+  CT::Storage::simReset();
+  CT::Storage::sim().inserted = true;
+  CT::Storage::sim().hasHome = true;
+  CT::Storage::simMkdir("cyberterm");
+}
+
+static std::string shellScreenText() {
+  std::string out;
+  if (!shellTerm) return out;
+  for (int r = 0; r < Terminal::rows; ++r) {
+    for (int c = 0; c < Terminal::cols; ++c) {
+      uint32_t cell = shellTerm->viewCell(r, c);
+      uint32_t cp = cell & Terminal::Glyph;
+      out.push_back((cp >= 32 && cp <= 126) ? char(cp) : ' ');
+    }
+    out.push_back('\n');
+  }
+  return out;
+}
+
+static bool testV16(const std::string &name) {
+  if (name == "shell" || name == "sh") {
+    page = Home;
+    run(name);
+    CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
+    std::string scr = shellScreenText();
+    CHECK(scr.find("CyberTerm V1.6 Local Shell") != std::string::npos);
+    CHECK(scr.find("ct>") != std::string::npos);
+    // Home menu 3 -> Local Shell, 4 -> Settings.
+    page = Home;
+    U8G2 homeScr;
+    draw(&homeScr);
+    CHECK(homeScr.text.find("3   Local Shell") != std::string::npos);
+    CHECK(homeScr.text.find("4   Settings") != std::string::npos);
+    key(32, 0, '3');
+    CHECK(page == LocalShellPage && selected == 2);
+    page = Home;
+    key(33, 0, '4');
+    CHECK(page == Settings && selected == 3);
+    // Reject extra args.
+    page = Home;
+    run(name + " extra", Status::Invalid);
+    // Busy during active SSH session.
+    page = LocalShellPage;
+    Remote::current = Remote::Online;
+    remote = shellTerm;
+    run(name, Status::Busy);
+    remote = nullptr;
+    Remote::current = Remote::Idle;
+  } else if (name == "shell.repl") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/notes/a.txt", "hello-repl\nline2\n");
+    saveAccount("lab", "dev");
+    page = Home;
+    run("shell");
+    CHECK(page == LocalShellPage);
+    // Continuous command execution preserves multi-line output and stays in shell.
+    CHECK(execShellLine("version").ok());
+    CHECK(page == LocalShellPage);
+    CHECK(shellScreenText().find("V1.6 ") != std::string::npos);
+
+    CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
+    CHECK(execShellLine("ls").ok());
+    CHECK(shellScreenText().find("lab") != std::string::npos);
+
+    CHECK(execShellLine("info").ok());
+    CHECK(shellScreenText().find("Stack HWM:") != std::string::npos);
+
+    CHECK(execShellLine("sd cyberterm/notes").ok());
+    CHECK(shellScreenText().find("a.txt") != std::string::npos);
+
+    CHECK(execShellLine("view notes/a.txt").ok());
+    CHECK(shellScreenText().find("hello-repl") != std::string::npos);
+
+    // Unknown command prints ERR and stays in shell.
+    CHECK(execShellLine("nosuchcmd").status == Status::Unknown);
+    CHECK(page == LocalShellPage);
+    CHECK(shellScreenText().find("ERR:") != std::string::npos);
+
+    // Ctrl+C cancels draft input without exiting shell.
+    key(4, 0, 'a'); // 'a'
+    CHECK(strlen(shellField.text) == 1);
+    key(6, 0x01, 0); // Ctrl+C
+    CHECK(shellField.text[0] == 0 && page == LocalShellPage);
+    CHECK(shellScreenText().find("^C") != std::string::npos);
+
+    // Clear screen & exit via Ctrl+D on empty line.
+    CHECK(execShellLine("clear").ok());
+    CHECK(page == LocalShellPage);
+    key(7, 0x01, 0); // Ctrl+D
+    CHECK(page == Home);
+
+    // Re-enter and exit via 'exit' command.
+    run("shell");
+    CHECK(page == LocalShellPage);
+    CHECK(execShellLine("exit").ok());
+    CHECK(page == Home);
+  } else if (name == "shell.scroll") {
+    page = Home;
+    run("shell");
+    CHECK(page == LocalShellPage);
+    for (int i = 0; i < 30; ++i) {
+      char cmd[32];
+      snprintf(cmd, sizeof cmd, "version");
+      execShellLine(cmd);
+    }
+    CHECK(shellTerm->scrollTotal() > 0);
+    // Shift+PgUp enters scrollback mode inside LocalShell.
+    key(75, 0x02, 0);
+    CHECK(shellTerm->inScrollMode());
+    // '/' search works inside shell scrollback.
+    key(56, 0, '/');
+    CHECK(scrollSearching);
+    key(25, 0x02, 'V');
+    key(30, 0, '1');
+    key(55, 0, '.');
+    key(35, 0, '6');
+    key(40, 0, 0);
+    CHECK(!scrollSearching && shellTerm->searchCount() > 0);
+    // 'q' exits scrollback back to live shell.
+    key(20, 0, 'q');
+    CHECK(!shellTerm->inScrollMode() && page == LocalShellPage);
+  } else if (name == "shell.script") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/ctrc", "sound on\n");
+    Sound::setEnabled(false);
+    page = Home;
+    run("shell");
+    CHECK(page == LocalShellPage);
+    // Running source inside shell opens ScriptConfirm with return to LocalShellPage.
+    auto r = execShellLine("source ctrc");
+    CHECK(r.status == Status::Confirm && page == ScriptConfirm && scriptReturn == LocalShellPage);
+    // Confirm with Y returns directly to LocalShellPage and applies script.
+    key(28, 0, 'y');
+    CHECK(page == LocalShellPage && Sound::isEnabled());
+    CHECK(shellScreenText().find("Sound: On") != std::string::npos);
+  } else if (name == "shell.pc") {
+    CHECK(setPcMode(true));
+    SerialKeys sk;
+    feedPc(sk, ":shell\r");
+    CHECK(page == LocalShellPage);
+    std::string intro = drainPc();
+    CHECK(intro.find("CyberTerm V1.6 Local Shell") != std::string::npos);
+    CHECK(intro.find("ct> ") != std::string::npos);
+    feedPc(sk, "version\r");
+    std::string out = drainPc();
+    CHECK(out.find("V1.6 ") != std::string::npos);
+    CHECK(out.find("ct> ") != std::string::npos);
+    feedPc(sk, "exit\r");
+    CHECK(page == Home);
+    CHECK(drainPc().find("OK\r\n") != std::string::npos);
+  } else if (name == "pc.pin.login") {
+    // Without PIN, entering PC mode stays unlocked on Home.
+    CHECK(!Profiles::hasPin());
+    CHECK(setPcMode(true));
+    CHECK(page == Home && drainPc().empty());
+    CHECK(setPcMode(false));
+
+    // With PIN configured, entering PC mode forces PinUnlock and emits PIN prompt.
+    CHECK(Profiles::savePin("4821"));
+    page = Home;
+    CHECK(setPcMode(true));
+    CHECK(page == PinUnlock);
+    std::string prompt = drainPc();
+    CHECK(prompt == "PIN: ");
+
+    SerialKeys sk;
+    // Commands cannot bypass PIN login.
+    run("sound on", Status::Denied);
+    run("shell", Status::Denied);
+
+    // Typing PIN digits produces ZERO plaintext echo.
+    feedPc(sk, "0000");
+    CHECK(drainPc().empty());
+    // Wrong PIN #1
+    feedPc(sk, "\r");
+    std::string w1 = drainPc();
+    CHECK(w1.find("ERROR Wrong PIN") != std::string::npos && w1.find("PIN: ") != std::string::npos);
+    CHECK(w1.find("0000") == std::string::npos);
+    CHECK(page == PinUnlock);
+
+    // Wrong PIN #2 & #3 trigger 5s backoff.
+    feedPc(sk, "1111\r");
+    CHECK(drainPc().find("ERROR Wrong PIN") != std::string::npos);
+    feedPc(sk, "2222\r");
+    std::string lockedOut = drainPc();
+    CHECK(lockedOut.find("ERROR Locked, retry in ") != std::string::npos);
+    CHECK(pinLockUntil != 0);
+
+    // Toggling PC mode off/on does NOT bypass lockout cooldown.
+    CHECK(setPcMode(false));
+    CHECK(!pcFeedback.pending());
+    CHECK(setPcMode(true));
+    CHECK(page == PinUnlock);
+    CHECK(drainPc().find("ERROR Locked, retry in ") != std::string::npos);
+
+    // Advance past 5s lockout and unlock with correct PIN (still zero digit echo).
+    fakeTime += 6000;
+    poll();
+    feedPc(sk, "4821");
+    CHECK(drainPc().empty());
+    feedPc(sk, "\r");
+    std::string okOut = drainPc();
+    CHECK(okOut.find("OK Unlocked\r\n") != std::string::npos);
+    CHECK(okOut.find("4821") == std::string::npos);
+    CHECK(page == Home);
+
+    // Now PC commands work normally.
+    feedPc(sk, ":sound on\r");
+    CHECK(drainPc().find("OK\r\n") != std::string::npos && Sound::isEnabled());
+  } else if (name == "sdrm") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/notes/old.txt", "bye");
+    auto r = execCommand("sdrm notes/old.txt");
+    CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
+    // Cancel preserves file.
+    key(17, 0, 'n');
+    CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 1);
+    // Confirm removes file.
+    r = execCommand("sdrm notes/old.txt");
+    CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
+    key(28, 0, 'y');
+    CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 0);
+  } else if (name == "sdrm.guards") {
+    sdSetupHome();
+    CT::Storage::simMkdir("cyberterm/empty");
+    CT::Storage::simPut("cyberterm/nonempty/a.txt", "keep");
+    run("sdrm", Status::Invalid);
+    run("sdrm ../escape", Status::Invalid);
+    run("sdrm missing.txt", Status::Failed);
+    // Non-empty directory must NOT be deleted.
+    auto r = execCommand("sdrm /cyberterm/nonempty");
+    CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
+    key(28, 0, 'y');
+    CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/nonempty") == 1);
+    CHECK(strstr(hint, "not empty") != nullptr);
+    // Empty directory can be deleted.
+    r = execCommand("sdrm /cyberterm/empty");
+    CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
+    key(28, 0, 'y');
+    CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/empty") == 0);
+  } else if (name == "sd.browser.del") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/notes/delme.txt", "x");
+    run("sd ~/notes");
+    CHECK(page == SdBrowser && sdCount == 1);
+    // Press 'x' to delete selected file.
+    key(27, 0, 'x');
+    CHECK(page == SdDeleteConfirm);
+    key(28, 0, 'y');
+    CHECK(page == SdBrowser && sdCount == 0);
+    CHECK(CT::Storage::sim().files.count("cyberterm/notes/delme.txt") == 0);
+  } else if (name == "mv") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/notes/a.txt", "content");
+    run("mv ~/notes/a.txt ~/notes/b.txt");
+    CHECK(CT::Storage::sim().files.count("cyberterm/notes/a.txt") == 0);
+    CHECK(CT::Storage::sim().files["cyberterm/notes/b.txt"] == "content");
+    // Directory rename moves children too.
+    CT::Storage::simMkdir("cyberterm/dir1");
+    CT::Storage::simPut("cyberterm/dir1/x.txt", "1");
+    run("mv ~/dir1 ~/dir2");
+    CHECK(CT::Storage::sim().dirs.count("cyberterm/dir1") == 0);
+    CHECK(CT::Storage::sim().files["cyberterm/dir2/x.txt"] == "1");
+  } else if (name == "mv.guards") {
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/a.txt", "1");
+    CT::Storage::simPut("cyberterm/b.txt", "2");
+    CT::Storage::simMkdir("cyberterm/sub");
+    run("mv", Status::Invalid);
+    run("mv ~/a.txt", Status::Invalid);
+    run("mv ~/a.txt ~/b.txt ~/c.txt", Status::Invalid);
+    run("mv ~/missing.txt ~/c.txt", Status::Failed);
+    // Refuse overwrite.
+    run("mv ~/a.txt ~/b.txt", Status::Failed);
+    CHECK(CT::Storage::sim().files["cyberterm/b.txt"] == "2");
+    // Refuse moving directory into itself.
+    run("mv ~/sub ~/sub/inner", Status::Failed);
+  } else if (name == "view.search") {
+    sdSetupHome();
+    std::string text;
+    for (int i = 1; i <= 40; ++i) {
+      char line[48];
+      snprintf(line, sizeof line, "line-%02d %s\n", i, (i == 15 || i == 32) ? "TARGET_KEY" : "normal");
+      text += line;
+    }
+    CT::Storage::simPut("cyberterm/notes/log.txt", text.c_str());
+    run("view notes/log.txt");
+    CHECK(page == SdViewer && viewOffset == 0);
+    // Press '/' and search for "target_key" (case-insensitive).
+    key(56, 0, '/');
+    CHECK(viewSearching);
+    const char *q = "target_key";
+    for (const char *p = q; *p; ++p) key(0, 0, *p);
+    key(40, 0, 0);
+    CHECK(!viewSearching && viewOffset > 0);
+    size_t firstOff = viewOffset;
+    // Press 'n' for second match.
+    key(17, 0, 'n');
+    CHECK(viewOffset > firstOff);
+    // Press 'N' to jump back to first match.
+    key(17, 0x02, 'N');
+    CHECK(viewOffset == firstOff);
+    // Missing pattern keeps offset and reports hint.
+    key(56, 0, '/');
+    const char *miss = "NO_SUCH_PATTERN";
+    for (const char *p = miss; *p; ++p) key(0, 0, *p);
+    key(40, 0, 0);
+    CHECK(strstr(hint, "not found") != nullptr);
+  } else {
+    return false;
+  }
+  return true;
+}

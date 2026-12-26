@@ -10,7 +10,7 @@ namespace CT {
 // Echo is kept in a single overwriteable slot so stalled serial readers never
 // accumulate stale edits or block keys, display, or SSH. Results have priority.
 class PcFeedback {
-  static constexpr size_t ResultCap = 384;
+  static constexpr size_t ResultCap = 1024;
   static constexpr size_t EchoCap = 112;
   char results[ResultCap]{};
   size_t resLen = 0;
@@ -44,12 +44,13 @@ public:
     trackedStatus = Status::Ok;
   }
 
-  void echoLine(const char *text, unsigned cursorPos) {
+  void echoLine(const char *text, unsigned cursorPos, const char *prefix = ":") {
     if (!text) text = "";
+    if (!prefix) prefix = ":";
     size_t len = strlen(text);
     if (len > 64) len = 64;
     if (cursorPos > len) cursorPos = unsigned(len);
-    int n = snprintf(echoBuf, sizeof echoBuf, "\r:%.*s\x1b[K", int(len), text);
+    int n = snprintf(echoBuf, sizeof echoBuf, "\r%s%.*s\x1b[K", prefix, int(len), text);
     if (n < 0 || size_t(n) >= sizeof echoBuf) {
       echoLen = 0;
       return;
@@ -76,6 +77,11 @@ public:
       echoLen = 0;
     }
     pushResultRaw("\r\n", 2);
+  }
+
+  void emitRaw(const char *text) {
+    if (!text || !*text) return;
+    pushResultRaw(text, strlen(text));
   }
 
   void emitStatus(const Result &r) {

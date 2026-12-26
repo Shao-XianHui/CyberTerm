@@ -21,7 +21,9 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "source.ctrc", "source.percent", "source.history",
          "source.ssh", "source.ssh.cancel", "source.ssh.guards", "source.ssh.invalid",
          "source.ssh.failnote",
-         "pc.echo", "pc.async", "pc.isolation"]
+         "pc.echo", "pc.async", "pc.isolation",
+         "shell.repl", "shell.scroll", "shell.script", "shell.pc",
+         "pc.pin.login", "sdrm.guards", "sd.browser.del", "mv.guards", "view.search"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 

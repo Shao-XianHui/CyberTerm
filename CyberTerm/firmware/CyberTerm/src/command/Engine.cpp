@@ -48,7 +48,7 @@ Result Registry::submit(Request request,const Context &ctx) const {
   request.name=spec->name;
   return spec->execute(request,ctx);
 }
-Result Registry::parse(const char *text,const Context &ctx) const {
+Result Registry::parse(const char *text,const Context &ctx,Origin source) const {
   size_t n=strlen(text);
   if(n>maxLine)return {Status::Invalid,"Command too long"};
   char line[maxLine+1];
@@ -59,6 +59,6 @@ Result Registry::parse(const char *text,const Context &ctx) const {
   char *args=name+strcspn(name," ");
   if(args-name>int(maxVerb) || !*name)return {Status::Invalid,"Invalid command name"};
   while(*args==' ')*args++=0;
-  return submit({name,args,Origin::Vi},ctx);
+  return submit({name,args,source},ctx);
 }
 }

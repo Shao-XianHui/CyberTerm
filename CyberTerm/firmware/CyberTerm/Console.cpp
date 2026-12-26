@@ -87,7 +87,8 @@ static void render(){
       g->drawStr(3,10,sbuf);
     }else{
       g->drawStr(3,10,view==Launcher::Ssh?"SSH 50x18 F12":
-                (haveHost?"TTY 50x18 F12":"TTY wait F12"));
+                (view==Launcher::LocalShell?"SH  50x18 F12":
+                (haveHost?"TTY 50x18 F12":"TTY wait F12")));
       g->drawStr(92,10,Launcher::inputStatus());
       g->drawStr(236,10,Launcher::wifiStatus());
       const char *bat=Launcher::batteryText();
