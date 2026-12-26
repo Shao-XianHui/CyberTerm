@@ -115,6 +115,7 @@ namespace S=CT::Storage;
 namespace O=CT::Objects;
 using Domain=CT::Namespace;
 static uint32_t deleteOrder,deleteRevision,deleteMedium;
+static uint32_t backupMedium;
 static int deleteId,groupEdit;
 static uint8_t ctIds[T::Up];
 static int ctCount,listedDir=-1,sessionRow;
@@ -385,6 +386,7 @@ static void go(Page p){
   if(p==SavedWifi)row=Vi::clamp(row,Profiles::wifi.count);
   if(pc && (p==Forget || p==ForgetWifi || p==SdDeleteConfirm || p==ForgetKey))
     pcFeedback.emitRaw("Check item on device. y deletes, Esc cancels.\r\n");
+  if(p==BackupLoadPage || p==BackupSavePage)backupMedium=S::generation;
   if(p==SdDeleteConfirm)deleteMedium=S::generation;
   page=p;since=millis();hint="";redraw=true;
 }
@@ -2134,6 +2136,7 @@ bool key(uint8_t k,uint8_t m,char c){
     if(page==PinResetConfirm){
       if(isPlain(m) && k==28){
         if(local(LocalOp::Reset,[]{return Profiles::factoryReset();})){
+          ctDir=0;listedDir=-1;row=0;
           pinFails=0;pinLockUntil=0;
           Sound::play(Sound::Confirm);
           if(pc)pcFeedback.emitRaw("OK Factory reset\r\n");
@@ -2767,8 +2770,9 @@ bool key(uint8_t k,uint8_t m,char c){
           time_t tnow=time(nullptr);
           if(tnow>=1700000000)nowUtc=uint32_t(tnow);
 #endif
-          CT::Backup::Status st=CT::Backup::Status::AuthFailed;
+          CT::Backup::Status st=CT::Backup::Status::StorageErr;
           CT::commands.submit(LocalOp::BackupSave,context(),[&]()->Result{
+            if(S::ensureMounted()!=S::Error::Ok || backupMedium!=S::generation)return {Status::Failed};
             st=CT::Backup::save(backupPath,version,nowUtc,secret.text,&backupMeta);
             return st==CT::Backup::Status::Ok?Result{}:Result{Status::Failed,CT::Backup::statusMessage(st)};
           });
@@ -2822,13 +2826,17 @@ bool key(uint8_t k,uint8_t m,char c){
     case BackupLoadPage:{
       if(enter){
         if(strlen(secret.text)<4){hint=CT_TEXT(EnterBackupPassphrase);Sound::play(Sound::Error);break;}
-        CT::Backup::Status st=CT::Backup::Status::AuthFailed;
+        CT::Backup::Status st=CT::Backup::Status::StorageErr;
         CT::commands.submit(LocalOp::BackupLoad,context(),[&]()->Result{
+          if(S::ensureMounted()!=S::Error::Ok || backupMedium!=S::generation)return {Status::Failed};
           st=CT::Backup::load(backupPath,secret.text,&backupMeta);
           return st==CT::Backup::Status::Ok?Result{}:Result{Status::Failed,CT::Backup::statusMessage(st)};
         });
         secret.clear();
         if(st==CT::Backup::Status::Ok){
+          ctDir=0;row=0;listedDir=-1;ctCount=0;accountSearch={};
+          deleteId=0;deleteRevision=0;deletePath[0]=sdDeletePath[0]=0;
+          listingOwner=Home;scriptPlan.clear();loadKeyView();
           Sound::setEnabled(Profiles::soundEnabled());
           idleMin=Profiles::idleMinutes();
           stbStyle=Profiles::standbyStyle();

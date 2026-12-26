@@ -5,7 +5,14 @@ struct Preferences {
   unsigned recordReads=0;
   int writesLeft=-1;
   bool failWrite=false,failRemove=false;
-  bool begin(const char*,bool){return true;}
+  std::map<std::string,std::string> other;
+  bool bankB=false;
+  void end(){}
+  bool begin(const char *name,bool){
+    bool b=!strcmp(name,"ctprofilesB");
+    if(bankB!=b){bytes.swap(other);bankB=b;}
+    return true;
+  }
   bool isKey(const char *k){return bytes.count(k)!=0;}
   size_t getBytes(const char *k,void *v,size_t n){
     if(!isKey(k) || bytes.at(k).size()!=n)return 0;
@@ -20,5 +27,9 @@ struct Preferences {
   bool remove(const char *k){if(failRemove || writesLeft==0)return false;
     if(writesLeft>0)--writesLeft;
     return bytes.erase(k)==1;}
-  bool clear(){if(failRemove)return false;bytes.clear();return true;}
+  bool clear(){
+    if(failRemove || writesLeft==0)return false;
+    if(writesLeft>0)--writesLeft;
+    bytes.clear();return true;
+  }
 };

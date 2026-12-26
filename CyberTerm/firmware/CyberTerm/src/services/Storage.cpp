@@ -482,8 +482,8 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
   if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
   struct stat st {};
-  if (stat(full, &st) == 0 && S_ISDIR(st.st_mode)) return Error::NotFile;
-  FILE *f = fopen(full, "wb");
+  if (stat(full, &st) == 0) return Error::AlreadyExists;
+  FILE *f = fopen(full, "wbx");
   if (!f) {
     if (sdmmc_get_status(sCard) != ESP_OK) {
       unmount();
@@ -817,6 +817,7 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
     if (sSim.files.count(parent)) return Error::NotDir;
     simMkdir(parent);
   }
+  if (sSim.files.count(norm)) return Error::AlreadyExists;
   sSim.files[norm] = len ? std::string(reinterpret_cast<const char *>(data), len) : std::string();
   return Error::Ok;
 }

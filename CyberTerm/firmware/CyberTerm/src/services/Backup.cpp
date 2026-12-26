@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <new>
 
 namespace CT::Backup {
 
@@ -63,7 +64,7 @@ Status resolveSavePath(const char *nameArg, uint32_t nowUtc, char *outPath, size
     bool hasExt = (nlen > 6 && !strcmp(nameArg + nlen - 6, ".ctbak"));
     int n = snprintf(outPath, outLen, hasExt ? "cyberterm/backups/%s" : "cyberterm/backups/%s.ctbak", nameArg);
     if (n <= 0 || size_t(n) >= outLen) return Status::InvalidName;
-    return Status::Ok;
+    return pathExists(outPath)?Status::InvalidName:Status::Ok;
   }
 
   // Auto-versioned filename: timestamp when NTP synced, otherwise incrementing ct-001.ctbak.
@@ -95,11 +96,11 @@ Status resolveSavePath(const char *nameArg, uint32_t nowUtc, char *outPath, size
 }
 
 Status resolveLoadPath(const char *arg, char *outPath, size_t outLen) {
-  if (!arg || !*arg || !outPath || outLen < 16) return Status::InvalidName;
+  if (!arg || !*arg || !outPath || outLen < 16 || strlen(arg)>=outLen || strlen(arg)>=Storage::MaxPath) return Status::InvalidName;
   outPath[0] = 0;
   if (Storage::ensureMounted() != Storage::Error::Ok) return Status::StorageErr;
   // Bare filename without slash: check cyberterm/backups/<arg>[.ctbak] first.
-  if (!strchr(arg, '/') && arg[0] != '~') {
+  if (!strchr(arg, '/') && arg[0] != '~' && strlen(arg)+25<Storage::MaxPath) {
     char cand[Storage::MaxPath]{};
     snprintf(cand, sizeof cand, "cyberterm/backups/%s", arg);
     if (pathExists(cand)) {
@@ -134,7 +135,8 @@ static void deriveKey(const uint8_t salt[16], const char *passphrase, uint8_t ke
 
 static Status validateHeader(const Header &hdr, size_t fileSize) {
   if (memcmp(hdr.magic, "CTBK", 4) != 0) return Status::InvalidFile;
-  if (hdr.formatVer != FormatVersion) return Status::UnsupportedVersion;
+  if (hdr.formatVer != 1 && hdr.formatVer != FormatVersion) return Status::UnsupportedVersion;
+  if ((hdr.flags & ~(FlagHasKey|FlagHasPin)) || hdr.reserved[0]>1 || hdr.reserved[1])return Status::InvalidFile;
   if (hdr.wifiCount > Profiles::wifi.capacity || hdr.sshCount > Profiles::ssh.capacity)
     return Status::InvalidFile;
   if (hdr.payloadLen < 4 || hdr.payloadLen > MaxBackupBytes - sizeof(Header) - 16)
@@ -171,23 +173,112 @@ Status inspect(const char *relPath, Summary &out) {
   return Status::Ok;
 }
 
+// v1 used native Wifi/Login records. v2 stores fixed fields in recent
+// order, without ABI padding or a second copy of the recency counter.
+static constexpr size_t WifiBytes=33+64, LoginBytes=97+49+56+97+2+25;
+static_assert(sizeof(Profiles::PinRecord)==49 && sizeof(Profiles::DeviceKey)==696);
+static_assert(sizeof(Profiles::Wifi)==104 && sizeof(Profiles::Login)==332);
+template<size_t N> static void pack(uint8_t *p,size_t &off,const char (&s)[N]){
+  memcpy(p+off,s,strlen(s));off+=N; // destination is zeroed
+}
+template<size_t N> static void unpack(const uint8_t *p,size_t &off,char (&s)[N]){
+  memcpy(s,p+off,N);off+=N;
+}
+struct Snapshot {
+  Profiles::PinRecord pin;
+  Profiles::DeviceKey key;
+  Profiles::Wifi wifi[6];
+  Profiles::Login ssh[16];
+  Tree::Layout layout;
+  Tree::Catalog catalog;
+  bool decode(const Header &h,const uint8_t *p){
+    bool v2=h.formatVer==2;
+    if(p[0]>1 || p[2]>1 || p[3]>1 ||
+       !(p[1]==0 || p[1]==3 || p[1]==5 || p[1]==10 || p[1]==15))return false;
+    size_t off=4;
+    if(h.flags&FlagHasPin){
+      memcpy(&pin,p+off,sizeof pin);off+=sizeof pin;
+      if(!pin.valid())return false;
+    }
+    if(h.flags&FlagHasKey){
+      memcpy(&key,p+off,sizeof key);off+=sizeof key;
+      if(!key.valid())return false;
+    }
+    for(int i=0;i<h.wifiCount;i++){
+      auto &w=wifi[i];
+      if(v2){unpack(p,off,w.name);unpack(p,off,w.password);}
+      else{memcpy(&w,p+off,sizeof w);off+=sizeof w;}
+      if(!w.valid())return false;
+      for(int j=0;j<i;j++)if(!strcmp(w.name,wifi[j].name))return false;
+    }
+    for(int i=0;i<h.sshCount;i++){
+      auto &t=ssh[i];
+      if(v2){
+        unpack(p,off,t.host);unpack(p,off,t.user);unpack(p,off,t.finger);unpack(p,off,t.password);
+        t.port=p[off]+256*p[off+1];off+=2;unpack(p,off,t.alias);
+      }else{memcpy(&t,p+off,sizeof t);off+=sizeof t;}
+      if(!t.valid())return false;
+      for(int j=0;j<i;j++){
+        const auto &prev=ssh[j];
+        if(t.port==prev.port && !strcasecmp(t.host,prev.host) &&
+           (!strcmp(t.user,prev.user) || strcmp(t.finger,prev.finger)))return false;
+      }
+      catalog.orders[i]=i+1;
+      strlcpy(catalog.aliases[i],t.alias,25);
+    }
+    if(v2 && !Tree::decode(p+off,layout))return false;
+    return Tree::valid(layout,catalog);
+  }
+  bool stage(const Header &h,const uint8_t *p){
+    if(!Profiles::clearProfiles() || !I18n::setLanguage(I18n::Language(h.reserved[0])) ||
+       !Profiles::saveSound(p[0]) || !Profiles::saveIdleMinutes(p[1]) ||
+       !Profiles::saveStandbyStyle(p[2]) || !Profiles::saveTutorSeen(p[3]))return false;
+    if((h.flags&FlagHasPin) && !Profiles::savePinRecord(pin))return false;
+    if((h.flags&FlagHasKey) && !Profiles::saveKey(key))return false;
+    for(int i=h.wifiCount-1;i>=0;i--)if(!Profiles::wifi.put(-1,wifi[i]))return false;
+    for(int i=h.sshCount-1;i>=0;i--)if(!Profiles::ssh.put(-1,ssh[i]))return false;
+    if(!Tree::restore(layout))return false;
+    Tree::load();
+    return !Tree::damaged && !Profiles::damaged;
+  }
+  bool commit(const Header &h,const uint8_t *p){
+    uint8_t old=Profiles::bank,next=1-old;
+    auto language=I18n::language();
+    // No UI dispatch or workers access the staging handle in this call.
+    bool committed=Profiles::openBank(next) && stage(h,p) &&
+                   Profiles::nameDb.putBytes("bank1",&next,1)==1;
+    if(!committed){
+      if(Profiles::ready && Profiles::bank==next)Profiles::db.clear();
+      Profiles::begin();
+      I18n::setLanguage(language,false);
+      return false;
+    }
+    // The selector is durable. Cleanup can fail without rolling back a commit.
+    if(Profiles::openBank(old))Profiles::db.clear();
+    Profiles::begin();
+    return Profiles::ready && Profiles::bank==next && !Tree::damaged && !Profiles::damaged;
+  }
+};
+
 Status save(const char *relPath, const char *fwVersion, uint32_t nowUtc,
             const char *passphrase, Summary *outSummary) {
   if (!passphrase || strlen(passphrase) < 4) return Status::WeakPassphrase;
-  if (!Profiles::ready) return Status::NvsError;
+  if (!Profiles::ready || !Profiles::nameReady || Profiles::damaged || Tree::damaged) return Status::NvsError;
 
   Profiles::PinRecord pinRec{};
   bool hasPin = Profiles::readPinRecord(pinRec);
   Profiles::DeviceKey devKey{};
   bool hasKey = Profiles::readKey(devKey);
+  if ((Profiles::db.isKey("pin1") && !hasPin) || (Profiles::db.isKey("k10") && !hasKey))
+    return Status::NvsError;
   uint8_t wCount = uint8_t(Profiles::wifi.count);
   uint8_t sCount = uint8_t(Profiles::ssh.count);
 
   size_t payloadLen = 4
                       + (hasPin ? sizeof(Profiles::PinRecord) : 0)
                       + (hasKey ? sizeof(Profiles::DeviceKey) : 0)
-                      + size_t(wCount) * sizeof(Profiles::Wifi)
-                      + size_t(sCount) * sizeof(Profiles::Login);
+                      + size_t(wCount) * WifiBytes
+                      + size_t(sCount) * LoginBytes + Tree::Encoded;
   size_t totalLen = sizeof(Header) + payloadLen + 16;
   if (totalLen > MaxBackupBytes) return Status::OutOfMemory;
 
@@ -212,16 +303,23 @@ Status save(const char *relPath, const char *fwVersion, uint32_t nowUtc,
     memcpy(plain + off, &devKey, sizeof devKey);
     off += sizeof devKey;
   }
-  for (int i = 0; i < int(wCount); ++i) {
+  auto failed=[&](){
+    Profiles::wipe(plain,payloadLen);free(plain);free(blob);
+    return Status::NvsError;
+  };
+  for(int i=0;i<wCount;i++){
     Profiles::Wifi w{};
-    if (Profiles::wifi.read(i, w)) memcpy(plain + off, &w, sizeof w);
-    off += sizeof w;
+    if(!Profiles::wifi.read(i,w))return failed();
+    pack(plain,off,w.name);pack(plain,off,w.password);
   }
-  for (int i = 0; i < int(sCount); ++i) {
-    Profiles::Login l{};
-    if (Profiles::ssh.read(i, l)) memcpy(plain + off, &l, sizeof l);
-    off += sizeof l;
+  for(int i=0;i<sCount;i++){
+    Profiles::Login t{};
+    if(!Profiles::ssh.read(i,t))return failed();
+    pack(plain,off,t.host);pack(plain,off,t.user);pack(plain,off,t.finger);pack(plain,off,t.password);
+    plain[off++]=uint8_t(t.port);plain[off++]=uint8_t(t.port>>8);
+    pack(plain,off,t.alias);
   }
+  Tree::encode(Tree::snapshot(),plain+off);
 
   Header hdr{};
   memcpy(hdr.magic, "CTBK", 4);
@@ -231,7 +329,7 @@ Status save(const char *relPath, const char *fwVersion, uint32_t nowUtc,
   hdr.createdUtc = nowUtc;
   hdr.wifiCount = wCount;
   hdr.sshCount = sCount;
-  // Authenticated v1 header. Older writers zeroed this byte (English).
+  // Authenticated header. Older writers zeroed this byte (English).
   hdr.reserved[0] = uint8_t(I18n::saved());
   esp_fill_random(hdr.salt, sizeof hdr.salt);
   esp_fill_random(hdr.nonce, sizeof hdr.nonce);
@@ -271,7 +369,7 @@ Status save(const char *relPath, const char *fwVersion, uint32_t nowUtc,
 
 Status load(const char *relPath, const char *passphrase, Summary *outSummary) {
   if (!passphrase || strlen(passphrase) < 4) return Status::WeakPassphrase;
-  if (!Profiles::ready) return Status::NvsError;
+  if (!Profiles::ready || !Profiles::nameReady || Profiles::damaged || Tree::damaged) return Status::NvsError;
 
   uint8_t *blob = static_cast<uint8_t *>(allocBuf(MaxBackupBytes));
   if (!blob) return Status::OutOfMemory;
@@ -330,62 +428,28 @@ Status load(const char *relPath, const char *passphrase, Summary *outSummary) {
   size_t expected = 4
                     + (hasPin ? sizeof(Profiles::PinRecord) : 0)
                     + (hasKey ? sizeof(Profiles::DeviceKey) : 0)
-                    + size_t(hdr.wifiCount) * sizeof(Profiles::Wifi)
-                    + size_t(hdr.sshCount) * sizeof(Profiles::Login);
+                    + size_t(hdr.wifiCount) * (hdr.formatVer==1?sizeof(Profiles::Wifi):WifiBytes)
+                    + size_t(hdr.sshCount) * (hdr.formatVer==1?sizeof(Profiles::Login):LoginBytes)
+                    + (hdr.formatVer==1?0:Tree::Encoded);
   if (hdr.payloadLen != expected) {
     Profiles::wipe(plain, hdr.payloadLen);
     free(plain);
     return Status::InvalidFile;
   }
 
-  // The device-local name is outside the snapshot and must survive restore.
-  if (!Profiles::clearProfiles()) {
-    Profiles::wipe(plain, hdr.payloadLen);
-    free(plain);
-    return Status::NvsError;
+  Status status=Status::OutOfMemory;
+  if(void *mem=allocBuf(sizeof(Snapshot))){
+    auto *snap=new(mem) Snapshot{};
+    if(!snap->decode(hdr,plain))status=Status::InvalidFile;
+    else status=snap->commit(hdr,plain)?Status::Ok:Status::NvsError;
+    snap->~Snapshot();
+    Profiles::wipe(mem,sizeof(Snapshot));
+    free(mem);
   }
-
-  bool ok = true;
-  size_t off = 0;
-  if(hdr.reserved[0]==uint8_t(I18n::Language::SimplifiedChinese))
-    ok &= I18n::setLanguage(I18n::Language::SimplifiedChinese);
-  ok &= Profiles::saveSound(plain[off++] != 0);
-  ok &= Profiles::saveIdleMinutes(plain[off++]);
-  ok &= Profiles::saveStandbyStyle(plain[off++]);
-  ok &= Profiles::saveTutorSeen(plain[off++] != 0);
-
-  if (hasPin) {
-    Profiles::PinRecord pinRec{};
-    memcpy(&pinRec, plain + off, sizeof pinRec);
-    off += sizeof pinRec;
-    if (pinRec.valid()) ok &= Profiles::savePinRecord(pinRec);
-  }
-  if (hasKey) {
-    Profiles::DeviceKey devKey{};
-    memcpy(&devKey, plain + off, sizeof devKey);
-    off += sizeof devKey;
-    if (devKey.valid()) ok &= Profiles::saveKey(devKey);
-  }
-  // Write in reverse order so recent ordering (slot 0 = most recent) is preserved!
-  size_t wifiBase = off;
-  off += size_t(hdr.wifiCount) * sizeof(Profiles::Wifi);
-  for (int i = int(hdr.wifiCount) - 1; i >= 0; --i) {
-    Profiles::Wifi w{};
-    memcpy(&w, plain + wifiBase + size_t(i) * sizeof(Profiles::Wifi), sizeof w);
-    if (w.valid()) ok &= Profiles::wifi.put(-1, w);
-  }
-  size_t sshBase = off;
-  for (int i = int(hdr.sshCount) - 1; i >= 0; --i) {
-    Profiles::Login l{};
-    memcpy(&l, plain + sshBase + size_t(i) * sizeof(Profiles::Login), sizeof l);
-    if (l.valid()) ok &= Profiles::ssh.put(-1, l);
-  }
-
-  Profiles::wipe(plain, hdr.payloadLen);
+  Profiles::wipe(plain,hdr.payloadLen);
   free(plain);
-  Profiles::begin();
-  if (outSummary) fillSummary(relPath, hdr, *outSummary);
-  return ok ? Status::Ok : Status::NvsError;
+  if(status==Status::Ok && outSummary)fillSummary(relPath,hdr,*outSummary);
+  return status;
 }
 
 } // namespace CT::Backup

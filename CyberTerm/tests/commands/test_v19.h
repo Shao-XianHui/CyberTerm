@@ -27,7 +27,7 @@ static bool testV19(const std::string &name) {
     CHECK(CT::Storage::sim().files.count("cyberterm/backups/snap1.ctbak") == 1);
     CT::Backup::Summary meta{};
     CHECK(CT::Backup::inspect("cyberterm/backups/snap1.ctbak", meta) == CT::Backup::Status::Ok);
-    CHECK(!strcmp(meta.fwVersion, version) && meta.formatVer == 1 && meta.sshCount == 1);
+    CHECK(!strcmp(meta.fwVersion, version) && meta.formatVer == 2 && meta.sshCount == 1);
     // Reject invalid filename characters.
     run(name + " ../bad", Status::Invalid);
   } else if (name == "load" || name == "restore") {

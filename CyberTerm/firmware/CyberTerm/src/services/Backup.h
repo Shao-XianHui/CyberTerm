@@ -4,14 +4,14 @@
 #include "Storage.h"
 
 namespace CT::Backup {
-static constexpr uint16_t FormatVersion = 1;
+static constexpr uint16_t FormatVersion = 2;
 static constexpr size_t MaxBackupBytes = 12288;
 static constexpr uint16_t FlagHasKey = 1;
 static constexpr uint16_t FlagHasPin = 2;
 
 struct __attribute__((packed)) Header {
   char magic[4];        // "CTBK"
-  uint16_t formatVer;   // 1
+  uint16_t formatVer;   // 1 or 2
   uint16_t flags;       // FlagHasKey | FlagHasPin
   char fwVersion[16];   // e.g. "V1.9.1"
   uint32_t createdUtc;  // Unix seconds, 0 if unsynced

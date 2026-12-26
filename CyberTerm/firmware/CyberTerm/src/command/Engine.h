@@ -82,7 +82,7 @@ Result Registry::submit(Local op,const Context &ctx,Run run) const {
     return {Status::Denied,CT_TEXT(UnlockFirst)};
   if(ctx.session && (op==Local::JoinNetwork || op==Local::ForgetNetwork ||
       op==Local::ConfirmReconnect || op==Local::ConfirmForget ||
-      op==Local::RenameGroup || op==Local::DeleteAccount || op==Local::EraseKey))
+      op==Local::BackupLoad || op==Local::BackupSave || op==Local::RenameGroup || op==Local::DeleteAccount || op==Local::EraseKey))
     return {Status::Busy,CT_TEXT(EndSshFirstQ)};
   return run();
 }

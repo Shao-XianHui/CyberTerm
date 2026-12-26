@@ -335,15 +335,31 @@ inline bool loadPinState(){
   return db.getBytes("pin1",&blob,sizeof blob)==sizeof blob &&
          blob.crypt("pin1",rec,false) && rec.valid();
 }
+// Only the foreground task accesses preferences. A restore is synchronous:
+// build the other namespace first, then commit one bank byte in ctidentity.
+inline uint8_t bank;
+inline bool openBank(uint8_t index){
+  if(ready)db.end();
+  ready=db.begin(index?"ctprofilesB":"ctprofiles",false);
+  if(ready)bank=index;
+  return ready;
+}
 inline void begin(){
-  if(!ready)ready=db.begin("ctprofiles",false);
   if(!nameReady)nameReady=nameDb.begin("ctidentity",false);
+  uint8_t selected=0;
+  bool valid=nameReady && (!nameDb.isKey("bank1") ||
+             (nameDb.getBytes("bank1",&selected,1)==1 && selected<=1));
+  if(!valid){
+    if(ready)db.end();
+    ready=false;
+  }else if(!ready || selected!=bank)openBank(selected);
   loadDeviceName();
   CT::I18n::init();
-  damaged=false;
+  damaged=!ready;
   migrateSshV1();
   wifi.load();ssh.load();CT::Tree::load();
   pinCached=loadPinState();
+  if(ready && !pinCached && db.isKey("pin1")){pinCached=true;damaged=true;}
 }
 inline bool clearProfiles(){
   if(!ready)return false;
@@ -354,9 +370,13 @@ inline bool clearProfiles(){
   return true;
 }
 inline bool factoryReset(){
-  if(!ready || !nameReady || !nameDb.clear())return false;
-  loadDeviceName();
-  return clearProfiles();
+  if(!ready || !nameReady)return false;
+  uint8_t active=bank;
+  bool cleared=openBank(1-active) && db.clear();
+  if(!openBank(active) || !cleared || !clearProfiles())return false;
+  if(!nameDb.clear())return false;
+  begin();
+  return ready;
 }
 inline bool soundEnabled(){
   if(!ready)return false;
@@ -408,7 +428,7 @@ inline bool saveTutorSeen(bool seen){
   return db.getBytes("tut1",&verify,1)==1 && verify==v;
 }
 inline bool hasPin(){
-  return ready && pinCached;
+  return !ready || pinCached; // Unreadable selector must never bypass the lock.
 }
 inline bool verifyPin(const char *pin){
   if(!ready || !pin || !*pin || !db.isKey("pin1"))return false;
