@@ -16,7 +16,7 @@ struct Result {
 };
 enum class Origin : uint8_t { Vi, Menu, Script, Shell };
 enum class Action : uint8_t {
-  Help, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
+  Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
   SdBrowse, SdView, SdSource, SdMkdir, SdTouch, SdRemove, SdRename,

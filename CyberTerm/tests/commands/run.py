@@ -27,7 +27,8 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "ssh.form.order", "engine.abbrev",
          "ssh.multi.4", "ssh.multi.altscreen", "ssh.multi.bgflood",
          "ssh.multi.isolate", "ssh.multi.churn", "ssh.multi.pin", "ssh.multi.f12bg",
-         "backup.roundtrip", "backup.tamper"]
+         "backup.roundtrip", "backup.tamper",
+         "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 

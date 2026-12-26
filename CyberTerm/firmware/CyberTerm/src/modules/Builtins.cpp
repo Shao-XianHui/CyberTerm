@@ -2,6 +2,7 @@
 #include "../../Profiles.h"
 #include "../../Sound.h"
 #include "Accounts.h"
+#include "../../Version.h"
 
 namespace CT {
 template<Action op>
@@ -66,9 +67,9 @@ static Result bluetooth(const Request &r,const Context &ctx){
 static Result versionInfo(const Request &,const Context &){
   static const char info[]=
 #if CT_GIT_DIRTY
-    "V1.9.1 " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;
+    CT_VERSION " " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;
 #else
-    "V1.9.1 " CT_STR(CT_GIT_HASH) " " __DATE__ " " __TIME__;
+    CT_VERSION " " CT_STR(CT_GIT_HASH) " " __DATE__ " " __TIME__;
 #endif
   return {Status::Ok,info};
 }

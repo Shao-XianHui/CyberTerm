@@ -111,11 +111,15 @@ static bool testV18(const std::string &name) {
     int s1 = openFakeSsh("box1");
     int s2 = openFakeSsh("box2");
     run("shell");
-    CHECK(execShellLine("kill 1").ok());
+    CHECK(execShellLine("kill 1").status==Status::Confirm);
+    key(40,0,0);CHECK(page==LocalShellPage && sshSlots[s1].sess.isLive());
+    CHECK(execShellLine("kill 1").status==Status::Confirm);
+    key(28,0,'y');
     finishFakeSsh(s1);
     CHECK(sshSlots[s1].sess.isIdle() && sshSlots[s1].term == nullptr);
     CHECK(sshSlots[s2].sess.isLive() && sshSlots[s2].term != nullptr);
-    CHECK(execShellLine("kill all").ok());
+    CHECK(execShellLine("kill all").status==Status::Confirm);
+    key(28,0,'y');
     finishFakeSsh(s2);
     CHECK(sshSlots[s2].sess.isIdle() && !Remote::anyActive());
   } else if (name == "ssh.multi.4") {
@@ -209,7 +213,8 @@ static bool testV18(const std::string &name) {
     saveAccount("s1", "u1");
     for (int round = 0; round < 8; ++round) {
       int idx = openFakeSsh("s1");
-      run("kill " + std::to_string(idx + 1));
+      run("kill " + std::to_string(idx + 1),Status::Confirm);
+      key(28,0,'y');
       finishFakeSsh(idx);
       CHECK(sshSlots[idx].sess.isIdle() && sshSlots[idx].term == nullptr);
     }
@@ -244,9 +249,13 @@ static bool testV18(const std::string &name) {
     CHECK(page == Settings);
     U8G2 scr;
     draw(&scr);
-    CHECK(scr.text.find("B Bg") != std::string::npos);
+    CHECK(scr.text.find(":bg") != std::string::npos);
     CHECK(scr.text.find("(1/4)") != std::string::npos);
-    key(5, 0, 'b'); // 'b' -> background keep online
+    key(5,0,'b');key(7,0,'d');
+    CHECK(page==Settings && sshSlots[i1].sess.isLive());
+    run("q",Status::Confirm);key(41,0,0);
+    CHECK(page==Settings && sshSlots[i1].sess.isLive());
+    run("bg");
     CHECK(page == LocalShellPage && sshSlots[i1].sess.isLive());
   } else {
     return false;

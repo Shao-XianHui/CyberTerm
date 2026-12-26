@@ -1,11 +1,17 @@
 ---
 name: cyberterm
-description: 用于 CyberTerm Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固件开发与发布、跨版本资源统计、K99 蓝牙输入、Wi-Fi 与独立 SSH 终端、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
+description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命令命名、Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固件开发与发布、跨版本资源统计、K99 蓝牙输入、Wi-Fi 与独立 SSH 终端、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
 ---
 
 # CyberTerm
 
 从含 `cyberterm.ps1` 的工作区根目录执行，当前为 `E:\微雪屏幕`。正式源码在 `CyberTerm/firmware/CyberTerm`，登录配置在 `CyberTerm/host/x5`，项目策划、路线图、开发环境和 PDF 生成脚本放在根目录 `docs/`，现场证据在 `docs/verification/README.md`。 `CyberTerm/` 仅保留固件及相关测试、配置和工具。按任务读取 `CyberTerm/tools/README.md` 中相应操作。不要从技能安装目录推导工作区位置。
+
+## 本地交互设计与评审
+
+**One Window. Everything is a Buffer. Think in Vim.** 设计或修改本地界面、键位、命令、帮助和教程前，先读[交互设计原则](references/interaction.md)。先确定输入归属和当前对象，再选用 Vi 语义。单个 `d` 或 `g` 不执行动作，`dd` 删除记录须确认。保护实时 TTY 和 SSH 输入。
+
+规划与已发布行为分开说明。按检出版本核对 `LauncherState.h`、`Launcher.cpp`、`src/modules/Modules.h` 及对应测试。下文带版本号的旧键位只用于复现该版。
 
 ## Windows 首次检出与更新
 

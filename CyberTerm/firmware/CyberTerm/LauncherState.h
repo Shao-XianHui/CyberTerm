@@ -16,6 +16,7 @@
 #include "Battery.h"
 #include "Standby.h"
 #include "Tutor.h"
+#include "Version.h"
 #include "src/services/Storage.h"
 #include "src/services/Script.h"
 #include "src/services/PcFeedback.h"
@@ -24,19 +25,19 @@
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.9.1";
+inline constexpr char version[]=CT_VERSION;
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
-            BackupSavePage, BackupListPage, BackupLoadPage };
+            BackupSavePage, BackupListPage, BackupLoadPage, Intro, SessionConfirm };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
 inline bool pc,keyLoaded,batteryChanged,scrollBarDirty,userStopped,wasOnline;
-inline bool cmdMode,scrollSearching,acctFiltering;
+inline bool cmdMode,scrollSearching,searching;
 inline char keyPub[128],keyFinger[56];
 inline QrCode::Matrix *keyQr;
 inline char keyCmd[320];
@@ -50,8 +51,6 @@ inline uint32_t lastActivity=0,pinLockUntil=0;
 inline int pinFails=0,pinSetupStep=0,powerOpt=0,moreOpt=0;
 inline char pinDraft[8]{};
 inline bool standbySlow=false;
-inline int acctMap[16]{};
-inline int acctMapCount=0;
 inline uint32_t lastStats,since;
 inline int selected,focus,nets,option,row;
 inline const char *message="",*hint="";
@@ -103,8 +102,6 @@ inline int shellHistPos=-1;
 inline char sdDeletePath[CT::Storage::MaxPath]{};
 inline bool sdDeleteIsDir=false;
 inline Page sdDeleteReturn=SdBrowser;
-inline bool viewSearching=false;
-inline char viewSearchTerm[33]{};
 inline size_t viewSearchPos=0;
 
 // V1.9.1 Encrypted versioned backup/restore state.

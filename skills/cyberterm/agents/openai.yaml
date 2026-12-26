@@ -1,4 +1,4 @@
 interface:
-  display_name: "CyberTerm 固件与实机联调"
-  short_description: "编译微雪终端固件，排查蓝牙键盘、X5 串口登录并核验实屏"
-  default_prompt: "使用 $cyberterm 检查当前终端环境，先报告设备和登录状态。"
+  display_name: "CyberTerm 交互设计与固件联调"
+  short_description: "设计和评审 Vi 按键与命令，开发微雪终端固件并验证键盘、SSH 与实屏"
+  default_prompt: "使用 $cyberterm 核对当前固件，按 Vi 交互原则评审本地操作和终端输入边界。"

@@ -44,7 +44,7 @@ static void waitFor(Page target){
 }
 static void loginForm(){
   tap(40); // dismiss notice
-  assert(page==Accounts);tap(8); // edit saved account
+  assert(page==Accounts);tap(12); // edit saved account
   assert(page==Address);
   tap(40);tap(40);tap(40);tap(40);
 }
@@ -77,22 +77,22 @@ int main(int argc,char **argv){
   draw(&screen);assert(screen.text.find(string("CyberTerm")+Launcher::version)!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
-  draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);
+  draw(&screen);assert(screen.text.find("VI QUICK START")!=string::npos);
   tap(20);assert(page==Home && Profiles::tutorSeen()); // q skips to Home and marks tut1
   draw(&screen);
   assert(screen.text.find("Local TTY")!=string::npos && screen.text.find("Remote SSH")!=string::npos);
   assert(setPcMode(true));
   pcType("1");assert(page==Home && !usb.pending());
   pcType("\x1b[24~\r\n");assert(page==Wireless);
-  pcType("s");waitFor(Networks);pcType("\r");assert(page==WifiPass);
+  pcType("\r");waitFor(Networks);pcType("\r");assert(page==WifiPass);
   pcType("temp\x15" "a1!\x1b[D\x7f");
   assert(!strcmp(secret.text,"a!") && !usb.pending());
   assert(setPcMode(false) && !*secret.text && page==Home);
   puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
   tap(69);tap(32);assert(page==Info);draw(&screen);
   assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("Generic BLE KB")!=string::npos);
-  tap(41);tap(31);assert(page==Bluetooth);tap(21);assert(page==Reconnect);
-  tap(28);assert(page==Bluetooth);tap(9);assert(page==ForgetBt);
+  tap(41);tap(31);assert(page==Bluetooth);tap(40);assert(page==Reconnect);
+  tap(28);assert(page==Bluetooth);tap(13);tap(40);assert(page==ForgetBt);
   tap(28);assert(page==Bluetooth && btForgot==1);
   tap(41);tap(30);assert(page==Wireless);
   tap(40);waitFor(Networks);tap(40);assert(page==WifiPass);
@@ -112,13 +112,13 @@ int main(int argc,char **argv){
   poll();poll();assert(Net::online() && !strcmp(Net::ssid,"loopback") && page==Home);
   Profiles::begin();assert(Profiles::network("loopback")==0);
   WiFi.on=false;poll();poll();poll();poll();assert(Net::online());
-  tap(69);tap(30);tap(16);assert(page==SavedWifi);
+  tap(69);tap(30);tap(13);tap(40);assert(page==SavedWifi);
   tap(81);
-  tap(76);tap(17);assert(Profiles::wifi.count==2);
-  tap(76);tap(28);assert(Profiles::wifi.count==1 && Net::online());
+  tap(7);tap(7);tap(17);assert(Profiles::wifi.count==2);
+  tap(7);tap(7);tap(28);assert(Profiles::wifi.count==1 && Net::online());
   tap(41);tap(41);tap(41);assert(page==Home);
   puts("PASS splash, home, system info, Wi-Fi fallback, reconnect and deletion");
-  assert(setPcMode(true));pcType("2\r");assert(page==Address);pcType("\r127.0.0.1\r");
+  assert(setPcMode(true));pcType("2o");assert(page==Address);pcType("\r127.0.0.1\r");
   port.set(argv[1]);tap(40);typeText("demo");tap(40);
   waitFor(Verify);
   assert(!strcmp(Remote::fingerprint(0),argv[2]));
@@ -153,12 +153,12 @@ int main(int argc,char **argv){
   assert(waitMs>=70 && waitMs<=replyMs && dispatchMs<=replyMs);
   printf("PASS delayed echo: dispatch %u, write %u, wait %u, UI %u ms\n",
          dispatchMs,writeMs,waitMs,deliverMs);
-  tap(5);assert(!shared && !measured);
-  tap(5);assert(shared);
-  tap(15);assert(WiFi.sleep);
-  tap(15);assert(!WiFi.sleep);
+  tap(13);tap(40);assert(!shared && !measured);
+  tap(40);assert(shared);
+  tap(14);tap(40);assert(WiFi.sleep);
+  tap(40);assert(!WiFi.sleep);
   tap(41);tap(41);assert(page==Shell);
-  pcType("\x1b[24~d");waitFor(Notice);
+  pcType("\x1b[24~:q\ry");waitFor(Notice);
   assert(WiFi.sleep && !shared);
 
   loginForm();waitFor(Password);submit("wrong-test-only");waitFor(Notice);
@@ -171,7 +171,7 @@ int main(int argc,char **argv){
   for(char c:secret.text)assert(!c);
   Profiles::begin();
   tap(40);assert(page==Accounts);
-  tap(12);assert(page==Details);draw(&screen);
+  tap(15);assert(page==Details);draw(&screen);
   assert(screen.text.find("loopback-only")==string::npos && screen.text.find("127.0.0.1")!=string::npos);
   // Exercise the public Vi entry with the saved account, through real libssh.
   key(0,0,':');typeText("alias 1 local-fixture");tap(40);
@@ -183,19 +183,19 @@ int main(int argc,char **argv){
   tap(40);tap(40);waitFor(Notice);
   assert(strstr(message,"Host key changed"));
   assert(!usb.pending());
-  tap(40);tap(76);tap(17);assert(Profiles::ssh.count==1);
-  tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
+  tap(40);tap(7);tap(7);tap(17);assert(Profiles::ssh.count==1);
+  tap(7);tap(7);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
   // Ed25519 device key generation, QR encoding, encrypted NVS storage, and SSH public-key login.
   assert(page==Accounts);
-  tap(14,2);assert(page==KeyInfo && !keyLoaded); // Shift+K -> SSH KEY
-  tap(10);assert(keyLoaded && keyQr && keyQr->size>=37); // G -> generate Ed25519 key
+  typeText(":key");tap(40);assert(page==KeyInfo && !keyLoaded);
+  tap(10);tap(10,2);assert(!keyLoaded);tap(40);assert(keyLoaded && keyQr && keyQr->size>=37);
   draw(&screen);assert(screen.text.find("Ed25519 key")!=string::npos);
   for(const auto &kv:Profiles::db.bytes){
     assert(kv.second.find("OPENSSH PRIVATE KEY")==string::npos);
   }
   tap(41);assert(page==Accounts);
   // Create a key-authenticated account and connect ("keyauth").
-  tap(17);assert(page==Address);
+  tap(18);assert(page==Address);
   host.set("127.0.0.1");port.set(argv[1]);user.set("demo");
   focus=4;tap(79);assert(useKeyAuth);
   tap(40);waitFor(Verify);
@@ -208,19 +208,20 @@ int main(int argc,char **argv){
   }
   assert((shell().cell(0,0)&Terminal::Glyph)=='O' && (shell().cell(0,1)&Terminal::Glyph)=='K');
   tap(69);assert(page==Settings);
-  draw(&screen);assert(screen.text.find("Install key")!=string::npos);
-  tap(14,2);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys")); // F12 -> Shift+K
+  draw(&screen);assert(screen.text.find(":key Deploy")!=string::npos);
+  typeText(":key");tap(40);assert(page==SessionConfirm && !keyCmdLen);
+  tap(28);assert(page==Shell && keyCmdLen>0 && strstr(keyCmd,"authorized_keys"));
   keyCmdOff=keyCmdLen=0; // don't send extra bytes into the strict loopback server fixture
-  tap(69);tap(7);waitFor(Notice); // F12 -> D disconnect
+  tap(69);typeText(":q");tap(40);tap(28);waitFor(Notice);
   tap(40);assert(page==Accounts && Profiles::ssh.count==1);
-  tap(12);assert(page==Details);draw(&screen);
+  tap(15);assert(page==Details);draw(&screen);
   assert(screen.text.find("Auth SSH Key")!=string::npos);
   // Reconnect saved key account when server rejects public key ("keydenied").
   tap(40);waitFor(Notice);
   assert(strstr(message,"key authentication failed"));
   tap(40);assert(page==Accounts);
-  tap(76);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
-  tap(14,2);tap(76);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
+  tap(7);tap(7);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
+  typeText(":key");tap(40);tap(7);tap(7);tap(28);assert(!keyLoaded && !Profiles::hasKey()); // delete key
   tap(41);assert(page==Accounts);
   puts("PASS Ed25519 device key, QR code, encrypted NVS, key login and key rejection");
   for(int i=0;i<16;i++){
@@ -339,8 +340,8 @@ int main(int argc,char **argv){
   tap(13);assert(selected==1); // j -> down
   tap(14);assert(selected==0); // k -> up
   tap(10,2);assert(selected==3); // G -> bottom
-  tap(10);assert(selected==0); // g -> top
-  key(0,0,'?');assert(page==Help);draw(&screen);
+  tap(10);assert(selected==3);tap(10);assert(selected==0); // gg
+  key(0,0,'?');assert(page==Home);typeText(":help");tap(40);assert(page==Help);draw(&screen);
   assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("COMMAND MODE")!=string::npos);
   tap(13);assert(helpScroll==1); // j scrolls help
   tap(20);assert(page==Home); // q closes help
@@ -417,11 +418,10 @@ int main(int argc,char **argv){
   assert(page==Address && !strcmp(alias.text,"lab-x5") && !strcmp(user.text,"dev") && useKeyAuth);
   tap(41);assert(page==Accounts);
   key(0,0,'/');typeText("prod");tap(40);
-  assert(acctMapCount==1);
+  assert(row==0 && Profiles::ssh.count==1);
   draw(&screen);assert(screen.text.find("prod-box")!=string::npos);
-  tap(20);assert(!searchField.text[0]); // q clears filter
   tap(20);assert(page==Home);
-  puts("PASS V1.3 lossless s1x->s2x migration, :alias, :add -a and / account filter");
+  puts("PASS V1.3 lossless s1x->s2x migration, :alias, :add -a and / account search");
 
   // 2. Standby / Desk Clock mode, Blank Standby & idle auto-sleep.
   Clock::simSync(1798214370);Clock::poll(true);
@@ -468,27 +468,34 @@ int main(int argc,char **argv){
 
   // 4. Interactive Vi Mode Tutor (:vimtutor) full 6-trial playthrough.
   key(0,0,':');typeText("vimtutor");tap(40);assert(page==TutorPage && Tutor::stage==0);
-  draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);
+  draw(&screen);assert(screen.text.find("VI QUICK START")!=string::npos);
   tap(40);assert(Tutor::stage==1); // Start Mission -> Trial 1 (Navigate)
   tap(13);tap(13);assert(Tutor::t1HitMid); // j, j -> core-03
   key(10,0,'G');assert(Tutor::t1HitBot && Tutor::t1Row==4); // G via PC keyboard (m=0, c='G') -> bottom!
-  key(10,0,'g');assert(Tutor::t1HitTop && Tutor::t1Row==0); // g via PC keyboard -> top!
+  key(10,0,'g');assert(Tutor::t1Row==4);key(10,0,'g');assert(Tutor::t1HitTop && Tutor::t1Row==0);
   tap(40);assert(Tutor::stage==2); // Trial 2 (Breach & Retreat)
   tap(15);assert(Tutor::t2Opened); // l -> open dossier
   tap(11);assert(Tutor::t2Done); // h -> retreat
+  tap(12);assert(Tutor::editing);tap(41);
+  tap(18);assert(Tutor::editing && Tutor::adding);tap(41);
+  tap(7);tap(7);assert(Tutor::confirming);tap(41);
+  tap(7);tap(7);tap(28);assert(Tutor::removed);
   tap(40);assert(Tutor::stage==3); // Trial 3 (Command Deck)
-  key(0,0,':');typeText("open");tap(40);assert(Tutor::t3Unlocked);
+  key(0,0,':');typeText("intro");tap(40);assert(Tutor::t3Unlocked);
   tap(40);assert(Tutor::stage==4); // Trial 4 (Surgical Edit)
   tap(26,1);assert(Tutor::t4UsedCtrlW); // Ctrl+W snips CORRUPT
   tap(40);assert(Tutor::t4Done);
   tap(40);assert(Tutor::stage==5); // Trial 5 (Time Travel)
   key(0,0,'/');typeText("ALERT");tap(40);assert(Tutor::t5Found);
+  int firstMatch=Tutor::t5MatchRow;tap(17);assert(Tutor::t5MatchRow!=firstMatch);
+  tap(17,2);assert(Tutor::t5MatchRow==firstMatch);
   tap(10,2);assert(Tutor::t5Done); // G -> live bottom
   tap(40);assert(Tutor::stage==6); // Stage 6 (Graduation)
-  draw(&screen);assert(screen.text.find("CERTIFIED CYBERTERM OPERATOR")!=string::npos);
-  assert(screen.text.find("Vi Ninja")!=string::npos);
+  draw(&screen);assert(screen.text.find("QUICK REFERENCE")!=string::npos);
+  assert(screen.text.find("dd Delete")!=string::npos && screen.text.find("F12")!=string::npos);
+  tap(13);assert(Tutor::exitRow==1);tap(14);assert(Tutor::exitRow==0);
   tap(40);assert(page==Home && Profiles::tutorSeen());
-  puts("PASS V1.3 interactive Vi Mode tutor (:vimtutor) 6-trial mission & sandbox isolation");
+  puts("PASS V1.9.2 Vi tutor: navigation, practice login, command, editing, search and quick reference");
 
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

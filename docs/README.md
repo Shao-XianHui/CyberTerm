@@ -1,5 +1,7 @@
 # CyberTerm 项目文档
 
+**当前开发版**　[V1.9.2 统一 Vi 交互](V1.9.2.md) · [后续设计与评审原则](../skills/cyberterm/references/interaction.md)　当前正式版仍为 V1.9.1。
+
 **当前迭代**　[V1.9.1 加密版本化配置备份与恢复](V1.9.1.md) · [V1.8 多 SSH 会话管理](V1.8.md) · [V1.6 持续命令模式与 PC PIN 登录](V1.6.md) · [V1.5 SD 卡与 PC 键盘交互规划](V1.5.md) · [V1.4 核心重构](V1.4.md) · [V1.3 迭代计划](V1.3.md) · [V1.2 迭代计划](V1.2.md) · [V1.1 优化计划](V1.1.md) · [新开发者入门](../CONTRIBUTING.md) · [已发布镜像](../build/README.md)
 
 [V1.0 操作指南](独立联网终端.md) · TTY 与 SSH、F12 菜单、自动联网、账号管理和实机验收

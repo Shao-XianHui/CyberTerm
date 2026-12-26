@@ -161,7 +161,7 @@ static bool testV15(const std::string &name) {
     U8G2 screen;
     draw(&screen);
     CHECK(screen.text.find("LINE-400") != std::string::npos);
-    key(74, 0, 'g'); // jump to top
+    key(10, 0, 'g');CHECK(viewOffset>0);key(10, 0, 'g'); // jump to top
     CHECK(viewOffset == 0 && afterJ > 0);
   } else if (name == "view.traverse") {
     CT::Storage::sim().inserted = true;
@@ -420,9 +420,9 @@ static bool testV15(const std::string &name) {
     CHECK(!pcFeedback.pending() && drainPc().empty());
   } else if (name == "version") {
     auto r = execCommand("version");
-    CHECK(r.ok() && r.message && strstr(r.message, "V1.9.1 ") == r.message);
+    CHECK(r.ok() && r.message && strstr(r.message, "V1.9.2 ") == r.message);
     CHECK(strstr(r.message, ":") != nullptr); // build time HH:MM:SS
-    CHECK(strstr(hint, "V1.9.1 ") == hint);
+    CHECK(strstr(hint, "V1.9.2 ") == hint);
 #if CT_GIT_DIRTY
     CHECK(strstr(r.message, "(dirty)") != nullptr);
 #else
@@ -433,7 +433,7 @@ static bool testV15(const std::string &name) {
     SerialKeys sk;
     feedPc(sk, ":version\r");
     std::string out = drainPc();
-    CHECK(out.find("OK V1.9.1 ") != std::string::npos);
+    CHECK(out.find("OK V1.9.2 ") != std::string::npos);
     // Rejects unexpected arguments.
     run("version extra", Status::Invalid);
   } else {

@@ -54,7 +54,7 @@ Result Registry::submit(Request request,const Context &ctx) const {
   const auto *spec=find(request.name);
   if(!spec && (request.source==Origin::Vi || request.source==Origin::Shell)){
     const size_t len=strlen(request.name);
-    if(len && len<=maxVerb){
+    if(len>=2 && len<=maxVerb){
       static char ambig[64];
       const CommandSpec *sole=nullptr;
       size_t hits=0,pos=0;

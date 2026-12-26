@@ -11,6 +11,22 @@ using CT::Result;
 using LocalOp=CT::Local;
 static CT::Wireless wireless;
 static CT::Operation scriptOp;
+static Vi::Prefix prefix;
+static int wifiOpt,btOpt,diagOpt;
+static Page introReturn=Home,addressReturn=Accounts,deleteReturn=Accounts;
+static int previousRow;
+struct Search {
+  char text[33]{};
+  bool reverse=false;
+};
+static Search accountSearch,wifiSearch,dirSearch,backupSearch,helpSearch,fileSearch;
+static bool reverseDraft;
+static size_t sdDeleteSize;
+static int helpMatch=-1;
+static const char *const wifiActions[]={"Scan and join","Saved networks","Resume auto-connect","Turn off until reboot"};
+static const char *const btActions[]={"Reconnect keyboard","Forget and pair new keyboard"};
+static const char *const diagActions[]={"Change Wi-Fi latency","Change BLE interval","Disconnect session"};
+
 static int onlineCount(){
   int n=0;
   for(int i=0;i<Remote::MaxSessions;++i)
@@ -162,7 +178,7 @@ static void startTutor(){
 }
 static void finishTutor(Tutor::Result r){
   local(LocalOp::SaveTutor,[]{return Profiles::saveTutorSeen(true);});
-  if(r==Tutor::ExitWifi)go(Wireless);
+  if(r==Tutor::ExitWifi){wifiOpt=0;go(Wireless);}
   else go(Home);
 }
 static void emitPcPinPrompt(){
@@ -200,29 +216,44 @@ bool statusChanged(){
 bool scrollBarText(char *buf,size_t len){
   Terminal *t=page==Cable?localTerm:page==Shell?remote:page==LocalShellPage?shellTerm:nullptr;
   if(!t || !t->inScrollMode())return false;
-  if(scrollSearching){
-    snprintf(buf,len,"/%s_",searchField.text);
+  if(prefix.pending){
+    snprintf(buf,len,"[SCROLL] %c",prefix.pending);
+  }else if(scrollSearching){
+    snprintf(buf,len,"%c%s_",reverseDraft?'?':'/',searchField.text);
+  }else if(*hint){
+    snprintf(buf,len,"[SCROLL] %s",hint);
   }else if(t->searchQuery()[0]){
-    snprintf(buf,len,"[SCROLL -%d/%d /%s %d/%d]",t->scrollOffset(),t->scrollTotal(),
+    snprintf(buf,len,"[SCROLL -%d/%d %c%s %d/%d]",t->scrollOffset(),t->scrollTotal(),t->searchOlder?'?':'/',
              t->searchQuery(),t->searchPos(),t->searchCount());
   }else{
-    snprintf(buf,len,"[SCROLL -%d/%d  j/k ^U/^D / q]",t->scrollOffset(),t->scrollTotal());
+    snprintf(buf,len,"[SCROLL -%d/%d  j/k gg/G / ? n/N q]",t->scrollOffset(),t->scrollTotal());
   }
   return true;
 }
 View view(){return page==Cable?Usb:page==Shell?Ssh:(page==LocalShellPage && shellTerm)?LocalShell:Local;}
 Terminal &shell(){return (page==LocalShellPage && shellTerm)?*shellTerm:*remote;}
 bool needsDraw(){bool value=redraw;redraw=false;return value;}
-static void rebuildAcctMap();
+static CT::Storage::Error loadSdDir(const char *relDir);
+static CT::Storage::Error loadBackupEntries();
+static Page listingOwner=Home;
 static void go(Page p){
+  Terminal::inputChanged();
+  // Both pickers use the same fixed-size listing. A nested command may have
+  // replaced it. Re-read the proper directory before restoring its cursor.
+  if(p==SdBrowser && listingOwner!=p)loadSdDir(sdDir);
+  if(p==BackupListPage && listingOwner!=p)loadBackupEntries();
   if(page==Password || page==WifiPass || page==Manual || page==PinUnlock || page==PinSetup ||
      page==BackupSavePage || page==BackupLoadPage)secret.clear();
   if(page==PinSetup && p!=PinSetup)Profiles::wipe(pinDraft,sizeof pinDraft);
   if(page==BackupSavePage && p!=BackupSavePage)Profiles::wipe(backupPassDraft,sizeof backupPassDraft);
   cmdMode=false;cmdField.clear();cmdHistPos=-1;
-  if(p!=SdViewer)viewSearching=false;
-  if(p!=Accounts){acctFiltering=false;searchField.clear();}
-  else rebuildAcctMap();
+  prefix.reset();Tutor::prefix.reset();
+  searching=scrollSearching=false;
+  searchField.clear();
+  if(p==Accounts)row=Vi::clamp(row,Profiles::ssh.count);
+  if(p==SavedWifi)row=Vi::clamp(row,Profiles::wifi.count);
+  if(pc && (p==Forget || p==ForgetWifi || p==SdDeleteConfirm || p==ForgetKey))
+    pcFeedback.emitRaw("Check item on device. y deletes, Esc cancels.\r\n");
   page=p;since=millis();hint="";redraw=true;
 }
 static void notice(const char *s,Page next=Home,bool error=true){
@@ -345,6 +376,49 @@ static Result backgroundCurrent(){
   shellPrompt();
   return {};
 }
+// Snapshot operation IDs so a recycled slot cannot inherit a confirmation.
+struct SessionRequest {
+  Page from=Home;
+  bool deploy=false;
+  int target=-1;
+  uint32_t ids[Remote::MaxSessions]{};
+};
+static SessionRequest sessionRequest;
+static Result askSession(int target,bool deploy=false){
+  sessionRequest={page,deploy,target};
+  for(int i=0;i<Remote::MaxSessions;i++){
+    const auto &s=sshSlots[i].sess;
+    if((target<0 || i==target) && !s.isIdle())sessionRequest.ids[i]=s.login.serial;
+  }
+  go(SessionConfirm);
+  return {Status::Confirm};
+}
+static void finishSessionRequest(bool accept){
+  const auto &req=sessionRequest;
+  bool valid=!req.deploy || (req.target==fgSlot && remote);
+  for(int i=0;i<Remote::MaxSessions;i++){
+    if(req.target>=0 && i!=req.target)continue;
+    auto &s=sshSlots[i].sess;
+    if(req.ids[i]!=(s.isIdle()?0:s.login.serial))valid=false;
+  }
+  Page ret=req.from;
+  if((ret==Shell || ret==Leave) && !remote)ret=Home;
+  go(ret);
+  const char *status="Cancelled";
+  if(accept && !valid)status="Session changed. Try again.";
+  else if(accept && req.deploy){
+    setFields(sshSlots[fgSlot].meta);
+    installDeviceKey();
+    if(page==Shell)return;
+    status=hint;
+  }else if(accept){
+    if(req.target<0)stopAll();
+    else stopSlot(req.target);
+    status="Closing SSH";
+  }
+  if(page==LocalShellPage){shellWriteLn(status);shellPrompt();}
+  else hint=status;
+}
 static int parseSidArg(const char *args){
   if(!args || !*args || args[1]!=0)return -1;
   if(args[0]<'1' || args[0]>char('0'+Remote::MaxSessions))return -1;
@@ -440,6 +514,7 @@ static bool switchPcMode(bool enable){
   if(enable && ((page!=Home && page!=TutorPage && page!=PinUnlock && page!=PinResetConfirm) ||
                 anySshActive()))return false;
   pc=enable;
+  prefix.reset();Tutor::prefix.reset();searching=scrollSearching=false;searchField.clear();
   pcFeedback.clear();
   if(scriptPlan.valid){
     scriptPlan.clear();
@@ -474,18 +549,42 @@ static constexpr int ViewCols=46,ViewRows=10;
 static CT::Storage::Error loadSdDir(const char *relDir){
   size_t cnt=0;
   bool trunc=false;
+  listingOwner=Home;
+  sdCount=0;
   auto err=CT::Storage::listDir(relDir,sdEntries,CT::Storage::MaxEntries,cnt,trunc);
   if(err!=CT::Storage::Error::Ok)return err;
-  strlcpy(sdDir,relDir?relDir:"",sizeof sdDir);
+  listingOwner=SdBrowser;
+  if(relDir!=sdDir){
+    strlcpy(sdDir,relDir?relDir:"",sizeof sdDir);
+    dirSearch={};
+  }
   sdCount=cnt;sdTruncated=trunc;
   if(sdRow>=int(sdCount))sdRow=sdCount?int(sdCount)-1:0;
   return CT::Storage::Error::Ok;
 }
+static CT::Storage::Error loadBackupEntries(){
+  listingOwner=Home;backupCount=0;
+  size_t count=0;bool truncated=false;
+  auto err=CT::Storage::listDir("cyberterm/backups",sdEntries,CT::Storage::MaxEntries,count,truncated);
+  if(err!=CT::Storage::Error::Ok)return err;
+  for(size_t i=0;i<count;i++){
+    const auto &entry=sdEntries[i];
+    size_t len=strlen(entry.name);
+    if(!entry.isDir && len>6 && !strcmp(entry.name+len-6,".ctbak")){
+      if(backupCount!=i)sdEntries[backupCount]=entry;
+      ++backupCount;
+    }
+  }
+  listingOwner=BackupListPage;
+  backupRow=Vi::clamp(backupRow,int(backupCount));
+  return err;
+}
 static bool ensureViewChunk(size_t offset){
   if(viewFileSize && offset>=viewFileSize)return true;
-  if(viewChunkLen && offset>=viewChunkStart &&
-     (offset+128<=viewChunkStart+viewChunkLen || viewChunkStart+viewChunkLen>=viewFileSize))
+  if(viewChunkLen && offset>=viewChunkStart && offset<viewChunkStart+viewChunkLen)
     return true;
+  // Align reverse scans too: do not re-read a whole block per preceding byte.
+  offset-=offset%sizeof viewChunk;
   size_t got=0,fs=0;
   auto err=CT::Storage::readChunk(viewPath,offset,viewChunk,sizeof viewChunk,got,fs);
   if(err!=CT::Storage::Error::Ok)return false;
@@ -592,7 +691,7 @@ static CT::Storage::Error openSdViewer(const char *relPath,bool fromBrowser){
   viewFileSize=fs;
   viewOffset=0;
   viewChunkStart=0;viewChunkLen=0;
-  viewSearching=false;viewSearchTerm[0]=0;viewSearchPos=0;
+  fileSearch={};viewSearchPos=0;
   if(fs && !ensureViewChunk(0))return CT::Storage::Error::IoError;
   return CT::Storage::Error::Ok;
 }
@@ -644,19 +743,16 @@ static bool viewFindMatch(const char *query,bool forward,bool restart,bool &ioOk
     }
   }
   if(found>=viewFileSize)return false;
-  viewSearchPos=found;
-  // Align viewOffset to the start of the line containing the match.
+  // Keep the hit in the first visual row even on long wrapped lines.
   size_t lineStart=found;
-  while(lineStart>0){
+  while(lineStart && found-lineStart<size_t((ViewCols-1)/2)){
     size_t prev=lineStart-1;
-    if(prev<viewChunkStart || prev>=viewChunkStart+viewChunkLen){
-      size_t base=prev>1024?prev-1024:0;
-      if(!ensureViewChunk(base)){ioOk=false;break;}
-    }
-    if(prev>=viewChunkStart && prev<viewChunkStart+viewChunkLen &&
-       viewChunk[prev-viewChunkStart]=='\n')break;
-    lineStart=prev;
+    if(!ensureViewChunk(prev)){ioOk=false;return false;}
+    char ch=viewChunk[prev-viewChunkStart];
+    if(ch=='\n' || ch=='\r')break;
+    --lineStart;
   }
+  viewSearchPos=found;
   viewOffset=lineStart;
   return true;
 }
@@ -724,7 +820,7 @@ static Result openLocalShell(){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
-    shellWrite("CyberTerm V1.9.1 Local Shell\r\nType 'help' or 'exit'.\r\n");
+    shellWrite("CyberTerm " CT_VERSION " Local Shell\r\nType 'help' or 'exit'.\r\n");
   }
   shellPrompt();
   return {};
@@ -821,6 +917,7 @@ static void confirmScript(){
 static void back(bool audible=true){
   switch(page){
     case Cable:case Shell:case Splash:case Closing:case Home:return;
+    case SessionConfirm:finishSessionRequest(false);return;
     case Settings:if(audible)Sound::play(Sound::Back);go(resume);return;
     case SdBrowser:if(audible)Sound::play(Sound::Back);CT::Storage::unmount();go(sdReturn);return;
     case SdViewer:
@@ -872,9 +969,17 @@ static void back(bool audible=true){
       local(LocalOp::CancelNetwork,[]{wireless.cancel();return true;});go(Wireless);return;
     case Networks:if(audible)Sound::play(Sound::Back);releaseScan();go(Wireless);return;
     case WifiPass:case Manual:if(audible)Sound::play(Sound::Back);go(Wireless);return;
-    case Details:case Address:case KeyInfo:case Disconnected:if(audible)Sound::play(Sound::Back);go(Accounts);return;
+    case Address:
+      host.clear();user.clear();alias.clear();port.clear();
+      go(addressReturn);return;
+    case Details:case KeyInfo:case Disconnected:if(audible)Sound::play(Sound::Back);go(Accounts);return;
     case RegenKey:case ForgetKey:if(audible)Sound::play(Sound::Back);go(KeyInfo);return;
-    case Forget:if(audible)Sound::play(Sound::Back);go(Accounts);return;
+    case Forget:
+      if(audible)Sound::play(Sound::Back);
+      row=previousRow;go(deleteReturn);
+      if(page==LocalShellPage){shellWriteLn("Cancelled");shellPrompt();}
+      return;
+    case Intro:go(introReturn);return;
     case Help:if(audible)Sound::play(Sound::Back);go(helpReturn);return;
     case Notice:if(audible)Sound::play(Sound::Back);go(afterNotice);return;
     case Connecting:case Verify:case Password:case Login:if(audible)Sound::play(Sound::Back);stop();return;
@@ -885,20 +990,21 @@ static void openSettings(){
   resume=page;option=0;Sound::play(Sound::Confirm);go(Settings);
 }
 static const char *const normalHelp[]={
-        "NORMAL MODE (All local menus)",
-        "  j / k         Move down / up",
-        "  g / G         Jump to top / bottom",
-        "  l / Enter     Open / confirm / details",
-        "  h / q / Esc   Back / cancel",
-        "  x / d / Del   Delete item (with confirm)",
-        "  /             Filter SSH accounts",
-        "  K (Shift+K)   SSH device key / deploy",
-        "COMMAND MODE (Press : anywhere, F12>: in TTY)",
+        "NORMAL MODE (local buffers)",
+        "  j/k  gg/G     Down/up  First/last",
+        "  h/l  Enter    Back/open  Primary action",
+        "  i/o           Edit/new SSH account",
+        "  dd            Delete record, y confirms",
+        "  / ?  n N      Find down/up, repeat/reverse",
+        "  ^F ^B  ^D ^U  Full / half pages",
+        "  Esc           Cancel pending action / back",
+        "COMMAND MODE (: or F12 then : in terminal)",
+        "  Exact names first. Prefixes need 2+ chars.",
       };
 static const char *const scrollHelp[]={
-        "SCROLLBACK MODE (Shift+PgUp or F12 > [)",
-        "  j/k  ^U/^D  ^B/^F  g/G  Scroll history",
-        "  /text  n / N            Search & next",
+        "SCROLLBACK (Shift+PgUp or F12 > [)",
+        "  j/k  ^U/^D  ^B/^F  gg/G  Scroll history",
+        "  /text  ?text  n/N       Search & repeat",
         "  q / Esc / Shift+End     Return live",
         "TEXT INPUT: ^A ^E ^W ^K ^H ^U",
       };
@@ -906,8 +1012,8 @@ static constexpr int normalCount=sizeof normalHelp/sizeof *normalHelp;
 static constexpr int helpVisible=9;
 static int helpCount(){return normalCount+int(CT::commands.count)+int(sizeof scrollHelp/sizeof *scrollHelp);}
 static void openHelp(){
-  if(page!=Help)helpReturn=page;
-  helpScroll=0;Sound::play(Sound::Confirm);go(Help);
+  if(page!=Help && !(page==Intro && introReturn==Help))helpReturn=page;
+  helpMatch=-1;helpSearch={};helpScroll=0;Sound::play(Sound::Confirm);go(Help);
 }
 static void options(){
   switch(option){
@@ -923,7 +1029,7 @@ static void moreOptions(){
     case 1:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
     case 2:menu("pin");break;
     case 3:menu("tutor");break;
-    case 4:if(remote){Sound::play(Sound::Confirm);go(Leave);}break;
+    case 4:if(remote){diagOpt=0;Sound::play(Sound::Confirm);go(Leave);}break;
   }
 }
 static void setFields(const Profiles::Login &t){
@@ -947,18 +1053,17 @@ static void showSessionStep(Result result){
 static bool isPlain(uint8_t m){return !(m&0x77);}
 static bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
 static bool isBackKey(uint8_t k,uint8_t m){return isPlain(m) && (k==11 || k==20);} // h or q
-static bool isDelKey(uint8_t k,uint8_t m){return k==76 || (isPlain(m) && (k==27 || k==7));} // Del, x, d
-static bool moveRow(uint8_t k,uint8_t m,char c,int &index,int total){
+static bool moveRow(uint8_t k,uint8_t m,char c,int &index,int total,int visible=0){
   if(!total)return false;
-  bool up=(k==82) || (k==43 && (m&0x22)) || (isPlain(m) && c=='k'); // Up, Shift+Tab, k
-  bool down=(k==81) || (k==43 && !(m&0x22)) || (isPlain(m) && c=='j'); // Down, Tab, j
-  bool top=(k==74) || (!(m&0x55) && c=='g'); // Home, g
-  bool bot=(k==77) || (!(m&0x55) && c=='G'); // End, G
-  if(up){index=(index+total-1)%total;Sound::play(Sound::Move);return true;}
-  if(down){index=(index+1)%total;Sound::play(Sound::Move);return true;}
-  if(top){index=0;Sound::play(Sound::Move);return true;}
-  if(bot){index=total-1;Sound::play(Sound::Move);return true;}
-  return false;
+  int step=visible?Vi::pageStep(k,m,visible):0;
+  if(k==82 || (k==43 && (m&0x22)) || (isPlain(m) && c=='k'))step=-1;
+  if(k==81 || (k==43 && !(m&0x22)) || (isPlain(m) && c=='j'))step=1;
+  if(k==74)index=0;
+  else if(k==77)index=total-1;
+  else if(step)index=Vi::clamp(index+step,total);
+  else return false;
+  Sound::play(Sound::Move);
+  return true;
 }
 static bool ciContains(const char *hay,const char *needle){
   if(!needle || !*needle)return true;
@@ -970,19 +1075,8 @@ static bool ciContains(const char *hay,const char *needle){
   }
   return false;
 }
-static void rebuildAcctMap(){
-  acctMapCount=0;
-  const char *q=searchField.text;
-  for(int i=0;i<Profiles::ssh.count && acctMapCount<16;i++){
-    Profiles::Login t{};
-    if(!Profiles::ssh.read(i,t))continue;
-    if(!*q || ciContains(t.alias,q) || ciContains(t.host,q) || ciContains(t.user,q))
-      acctMap[acctMapCount++]=i;
-  }
-  if(row>acctMapCount)row=acctMapCount;
-}
 static void openAccounts(){
-  row=0;acctFiltering=false;searchField.clear();rebuildAcctMap();go(Accounts);
+  row=0;accountSearch={};go(Accounts);
 }
 static void launch(){
   if(selected==0)menu("tty");
@@ -1024,7 +1118,7 @@ static Result perform(CT::Action action,const char *args){
     case A::Quit:
       if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive() && (page==Settings || page==Leave)){
         Sound::play(Sound::Confirm);
-        return stopSlot(fgSlot);
+        return askSession(fgSlot);
       }
       back();return {};
     case A::Home:return display(Home);
@@ -1053,6 +1147,15 @@ static Result perform(CT::Action action,const char *args){
         shellPrinted=true;return {};
       }
       Sound::play(Sound::Confirm);openAccounts();return {};
+    case A::Intro:
+      if(shellActive){
+        shellWriteLn("CyberTerm " CT_VERSION);
+        shellWriteLn("USB TTY, SSH and local shell");
+        shellWriteLn("help for reference   tutor to practice");
+        shellPrinted=true;return {};
+      }
+      if(page!=Intro && !(page==Help && helpReturn==Intro))introReturn=page;
+      return display(Intro);
     case A::Info:
       if(shellActive){printInfoToShell();shellPrinted=true;return {};}
       return display(Info);
@@ -1078,7 +1181,7 @@ static Result perform(CT::Action action,const char *args){
       return {Status::Invalid,"Usage: :uname [-a]"};
     }
     case A::DeviceKey:
-      if(remote){installDeviceKey();return page==Shell?Result{}:Result{Status::Failed,hint};}
+      if(remote)return askSession(fgSlot,true);
       loadKeyView();return display(KeyInfo);
     case A::Scroll:{
       Page target=(page==LocalShellPage)?LocalShellPage:resume;
@@ -1094,7 +1197,7 @@ static Result perform(CT::Action action,const char *args){
         shellWriteLn("Use: bt reconnect | bt forget");
         shellPrinted=true;return {};
       }
-      return display(Bluetooth);
+      btOpt=0;return display(Bluetooth);
     case A::Reconnect:display(Reconnect);return {Status::Confirm};
     case A::ForgetBt:display(ForgetBt);return {Status::Confirm};
     case A::Wireless:
@@ -1108,8 +1211,8 @@ static Result perform(CT::Action action,const char *args){
         shellWriteLn("Use: wifi on|off|scan|saved");
         shellPrinted=true;return {};
       }
-      return display(Wireless);
-    case A::SavedWifi:row=0;return display(SavedWifi);
+      wifiOpt=0;return display(Wireless);
+    case A::SavedWifi:row=0;wifiSearch={};return display(SavedWifi);
     case A::Scan:{
       Result r=wireless.scan(millis());
       if(r.status==Status::Pending)display(Scan);
@@ -1129,7 +1232,6 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::Pin:openPinSetup();return {};
     case A::AccountsChanged:
-      if(page==Accounts)rebuildAcctMap();
       Sound::play(Sound::Confirm);return {};
     case A::EditAccount:case A::Login:{
       if(action==A::Login && *args && !strchr(args,'@') && !strchr(args,' ')){
@@ -1143,7 +1245,7 @@ static Result perform(CT::Action action,const char *args){
         if(!CT::parseSshSpec(args,kf,a,sizeof a,u,sizeof u,h,sizeof h,p,sizeof p))
           return {Status::Invalid,"Usage: :ssh [-k] <alias|user@host[:port]>"};
         host.set(h);port.set(p);user.set(u);alias.set(a);useKeyAuth=kf;
-        if(action==A::EditAccount){focus=0;return display(Address);}
+        if(action==A::EditAccount){addressReturn=Accounts;focus=0;return display(Address);}
         useSaved=Profiles::account(host.text,parsePort(port.text),user.text)>=0;
       }
       return connect();
@@ -1152,7 +1254,8 @@ static Result perform(CT::Action action,const char *args){
       int idx=CT::resolveAccountArg(args);
       Profiles::Login target{};
       if(idx<0 || !Profiles::ssh.read(idx,target))return {Status::Failed,"Account not found"};
-      deleteOrder=target.order;row=idx;
+      deleteReturn=page;
+      previousRow=row;deleteOrder=target.order;row=idx;
       display(Forget);return {Status::Confirm};
     }
     case A::SdBrowse:{
@@ -1286,7 +1389,7 @@ static Result perform(CT::Action action,const char *args){
       auto st=CT::Storage::statPath(resolved,isDir,fs);
       if(st!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(st)};
       strlcpy(sdDeletePath,resolved,sizeof sdDeletePath);
-      sdDeleteIsDir=isDir;
+      sdDeleteIsDir=isDir;sdDeleteSize=fs;
       sdDeleteReturn=(page==SdDeleteConfirm)?sdDeleteReturn:page;
       Sound::play(Sound::Confirm);
       go(SdDeleteConfirm);
@@ -1341,8 +1444,7 @@ static Result perform(CT::Action action,const char *args){
     case A::SshKill:{
       if(!strcmp(args,"all")){
         if(!anySshActive())return {Status::Failed,"No active SSH session"};
-        stopAll();
-        return {Status::Ok,"Closing all SSH sessions"};
+        return askSession(-1);
       }
       int idx=-1;
       if(*args){
@@ -1352,8 +1454,7 @@ static Result perform(CT::Action action,const char *args){
         idx=(fgSlot>=0 && sshSlots[fgSlot].sess.isLive())?fgSlot:-1;
       }
       if(idx<0 || sshSlots[idx].sess.isIdle())return {Status::Failed,"Session not active"};
-      stopSlot(idx);
-      return {Status::Ok,"Closing SSH session"};
+      return askSession(idx);
     }
     case A::SshBuf:{
       if(!*args){
@@ -1409,6 +1510,7 @@ static Result perform(CT::Action action,const char *args){
       return {Status::Confirm,"Enter backup passphrase on device"};
     }
     case A::BackupLoad:{
+      backupSearch={};
       Page ret=(page==BackupSavePage || page==BackupListPage || page==BackupLoadPage)?backupReturn:page;
       if(*args){
         auto rst=CT::Backup::resolveLoadPath(args,backupPath,sizeof backupPath);
@@ -1426,19 +1528,11 @@ static Result perform(CT::Action action,const char *args){
       }
       auto merr=CT::Storage::ensureMounted();
       if(merr!=CT::Storage::Error::Ok)return {Status::Failed,CT::Storage::errorMessage(merr)};
-      size_t cnt=0;bool trunc=false;
-      auto lerr=CT::Storage::listDir("cyberterm/backups",sdEntries,CT::Storage::MaxEntries,cnt,trunc);
-      if(lerr!=CT::Storage::Error::Ok)return {Status::Failed,"No backups in ~/backups/"};
-      backupCount=0;
-      for(size_t i=0;i<cnt;++i){
-        if(sdEntries[i].isDir)continue;
-        size_t nl=strlen(sdEntries[i].name);
-        if(nl>6 && !strcmp(sdEntries[i].name+nl-6,".ctbak")){
-          if(backupCount!=i)sdEntries[backupCount]=sdEntries[i];
-          ++backupCount;
-        }
+      auto lerr=loadBackupEntries();
+      if(lerr!=CT::Storage::Error::Ok || !backupCount){
+        if(page==SdBrowser)loadSdDir(sdDir);
+        return {Status::Failed,"No backups in ~/backups/"};
       }
-      if(!backupCount)return {Status::Failed,"No backups in ~/backups/"};
       backupReturn=ret;backupRow=int(backupCount)-1; // newest at bottom/end
       Sound::play(Sound::Confirm);
       go(BackupListPage);
@@ -1509,78 +1603,211 @@ static void startJoin(const char *name,const char *password){
   else present(r);
 }
 
-static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
-  bool enter=k==40 || k==88;
-  scrollBarDirty=true;redraw=true;
-  if(scrollSearching){
-    if(k==41){scrollSearching=false;searchField.clear();Sound::play(Sound::Back);return true;}
-    if(enter){
-      scrollSearching=false;
-      if(searchField.text[0]){
-        if(t->search(searchField.text,true,true))Sound::play(Sound::Confirm);
-        else Sound::play(Sound::Error);
-      }else t->clearSearch();
+static const char *helpLine(int index){
+  if(index<normalCount)return normalHelp[index];
+  index-=normalCount;
+  if(index<int(CT::commands.count))return CT::commands.entries[index].usage;
+  return scrollHelp[index-CT::commands.count];
+}
+static Search *activeSearch(){
+  switch(page){
+    case Accounts:return &accountSearch;
+    case SavedWifi:return &wifiSearch;
+    case SdBrowser:return &dirSearch;
+    case BackupListPage:return &backupSearch;
+    case Help:return &helpSearch;
+    case SdViewer:return &fileSearch;
+    default:return nullptr;
+  }
+}
+static bool findText(const char *q,bool reverse,bool restart){
+  if(page==SdViewer){
+    bool ok=true;
+    bool found=viewFindMatch(q,!reverse,restart,ok);
+    if(!ok)hint=CT::Storage::errorMessage(CT::Storage::Error::IoError);
+    return found && ok;
+  }
+  int *cursor=&row,total=0;
+  switch(page){
+    case Accounts:total=Profiles::ssh.count;break;
+    case SavedWifi:total=Profiles::wifi.count;break;
+    case SdBrowser:cursor=&sdRow;total=int(sdCount);break;
+    case BackupListPage:cursor=&backupRow;total=int(backupCount);break;
+    case Help:cursor=&helpScroll;total=helpCount();break;
+    default:return false;
+  }
+  int start=*cursor;
+  if(page==Help)start=(!restart && helpMatch>=0)?helpMatch:start+(reverse?1:-1);
+  int hit=Vi::find(total,start,reverse,[&](int i){
+    if(page==Help)return ciContains(helpLine(i),q);
+    if(page==Accounts){
+      Profiles::Login t{};
+      return Profiles::ssh.read(i,t) &&
+             (ciContains(t.alias,q) || ciContains(t.user,q) || ciContains(t.host,q));
+    }
+    if(page==SavedWifi){
+      Profiles::Wifi w{};
+      return Profiles::wifi.read(i,w) && ciContains(w.name,q);
+    }
+    return ciContains(sdEntries[i].name,q);
+  });
+  if(hit<0)return false;
+  if(page==Help){
+    helpMatch=hit;helpScroll=Vi::clamp(hit,total-helpVisible+1);
+  }else *cursor=hit;
+  return true;
+}
+// The draft is private to the current input owner. Only Enter commits it.
+static bool searchKey(uint8_t k,uint8_t m,char c,Terminal *term=nullptr){
+  Search *state=term?nullptr:activeSearch();
+  if(!term && !state)return false;
+  bool &editing=term?scrollSearching:searching;
+  bool restart=editing;
+  if(editing){
+    if(k==41 || (k==42 && !*searchField.text)){
+      editing=false;searchField.clear();
+      if(pc)pcFeedback.echoCancel();
       return true;
     }
-    searchField.edit(k,m,c,32);
-    return true;
+    if(k!=40 && k!=88){
+      searchField.edit(k,m,c,32);
+      if(pc)pcFeedback.echoLine(searchField.text,searchField.pos,reverseDraft?"?":"/");
+      return true;
+    }
+    editing=false;
+    if(pc)pcFeedback.echoSubmit();
+  }else{
+    if(m&0x55)return false;
+    if(c=='/' || c=='?'){
+      Terminal::inputChanged();
+      reverseDraft=c=='?';editing=true;searchField.clear();
+      if(pc)pcFeedback.echoLine("",0,reverseDraft?"?":"/");
+      return true;
+    }
+    if(c!='n' && c!='N')return false;
   }
-  if(k==41 || (isPlain(m) && k==20) || (k==77 && (m&0x22))){ // Esc, q, Shift+End
-    t->exitScroll();scrollBarDirty=true;Sound::play(Sound::Back);return true;
+  const char *last=term?term->searchQuery():state->text;
+  const char *q=(restart && searchField.text[0])?searchField.text:last;
+  bool reverse=restart?reverseDraft:((term?term->searchOlder:state->reverse) != (c=='N'));
+  bool found=false;
+  if(!*q)hint="Use / or ? to search first";
+  else if(term)found=term->search(q,reverse,restart);
+  else{
+    if(restart){
+      if(q!=last)strlcpy(state->text,q,sizeof state->text);
+      state->reverse=reverse;
+    }
+    found=findText(q,reverse,restart);
   }
-  if(k==81 || (isPlain(m) && k==13)){t->scrollBy(-1);return true;} // Down, j
-  if(k==82 || (isPlain(m) && k==14)){t->scrollBy(1);return true;} // Up, k
-  if((m&0x11) && k==24){t->scrollBy(9);return true;} // Ctrl+U
-  if((m&0x11) && k==7){t->scrollBy(-9);return true;} // Ctrl+D
-  if(k==75 || ((m&0x11) && k==5)){t->scrollBy(18);return true;} // PgUp, Ctrl+B
-  if(k==78 || ((m&0x11) && k==9)){t->scrollBy(-18);return true;} // PgDn, Ctrl+F
-  if(k==74 || (!(m&0x55) && c=='g')){t->scrollTop();return true;} // Home, g
-  if(k==77 || (!(m&0x55) && c=='G')){t->scrollBottom();return true;} // End, G
-  if(c=='/' && !(m&0x55)){scrollSearching=true;searchField.clear();return true;}
-  if(!(m&0x55) && c=='n'){ // n
-    if(!t->search(t->searchQuery(),true,false))Sound::play(Sound::Error);
-    return true;
+  searchField.clear();
+  if(!found && !*hint)hint="Pattern not found";
+  if(pc && !found)pcFeedback.emitRaw("No match\r\n");
+  Sound::play(found?Sound::Confirm:Sound::Error);
+  return true;
+}
+static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
+  scrollBarDirty=true;redraw=true;hint="";
+  if(!scrollSearching){
+    if(Terminal::dispatchingRepeat && (c=='g' || c=='G' || c=='/' || c=='?'))return true;
+    if(!prefix.pending && k==77 && (m&0x22)){Terminal::inputChanged();t->exitScroll();return true;}
+    switch(prefix.feed(k,m,c,true,false)){
+      case Vi::Action::Consumed:return true;
+      case Vi::Action::First:t->scrollTop();return true;
+      case Vi::Action::Last:t->scrollBottom();return true;
+      default:break;
+    }
   }
-  if(!(m&0x55) && c=='N'){ // N
-    if(!t->search(t->searchQuery(),false,false))Sound::play(Sound::Error);
-    return true;
+  if(searchKey(k,m,c,t))return true;
+  if(k==41 || (isPlain(m) && c=='q')){
+    Terminal::inputChanged();t->exitScroll();Sound::play(Sound::Back);return true;
   }
+  if(k==81 || (isPlain(m) && c=='j'))t->scrollBy(-1);
+  else if(k==82 || (isPlain(m) && c=='k'))t->scrollBy(1);
+  else t->scrollBy(-Vi::pageStep(k,m,Terminal::rows));
   return true;
 }
 static bool isTextInputPage(Page p){
   return p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup ||
          p==BackupSavePage || p==BackupLoadPage;
 }
-static int currentAccountIdx(){
-  if(page==Accounts)return (row>=0 && row<acctMapCount)?acctMap[row]:-1;
-  return (row>=0 && row<Profiles::ssh.count)?row:-1;
+static bool confirmation(Page p){
+  switch(p){
+    case Reconnect:case ForgetBt:case ForgetWifi:case Forget:case RegenKey:case ForgetKey:
+    case Verify:case ScriptConfirm:case SdDeleteConfirm:case SessionConfirm:return true;
+    default:return false;
+  }
 }
-static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter){
+static bool canJump(){
+  switch(page){
+    case Home:case Settings:case MoreSettings:case PowerSettings:case Bluetooth:case Wireless:
+    case Networks:case Leave:case Help:case SdViewer:return true;
+    case SavedWifi:return Profiles::wifi.count>0;
+    case Accounts:return Profiles::ssh.count>0;
+    case BackupListPage:return backupCount>0;
+    case SdBrowser:return sdCount>0;
+    default:return false;
+  }
+}
+static bool canDelete(){
+  switch(page){
+    case Accounts:case Details:return row>=0 && row<Profiles::ssh.count;
+    case SavedWifi:return row>=0 && row<Profiles::wifi.count;
+    case KeyInfo:return keyLoaded;
+    case SdBrowser:return sdRow>=0 && sdRow<int(sdCount);
+    case BackupListPage:return backupRow>=0 && backupRow<int(backupCount);
+    default:return false;
+  }
+}
+// Profiles can be re-ordered while waiting for a second keystroke.
+// Keep just the order tag, never a copy of the selected credentials.
+static bool sameDeleteTarget(bool first){
+  uint32_t order;
+  if(page==Accounts || page==Details){
+    Profiles::Login record{};
+    if(!Profiles::ssh.read(row,record))return false;
+    order=record.order;
+  }else if(page==SavedWifi){
+    Profiles::Wifi record{};
+    if(!Profiles::wifi.read(row,record))return false;
+    order=record.order;
+  }else return true;
+  if(first)deleteOrder=order;
+  return order==deleteOrder;
+}
+static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter,bool deleting){
   if(page==Accounts){
-    if(moveRow(k,m,c,row,acctMapCount+1))return;
-    if(c=='/' && !(m&0x55)){acctFiltering=true;Sound::play(Sound::Move);return;}
-    if(c=='K' && !(m&0x55)){menu("key");return;} // Shift+K
-    if((isPlain(m) && (k==17 || k==4)) || (enter && row==acctMapCount)){ // n, a
-      host.clear();user.clear();alias.clear();port.set("22");useKeyAuth=false;focus=0;Sound::play(Sound::Confirm);go(Address);return;
+    if(moveRow(k,m,c,row,Profiles::ssh.count,6))return;
+    if(isPlain(m) && c=='o'){
+      addressReturn=Accounts;
+      host.clear();user.clear();alias.clear();port.set("22");useKeyAuth=false;focus=0;
+      Sound::play(Sound::Confirm);go(Address);return;
     }
   }
-  int realIdx=currentAccountIdx();
-  Profiles::Login t{};
-  if(realIdx<0 || !Profiles::ssh.read(realIdx,t))return;
-  if(isDelKey(k,m)){requestDelete(realIdx);return;}
-  if(page==Accounts && (k==79 || (isPlain(m) && (k==12 || k==15)))){row=realIdx;Sound::play(Sound::Confirm);go(Details);return;} // Right, i, l
-  if((isPlain(m) && k==8) || enter){
-    setFields(t);focus=0;
-    useSaved=enter;if(enter)requestLogin();else{Sound::play(Sound::Confirm);go(Address);}
+  if(row<0 || row>=Profiles::ssh.count)return;
+  if(deleting){requestDelete(row);return;}
+  if(page==Accounts && (k==79 || (isPlain(m) && c=='l'))){
+    Sound::play(Sound::Confirm);go(Details);return;
+  }
+  if((isPlain(m) && c=='i') || enter){
+    Profiles::Login t{};
+    if(!Profiles::ssh.read(row,t))return;
+    setFields(t);focus=0;useSaved=enter;
+    if(enter)requestLogin();
+    else{addressReturn=page;Sound::play(Sound::Confirm);go(Address);}
   }
 }
 bool key(uint8_t k,uint8_t m,char c){
   if(page==Splash)return true;
+  if(Terminal::dispatchingRepeat && (confirmation(page) || page==PinResetConfirm || page==StandbyPage))return true;
   if(page==StandbyPage){wakeKey();return true;}
   touchActivity();
   if(page==TutorPage){
+    if(Terminal::dispatchingRepeat && (c=='d' || c=='g' || c=='y') &&
+       !Tutor::editing && !Tutor::t5Searching && !Tutor::t3CmdOpen && Tutor::stage!=4)return true;
     redraw=true;
+    bool typing=Tutor::editing || Tutor::t5Searching || Tutor::t3CmdOpen;
     auto res=Tutor::key(k,m,c);
+    if(typing!=(Tutor::editing || Tutor::t5Searching || Tutor::t3CmdOpen))Terminal::inputChanged();
     if(res!=Tutor::Stay)finishTutor(res);
     return true;
   }
@@ -1644,6 +1871,7 @@ bool key(uint8_t k,uint8_t m,char c){
   }
   bool enter=k==40 || k==88,up=k==82,down=k==81;
   if(k==69 && !m){
+    prefix.reset();
     if(page==Cable || page==Shell || page==LocalShellPage || page==Home)openSettings();
     else back();
     return true;
@@ -1651,7 +1879,7 @@ bool key(uint8_t k,uint8_t m,char c){
   if(page==Cable){
     if(localTerm && localTerm->inScrollMode())return handleScrollKey(localTerm,k,m,c);
     if(k==75 && isShiftOnly(m) && localTerm && !localTerm->inAltScreen() && localTerm->enterScroll(9)){
-      scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
+      prefix.reset();scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
       Sound::play(Sound::Move);return true;
     }
     return false;
@@ -1659,7 +1887,7 @@ bool key(uint8_t k,uint8_t m,char c){
   if(page==Shell){
     if(remote && remote->inScrollMode())return handleScrollKey(remote,k,m,c);
     if(k==75 && isShiftOnly(m) && remote && !remote->inAltScreen() && remote->enterScroll(9)){
-      scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
+      prefix.reset();scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
       Sound::play(Sound::Move);return true;
     }
     size_t before=remote->pending();
@@ -1677,7 +1905,7 @@ bool key(uint8_t k,uint8_t m,char c){
   if(page==LocalShellPage){
     if(shellTerm && shellTerm->inScrollMode())return handleScrollKey(shellTerm,k,m,c);
     if(k==75 && isShiftOnly(m) && shellTerm && !shellTerm->inAltScreen() && shellTerm->enterScroll(9)){
-      scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
+      prefix.reset();scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
       Sound::play(Sound::Move);return true;
     }
     if((m&0x11) && k==6){ // Ctrl+C
@@ -1771,19 +1999,35 @@ bool key(uint8_t k,uint8_t m,char c){
     if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
     return true;
   }
-  bool allowCtrlEdit=(k==4 || k==8 || k==11 || k==14 || k==24 || k==26);
-  if(pc && (m&0x11) && !allowCtrlEdit && page!=Help && page!=SdViewer)return true;
-  if(k==41){back();return true;}
-  // Global Vi command-line mode (:) and help (?) on non-text pages.
-  if(!isTextInputPage(page) && page!=Connecting && page!=Login && page!=Closing &&
-     page!=Scan && page!=Joining && page!=Verify && page!=ScriptConfirm){
+  bool deleting=false;
+  bool normal=!isTextInputPage(page) && !confirmation(page) && page!=Connecting &&
+              page!=Login && page!=Closing && page!=Scan && page!=Joining;
+  if(normal){
+    if(!searching){
+      if(Terminal::dispatchingRepeat && !(m&0x11) && k!=81 && k!=82 && k!=75 && k!=78 &&
+          c!='j' && c!='k')return true;
+      auto action=prefix.feed(k,m,c,canJump(),canDelete());
+      if((prefix.pending=='d' || action==Vi::Action::Delete) &&
+         !sameDeleteTarget(prefix.pending=='d')){
+        prefix.reset();hint="Selection changed. Try again.";Sound::play(Sound::Error);
+        return true;
+      }
+      if(action==Vi::Action::Consumed)return true;
+      if(action==Vi::Action::First)k=74;
+      if(action==Vi::Action::Last)k=77;
+      deleting=action==Vi::Action::Delete;
+    }
+    if(!deleting && searchKey(k,m,c))return true;
     if(c==':' && !(m&0x55)){
+      Terminal::inputChanged();
       cmdMode=true;inputOverflow=false;cmdField.clear();cmdHistPos=-1;
       if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
       return true;
     }
-    if(c=='?' && !(m&0x55)){menu("help");return true;}
   }
+  if(k==41){back();return true;}
+  if(confirmation(page) && enter && page!=Verify){back();return true;}
+  bool open=enter || k==79 || (isPlain(m) && c=='l');
   switch(page){
     case Home:
       if(moveRow(k,m,c,selected,4))break;
@@ -1795,9 +2039,6 @@ bool key(uint8_t k,uint8_t m,char c){
       if(isBackKey(k,m)){back();break;}
       if(c>='1' && c<='4'){option=c-'1';options();}
       else if(enter || (isPlain(m) && k==15) || k==79)options();
-      else if(remote && isPlain(m) && k==7){Sound::play(Sound::Confirm);stopSlot(fgSlot);}
-      else if(remote && isPlain(m) && k==5){menu("bg");} // b: background SSH (keep online)
-      else if(remote && c=='K' && !(m&0x55))menu("key"); // Shift+K: install device SSH key
       else if((resume==Cable || resume==Shell || resume==LocalShellPage) && c=='[' && !(m&0x55))menu("scroll");
       break;
     case MoreSettings:{
@@ -1810,7 +2051,8 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     case PowerSettings:{
       static constexpr uint8_t timeouts[]={0,3,5,10,15};
-      if(isBackKey(k,m)){back();break;}
+      if(isPlain(m) && c=='h')k=80;
+      if(isPlain(m) && c=='q'){back();break;}
       if(moveRow(k,m,c,powerOpt,3))break;
       if(enter || k==79 || k==80 || k==44 || (isPlain(m) && k==15)){
         if(powerOpt==0){
@@ -1874,8 +2116,8 @@ bool key(uint8_t k,uint8_t m,char c){
       break;
     case Bluetooth:
       if(isBackKey(k,m)){back();break;}
-      if(isPlain(m) && k==21 && !remote && !pc && keyboardReady()){menu("bt","reconnect");}
-      else if(isPlain(m) && k==9 && !remote){menu("bt","forget");}
+      if(moveRow(k,m,c,btOpt,2))break;
+      if(open)menu("bt",btOpt?"forget":"reconnect");
       break;
     case Reconnect:
       if(isPlain(m) && k==28){
@@ -1891,20 +2133,19 @@ bool key(uint8_t k,uint8_t m,char c){
         else Sound::play(Sound::Confirm);
       }else if(k==17 || isBackKey(k,m))back();
       break;
-    case Wireless:
+    case Wireless:{
       if(isBackKey(k,m)){back();break;}
-      if(remote){hint="End the SSH session before Wi-Fi changes";Sound::play(Sound::Error);break;}
-      if(isPlain(m) && k==7){menu("wifi","off");break;}
-      if((isPlain(m) && (k==22 || k==15)) || enter || k==79){menu("wifi","scan");}
-      else if(isPlain(m) && k==16){menu("wifi","saved");}
-      else if(isPlain(m) && k==4){menu("wifi","on");}
+      if(moveRow(k,m,c,wifiOpt,4))break;
+      static const char *const verbs[]={"scan","saved","on","off"};
+      if(open)menu("wifi",verbs[wifiOpt]);
       break;
+    }
     case SavedWifi:{
       if(isBackKey(k,m)){back();break;}
       if(moveRow(k,m,c,row,Profiles::wifi.count))break;
       Profiles::Wifi w{};
       if(!Profiles::wifi.count || !Profiles::wifi.read(row,w))break;
-      if(isDelKey(k,m)){deleteOrder=w.order;Sound::play(Sound::Confirm);go(ForgetWifi);}
+      if(deleting){deleteOrder=w.order;Sound::play(Sound::Confirm);go(ForgetWifi);}
       else if(enter || (isPlain(m) && k==15) || k==79){
         strlcpy(ssid,w.name,sizeof ssid);
         startJoin(w.name,w.password);
@@ -1919,15 +2160,15 @@ bool key(uint8_t k,uint8_t m,char c){
           if(!strcmp(w.name,Net::ssid)){Net::off();Net::idle();}
           Net::next=0;return true;
         })){
-          menu("wifi","saved");
+          go(SavedWifi);hint="Network forgotten";
         }else{hint="Could not delete network";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case Networks:
       if(isBackKey(k,m)){back();break;}
-      if(moveRow(k,m,c,focus,nets+1))break;
-      if(isPlain(m) && k==21){menu("wifi","scan");break;} // r
-      if((isPlain(m) && k==16) || ((enter || (isPlain(m) && k==15) || k==79) && focus==nets)){
+      if(moveRow(k,m,c,focus,nets+2,8))break;
+      if(open && focus==nets+1){releaseScan();menu("wifi","scan");break;}
+      if(open && focus==nets){
         releaseScan();Sound::play(Sound::Confirm);go(Manual);break;
       }
       if(enter || (isPlain(m) && k==15) || k==79){
@@ -1959,41 +2200,29 @@ bool key(uint8_t k,uint8_t m,char c){
       if(enter){Sound::play(Sound::Confirm);go(Home);}
       else if(isBackKey(k,m))back();
       break;
-    case Accounts:
-      if(acctFiltering){
-        if(k==41){acctFiltering=false;searchField.clear();rebuildAcctMap();Sound::play(Sound::Back);break;}
-        if(enter){acctFiltering=false;Sound::play(Sound::Confirm);break;}
-        searchField.edit(k,m,c,24);
-        rebuildAcctMap();
-        break;
-      }
-      if(isBackKey(k,m)){
-        if(searchField.text[0]){searchField.clear();rebuildAcctMap();Sound::play(Sound::Back);break;}
-        back();break;
-      }
-      chooseAccount(k,m,c,enter);break;
-    case Details:
+    case Accounts:case Details:
       if(isBackKey(k,m)){back();break;}
-      if(isDelKey(k,m))requestDelete(row);
-      else if(enter || (isPlain(m) && k==8))chooseAccount(k,m,c,enter);
-      break;
+      chooseAccount(k,m,c,enter,deleting);break;
     case Forget:
       if(isPlain(m) && k==28){
         if(local(LocalOp::DeleteAccount,[]{
           Profiles::Login target{};
           return Profiles::ssh.read(row,target) && target.order==deleteOrder && Profiles::ssh.erase(row);
-        })){host.clear();user.clear();port.set("22");Sound::play(Sound::Confirm);openAccounts();}
+        })){host.clear();user.clear();port.set("22");Sound::play(Sound::Confirm);
+          if(deleteReturn==LocalShellPage){go(LocalShellPage);shellWriteLn("Deleted");shellPrompt();}
+          else{go(Accounts);hint="Deleted";}
+        }
         else{hint="Could not delete account";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case KeyInfo:
       if(isBackKey(k,m)){back();break;}
-      if(k==10 && !(m&0x55)){ // g/G: generate or confirm regenerate
+      if(enter){
         if(!keyLoaded){
           if(local(LocalOp::CreateKey,createDeviceKey))Sound::play(Sound::Confirm);
           else{hint="Could not generate SSH key";Sound::play(Sound::Error);}
         }else{Sound::play(Sound::Confirm);go(RegenKey);}
-      }else if(isDelKey(k,m) && keyLoaded){Sound::play(Sound::Confirm);go(ForgetKey);}
+      }else if(deleting && keyLoaded){Sound::play(Sound::Confirm);go(ForgetKey);}
       break;
     case RegenKey:
       if(isPlain(m) && k==28){
@@ -2031,28 +2260,31 @@ bool key(uint8_t k,uint8_t m,char c){
         }));
       }else secret.edit(k,m,c);
       break;
+    case SessionConfirm:
+      if(isPlain(m) && c=='y')finishSessionRequest(true);
+      else if(isBackKey(k,m) || c=='n' || c=='N')back();
+      break;
+    case Intro:
+      if(isBackKey(k,m) || enter)back();
+      break;
     case Leave:
-      if(isPlain(m) && k==7){Sound::play(Sound::Confirm);stop();}
-      else if(isPlain(m) && k==15){local(LocalOp::SetLatency,[]{wifiLatency(!fastWifi);return true;});Sound::play(Sound::Confirm);} // l/L
-      else if(isPlain(m) && k==5){ // b: compare keyboard connection intervals
-        local(LocalOp::ShareRadio,[]{shareRadio=!shareRadio;keyboardShareRadio(shareRadio);resetTiming();return true;});Sound::play(Sound::Confirm);
+      if(isBackKey(k,m)){back();break;}
+      if(moveRow(k,m,c,diagOpt,3))break;
+      if(open){
+        if(diagOpt==2)menu("q");
+        else if(diagOpt==0)local(LocalOp::SetLatency,[]{wifiLatency(!fastWifi);return true;});
+        else local(LocalOp::ShareRadio,[]{
+          shareRadio=!shareRadio;keyboardShareRadio(shareRadio);resetTiming();return true;
+        });
       }
-      else if(enter || (isPlain(m) && k==20)){Sound::play(Sound::Back);go(Shell);}
       break;
     case Disconnected:
-      if(enter || (isPlain(m) && k==21)){useSaved=true;requestLogin();} // r or Enter reconnect
+      if(enter){useSaved=true;requestLogin();}
       else if(isBackKey(k,m))back();
       break;
     case Help:{
-      const int maxHelpScroll=helpCount()-helpVisible;
       if(isBackKey(k,m) || enter){back();break;}
-      if(isPlain(m) && k==23 && !remote){menu("tutor");break;} // t -> launch Vi tutor
-      if(down || (isPlain(m) && k==13)){if(helpScroll<maxHelpScroll){++helpScroll;Sound::play(Sound::Move);}}
-      else if(up || (isPlain(m) && k==14)){if(helpScroll>0){--helpScroll;Sound::play(Sound::Move);}}
-      else if((m&0x11) && k==7){helpScroll=helpScroll+6<maxHelpScroll?helpScroll+6:maxHelpScroll;Sound::play(Sound::Move);}
-      else if((m&0x11) && k==24){helpScroll=helpScroll>6?helpScroll-6:0;Sound::play(Sound::Move);}
-      else if(k==74 || (!(m&0x55) && c=='g')){helpScroll=0;Sound::play(Sound::Move);}
-      else if(k==77 || (!(m&0x55) && c=='G')){helpScroll=maxHelpScroll;Sound::play(Sound::Move);}
+      if(moveRow(k,m,c,helpScroll,helpCount()-helpVisible+1,helpVisible))helpMatch=-1;
       break;
     }
     case Notice:if(enter || isBackKey(k,m))back();break;
@@ -2078,8 +2310,8 @@ bool key(uint8_t k,uint8_t m,char c){
         }else Sound::play(Sound::Back);
         break;
       }
-      if(moveRow(k,m,c,sdRow,int(sdCount)))break;
-      if(isDelKey(k,m) && sdCount && sdRow>=0 && sdRow<int(sdCount)){
+      if(moveRow(k,m,c,sdRow,int(sdCount),8))break;
+      if(deleting && sdCount && sdRow>=0 && sdRow<int(sdCount)){
         char delPath[CT::Storage::MaxPath]{};
         const auto &entry=sdEntries[sdRow];
         if(!CT::Storage::joinPath(sdDir,entry.name,delPath,sizeof delPath)){
@@ -2087,7 +2319,7 @@ bool key(uint8_t k,uint8_t m,char c){
           Sound::play(Sound::Error);break;
         }
         strlcpy(sdDeletePath,delPath,sizeof sdDeletePath);
-        sdDeleteIsDir=entry.isDir;
+        sdDeleteIsDir=entry.isDir;sdDeleteSize=entry.size;
         sdDeleteReturn=SdBrowser;
         Sound::play(Sound::Confirm);
         go(SdDeleteConfirm);
@@ -2118,40 +2350,16 @@ bool key(uint8_t k,uint8_t m,char c){
       break;
     }
     case SdViewer:{
-      if(viewSearching){
-        if(k==41){viewSearching=false;searchField.clear();Sound::play(Sound::Back);break;}
-        if(enter){
-          viewSearching=false;
-          strlcpy(viewSearchTerm,searchField.text,sizeof viewSearchTerm);
-          if(viewSearchTerm[0]){
-            bool ok=true;
-            if(viewFindMatch(viewSearchTerm,true,true,ok))Sound::play(Sound::Confirm);
-            else{hint=ok?"Pattern not found":CT::Storage::errorMessage(CT::Storage::Error::IoError);Sound::play(Sound::Error);}
-          }
-          break;
-        }
-        searchField.edit(k,m,c,32);
-        break;
-      }
-      if(c=='/' && !(m&0x55)){viewSearching=true;searchField.clear();Sound::play(Sound::Move);break;}
-      if(!(m&0x55) && (c=='n' || c=='N')){
-        if(viewSearchTerm[0]){
-          bool ok=true;
-          if(viewFindMatch(viewSearchTerm,c=='n',false,ok))Sound::play(Sound::Move);
-          else{hint=ok?"Pattern not found":CT::Storage::errorMessage(CT::Storage::Error::IoError);Sound::play(Sound::Error);}
-        }else{hint="Use / to search first";Sound::play(Sound::Error);}
-        break;
-      }
       if(isBackKey(k,m)){back();break;}
       bool ok=true;
+      int step=Vi::pageStep(k,m,ViewRows);
       if(down || (isPlain(m) && k==13)){
         size_t next=viewLineStep(viewOffset,nullptr,0,ok);
         if(ok && next<viewFileSize){viewOffset=next;Sound::play(Sound::Move);}
       }else if(up || (isPlain(m) && k==14)){
         size_t prev=viewPrevLine(viewOffset,ok);
         if(ok && prev!=viewOffset){viewOffset=prev;Sound::play(Sound::Move);}
-      }else if(((m&0x11) && k==7) || k==78){ // Ctrl+D or PgDn
-        int step=(k==78)?ViewRows:(ViewRows/2);
+      }else if(step>0){
         size_t cur=viewOffset;
         for(int i=0;i<step && ok;++i){
           size_t next=viewLineStep(cur,nullptr,0,ok);
@@ -2159,14 +2367,14 @@ bool key(uint8_t k,uint8_t m,char c){
           cur=next;
         }
         if(ok && cur!=viewOffset){viewOffset=cur;Sound::play(Sound::Move);}
-      }else if(((m&0x11) && k==24) || k==75){ // Ctrl+U or PgUp
-        int step=(k==75)?ViewRows:(ViewRows/2);
+      }else if(step<0){
+        step=-step;
         size_t cur=viewOffset;
         for(int i=0;i<step && ok && cur>0;++i)cur=viewPrevLine(cur,ok);
         if(ok && cur!=viewOffset){viewOffset=cur;Sound::play(Sound::Move);}
-      }else if(k==74 || (!(m&0x55) && c=='g')){
+      }else if(k==74){
         if(viewOffset){viewOffset=0;Sound::play(Sound::Move);}
-      }else if(k==77 || (!(m&0x55) && c=='G')){
+      }else if(k==77){
         viewJumpEnd(ok);
         if(ok)Sound::play(Sound::Move);
       }
@@ -2182,24 +2390,18 @@ bool key(uint8_t k,uint8_t m,char c){
       break;
     case SdDeleteConfirm:
       if(isPlain(m) && k==28){
-        auto err=CT::Storage::removePath(sdDeletePath);
+        bool isDir=false;size_t size=0;
+        auto err=CT::Storage::statPath(sdDeletePath,isDir,size);
+        if(err==CT::Storage::Error::Ok){
+          if(isDir!=sdDeleteIsDir || size!=sdDeleteSize){back();hint="Target changed. Refresh and retry.";break;}
+          err=CT::Storage::removePath(sdDeletePath);
+        }
         Page ret=sdDeleteReturn;
         if(err==CT::Storage::Error::Ok){
           Sound::play(Sound::Confirm);
           if(ret==SdBrowser)loadSdDir(sdDir);
           else if(ret==BackupListPage){
-            size_t cnt=0;bool trunc=false;
-            backupCount=0;
-            if(CT::Storage::listDir("cyberterm/backups",sdEntries,CT::Storage::MaxEntries,cnt,trunc)==CT::Storage::Error::Ok){
-              for(size_t i=0;i<cnt;++i){
-                size_t nl=strlen(sdEntries[i].name);
-                if(!sdEntries[i].isDir && nl>6 && !strcmp(sdEntries[i].name+nl-6,".ctbak")){
-                  if(backupCount!=i)sdEntries[backupCount]=sdEntries[i];
-                  ++backupCount;
-                }
-              }
-            }
-            if(backupRow>=int(backupCount))backupRow=backupCount?int(backupCount)-1:0;
+            loadBackupEntries();
             if(!backupCount)ret=backupReturn;
           }
           go(ret);
@@ -2264,10 +2466,10 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     case BackupListPage:{
       if(isBackKey(k,m)){back();break;}
-      if(moveRow(k,m,c,backupRow,int(backupCount)))break;
-      if(isDelKey(k,m) && backupCount && backupRow>=0 && backupRow<int(backupCount)){
+      if(moveRow(k,m,c,backupRow,int(backupCount),8))break;
+      if(deleting && backupCount && backupRow>=0 && backupRow<int(backupCount)){
         if(CT::Storage::joinPath("cyberterm/backups",sdEntries[backupRow].name,sdDeletePath,sizeof sdDeletePath)){
-          sdDeleteIsDir=false;sdDeleteReturn=BackupListPage;
+          sdDeleteIsDir=false;sdDeleteSize=sdEntries[backupRow].size;sdDeleteReturn=BackupListPage;
           Sound::play(Sound::Confirm);go(SdDeleteConfirm);
         }
         break;
@@ -2371,6 +2573,11 @@ static void pumpSlot(int idx,int maxChunks,bool foreground){
   }
 }
 void keyboardLost(){
+  prefix.reset();Tutor::prefix.reset();searching=scrollSearching=false;searchField.clear();
+  redraw=scrollBarDirty=true;
+  if(page==TutorPage)Tutor::confirming=false;
+  if(page==SdDeleteConfirm || page==SessionConfirm || page==PinResetConfirm ||
+     page==BackupSavePage || page==BackupLoadPage)back(false);
   if(anySshActive() && page!=Closing)stopAll();
   else if(page==WifiPass || page==Manual || page==Reconnect || page==ForgetBt || page==Forget ||
           page==ForgetWifi || page==RegenKey || page==ForgetKey || page==ScriptConfirm)back(false);
@@ -2474,6 +2681,10 @@ void poll(){
         if(shareRadio)keyboardShareRadio(false);
         shareRadio=false;wifiLatency(false);
       }
+      prefix.reset();
+      if(wasFg && resume==Shell)resume=Home;
+      if(wasFg && shellReturn==Shell)shellReturn=Home;
+      if(page==SessionConfirm && sessionRequest.ids[i])finishSessionRequest(false);
       bool fgVisible=wasPend || (wasFg && (page==Shell || page==Leave || page==Closing ||
                      page==Settings || page==PinUnlock || page==PinResetConfirm || page==StandbyPage));
       if(fgVisible){
@@ -2602,7 +2813,7 @@ void draw(U8G2 *g){
     page==PinUnlock || page==PinSetup || page==PinResetConfirm?"SECURITY":
     page==Bluetooth || page==Reconnect || page==ForgetBt?"BLUETOOTH":
     page>=Wireless && page<=ForgetWifi?"WI-FI":page==Notice?"STATUS":
-    page==Help?"VI HELP":page==Disconnected?"OFFLINE":
+    page==Intro?"INTRO":page==SessionConfirm?"CONFIRM":page==Help?"VI HELP":page==Disconnected?"OFFLINE":
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?"SD CARD":
     page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?"BACKUP":
     page>=KeyInfo && page<=ForgetKey?"SSH KEY":"SSH";
@@ -2621,8 +2832,29 @@ void draw(U8G2 *g){
   }
   g->drawStr(rightX-10-g->getStrWidth(title),18,title);
   g->setDrawColor(1);
-  const char *help="h/q/Esc Back   : Cmd   ? Help";
+  const char *help="h/q/Esc Back   : Cmd   :help";
   switch(page){
+    case Intro:
+      g->setFont(u8g2_font_10x20_tf);
+      g->drawStr(32,81,"CyberTerm " CT_VERSION);
+      label(g,121,"USB TTY, SSH and local shell");
+      label(g,152,"One window. Think in Vim.");
+      label(g,206,":help   Reference     :tutor   Practice");
+      help=":version Build info   :info System   q Back";
+      break;
+    case SessionConfirm:{
+      const auto &req=sessionRequest;
+      label(g,54,req.deploy?"Deploy device key to SSH session?":
+            req.target<0?"Close all SSH sessions?":"Close SSH session?",true);
+      int y=90;
+      for(int i=0;i<Remote::MaxSessions;i++)if(req.ids[i]){
+        auto &t=sshSlots[i].meta;
+        snprintf(buf,sizeof buf,"#%d  %.12s %.9s@%.18s",i+1,t.alias,t.user,t.host);
+        label(g,y,buf);y+=25;
+      }
+      label(g,215,req.deploy?"Confirm only at a remote shell prompt.":"Saved logins will be kept.");
+      help="y Confirm    n / Enter / Esc Cancel";break;
+    }
     case Home:{
       label(g,44,"Select a terminal");
       static constexpr const char *items[]={"1   Local TTY","2   Remote SSH","3   Local Shell","4   Settings"};
@@ -2638,7 +2870,7 @@ void draw(U8G2 *g){
         g->setDrawColor(1);
       }
       if(!*hint)label(g,244,pc?"Hold KEY to exit PC keyboard mode":"Hold KEY for PC keyboard via USB");
-      help="j/k 1-4  l/Enter Open  : Cmd  ? Help";break;
+      help="j/k 1-4  l/Enter Open  : Cmd  :help";break;
     }
     case Settings:{
       label(g,56,"1   Wi-Fi",option==0);
@@ -2647,7 +2879,7 @@ void draw(U8G2 *g){
       label(g,158,"4   More settings >",option==3);
       if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,204,"[   Scrollback (1000 lines, Vim)");
       if(remote){
-        snprintf(buf,sizeof buf,"B Bg  K Install key  D Disc (%d/%d)",onlineCount(),Remote::MaxSessions);
+        snprintf(buf,sizeof buf,":bg  :key Deploy  :q Close (%d/%d)",onlineCount(),Remote::MaxSessions);
         label(g,232,buf);
         if(saveFailed)hint="Account not saved. Check storage.";
       }
@@ -2661,7 +2893,7 @@ void draw(U8G2 *g){
       label(g,124,Profiles::hasPin()?"3   PIN lock: Enabled":"3   PIN lock: Off",moreOpt==2);
       label(g,158,"4   Interactive Vi tutor (:tutor)",moreOpt==3);
       if(remote)label(g,192,"5   SSH diagnostics",moreOpt==4);
-      help="j/k 1-4  l/Enter Open  h/q/Esc Back";break;
+      help=remote?"j/k 1-5  l/Enter Open  h/q/Esc Back":"j/k 1-4  l/Enter Open  h/q/Esc Back";break;
     }
     case PowerSettings:{
       label(g,48,"Standby & power saving");
@@ -2711,8 +2943,8 @@ void draw(U8G2 *g){
       label(g,124,buf);label(g,154,"Generic BLE HID keyboard auto-pair");
       if(remote)label(g,190,"End SSH before changing the keyboard.");
       else{
-        label(g,186,pc?"PC keyboard active. BLE input paused.":"R   Reconnect keyboard");
-        label(g,214,"F   Forget & pair new keyboard");
+        for(int i=0;i<2;i++)label(g,186+i*28,btActions[i],btOpt==i);
+        help="j/k Move   Enter Select   Esc Back";
       }
       break;
     }
@@ -2723,7 +2955,7 @@ void draw(U8G2 *g){
     case ForgetBt:
       label(g,90,"Forget saved keyboard and pair a new one?");
       label(g,128,"Put your BLE keyboard into pairing mode.");
-      help="Y Forget    N Cancel";break;
+      help="y Forget    n / Enter / Esc Cancel";break;
     case Wireless:
       label(g,54,wifiStatus(),true);
       if(Net::online()){
@@ -2733,10 +2965,8 @@ void draw(U8G2 *g){
       }
       if(remote)label(g,157,"End SSH to change Wi-Fi settings.");
       else{
-        label(g,136,"S   Scan and join a network");
-        label(g,161,"M   Manage saved networks");
-        label(g,186,"A   Resume automatic connection");
-        label(g,211,"D   Turn Wi-Fi off until reboot");
+        for(int i=0;i<4;i++)label(g,136+i*25,wifiActions[i],wifiOpt==i);
+        help="j/k Move   Enter Select   Esc Back";
       }
       break;
     case SavedWifi:
@@ -2749,20 +2979,22 @@ void draw(U8G2 *g){
         if(i==row)g->setDrawColor(0);
         networkName(g,y,w.name);g->setDrawColor(1);
       }
-      help="Enter Connect   Del Forget   Esc Back";break;
+      help="Enter Connect   / ? Find   dd Forget   q Back";break;
     case ForgetWifi:{
       Profiles::Wifi w{};
       if(Profiles::wifi.read(row,w))networkName(g,75,w.name);
-      label(g,125,"Forget this Wi-Fi network?");
-      help="Y Forget    N Cancel";break;
+      snprintf(buf,sizeof buf,"Forget Wi-Fi network #%d?",row+1);
+      label(g,125,buf);
+      if(Net::online() && !strcmp(w.name,Net::ssid))label(g,157,"This will disconnect Wi-Fi.");
+      help="y Forget    n / Enter / Esc Cancel";break;
     }
     case Scan:label(g,90,"Scanning 2.4 GHz networks ...");break;
     case Networks:{
       label(g,48,"Wi-Fi networks                     dBm");
       int first=focus/8*8;
-      for(int i=first;i<=nets && i<first+8;i++){
+      for(int i=first;i<=nets+1 && i<first+8;i++){
         int y=73+(i-first)*22;
-        if(i==nets){label(g,y,"+ Enter hidden SSID",i==focus);break;}
+        if(i>=nets){label(g,y,i==nets?"+ Enter hidden SSID":"Scan again",i==focus);continue;}
         label(g,y,"",i==focus);
         if(i==focus)g->setDrawColor(0);
         g->setClipWindow(14,y-15,290,y+6);
@@ -2770,7 +3002,7 @@ void draw(U8G2 *g){
         snprintf(buf,sizeof buf,"%s %4d",WiFi.encryptionType(i)==WIFI_AUTH_OPEN?"open":"lock",int(WiFi.RSSI(i)));
         g->setFont(u8g2_font_8x13_tf);g->drawStr(305,y,buf);g->setDrawColor(1);
       }
-      help="Enter Join   R Rescan   M Manual   Esc Back";break;
+      help="j/k Move   Enter Select   Esc Back";break;
     }
     case Manual:
       field(g,80,"Hidden SSID (WPA2 / WPA3 Personal)",secret,true);
@@ -2789,35 +3021,34 @@ void draw(U8G2 *g){
       label(g,180,Net::saved?"Saved for automatic connection.":"Not saved. Check Wi-Fi slots / storage.");
       help="Enter Home    Esc Wi-Fi";break;
     case Accounts:{
-      if(acctFiltering || searchField.text[0])
-        snprintf(buf,sizeof buf,"SSH (%d/%d)  /%s%s",acctMapCount,Profiles::ssh.count,searchField.text,acctFiltering?"_":"");
-      else
-        snprintf(buf,sizeof buf,"SSH accounts (%d/%d)   most recent first",Profiles::ssh.count,Profiles::ssh.capacity);
+      snprintf(buf,sizeof buf,"SSH accounts (%d/%d)   most recent first",Profiles::ssh.count,Profiles::ssh.capacity);
       label(g,46,buf);
       constexpr int vis=6;
-      int total=acctMapCount+1;
+      int total=Profiles::ssh.count;
+      if(!total)label(g,92,"No saved logins. Press o to connect.");
       int first=0;
       if(row>=vis)first=row-vis+1;
       if(first+vis>total)first=total>vis?total-vis:0;
       for(int vi=0;vi<vis && first+vi<total;vi++){
         int i=first+vi;
         int y=72+vi*25;
-        if(i==acctMapCount){label(g,y,"+ New connection",i==row);continue;}
         Profiles::Login t{};
-        if(!Profiles::ssh.read(acctMap[i],t))continue;
+        if(!Profiles::ssh.read(i,t))continue;
         if(t.alias[0])snprintf(buf,sizeof buf,"%-10.10s %.10s@%.20s",t.alias,t.user,t.host);
         else snprintf(buf,sizeof buf,"%.13s@%.24s:%u",t.user,t.host,t.port);
         label(g,y,buf,i==row);
       }
       if(!Net::online())label(g,230,"Offline. Esc to home, then F12 > Wi-Fi.");
-      help=acctFiltering?"Type filter   Enter Apply   Esc Clear":"j/k /Filter l:Info a:New K:Key x:Del";break;
+      help=total?"Enter SSH  l Info  i Edit  o New  dd Del  / ?":"o New login   :key Device key   q Back";break;
     }
     case Details:case Forget:{
       Profiles::Login t{};
       if(!Profiles::ssh.read(row,t))break;
-      label(g,45,page==Forget?"Delete this saved login?":"Saved login",true);
+      if(page==Forget)snprintf(buf,sizeof buf,"Delete saved login #%d?",row+1);
+      else snprintf(buf,sizeof buf,"Saved login #%d",row+1);
+      label(g,45,buf,true);
       int y=68;
-      if(t.alias[0]){snprintf(buf,sizeof buf,"Alias: %s   (:ssh %s)",t.alias,t.alias);label(g,y,buf);y+=20;}
+      if(t.alias[0]){snprintf(buf,sizeof buf,"Alias: %s",t.alias);label(g,y,buf);y+=20;}
       for(unsigned i=0;i<strlen(t.host);i+=44){
         snprintf(buf,sizeof buf,"%.44s",t.host+i);label(g,y,buf);y+=16;
       }
@@ -2825,7 +3056,7 @@ void draw(U8G2 *g){
       label(g,y+6,buf);
       snprintf(buf,sizeof buf,"User %.40s",t.user);label(g,y+26,buf);
       label(g,192,"Host key / SHA256");label(g,212,t.finger+7);
-      help=page==Forget?"Y Delete   N Cancel":"Enter Connect   E Edit   Del Delete   Esc";
+      help=page==Forget?"y Delete   n / Enter / Esc Cancel":"Enter Connect   i Edit   dd Delete   Esc";
       break;
     }
     case KeyInfo:{
@@ -2833,8 +3064,8 @@ void draw(U8G2 *g){
         label(g,70,"No device SSH key yet.",true);
         label(g,106,"Generate an Ed25519 key pair on this device.");
         label(g,132,"Private key stays encrypted in local NVS.");
-        label(g,176,"G   Generate Ed25519 key");
-        help="G Generate    Esc Back";break;
+        label(g,176,"Generate Ed25519 key",true);
+        help="Enter Generate    Esc Back";break;
       }
       int qrSize=keyQr?keyQr->size:0;
       int scale=qrSize>41?3:4;
@@ -2855,9 +3086,9 @@ void draw(U8G2 *g){
       snprintf(buf,sizeof buf,"%.22s",keyFinger+7);g->drawStr(rx,128,buf);
       g->drawStr(rx,142,keyFinger+29);
       g->setFont(u8g2_font_8x13_tf);
-      g->drawStr(rx,178,"G   Regenerate");
-      g->drawStr(rx,202,"Del Delete key");
-      help="G Regenerate   Del Delete   Esc Back";break;
+      g->drawStr(rx,178,"Enter Regenerate");
+      g->drawStr(rx,202,"dd Delete key");
+      help="Enter Regenerate   dd Delete   Esc Back";break;
     }
     case RegenKey:
       label(g,86,"Replace existing Ed25519 SSH key?",true);
@@ -2868,7 +3099,7 @@ void draw(U8G2 *g){
       label(g,86,"Delete device Ed25519 SSH key?",true);
       label(g,124,"Key-based accounts will fail until a");
       label(g,146,"new key is generated and installed.");
-      help="Y Delete    N Cancel";break;
+      help="y Delete    n / Enter / Esc Cancel";break;
     case Address:{
       field(g,40,"Alias (optional, e.g. x5)",alias,focus==0);
       // Row 2: Server/IP (left) + Port (right)
@@ -2908,7 +3139,7 @@ void draw(U8G2 *g){
     case Leave:{
       lastStats=millis();
       unsigned interval=keyboardIntervalUs();
-      label(g,46,"SSH session   D Disconnect   L Wi-Fi   B BLE");
+      label(g,46,diagActions[diagOpt],true);
       snprintf(buf,sizeof buf,"%s  %d dBm  BLE %u.%02u ms",
                fastWifi?"Low latency":"Power save",int(WiFi.RSSI()),
                interval/1000,(interval%1000)/10);
@@ -2934,29 +3165,24 @@ void draw(U8G2 *g){
       label(g,213,buf);
       snprintf(buf,sizeof buf,"SSH stack minimum free  %u B",Remote::stackSpare());
       label(g,232,buf);
-      help="Enter / Esc   Resume session";break;}
+      help="j/k Select   Enter Apply   Esc Resume";break;}
     case Closing:label(g,88,"Closing connection ...");break;
     case Disconnected:
       label(g,58,"SSH connection lost",true);
       snprintf(buf,sizeof buf,"%.18s @ %.20s:%u",user.text,host.text,parsePort(port.text));
       label(g,96,buf);
       label(g,128,message);
-      label(g,176,"R / Enter   Reconnect (verify host key)");
+      label(g,176,"Enter   Reconnect (verify host key)");
       label(g,202,"Q / Esc     Return to SSH accounts");
-      help="r/Enter Reconnect   q/Esc Accounts";break;
+      help="Enter Reconnect   q/Esc Accounts";break;
     case Help:{
       for(int i=0;i<helpVisible && helpScroll+i<helpCount();i++){
         int n=helpScroll+i;
-        const char *ln;
-        char usage[56];
-        if(n<normalCount)ln=normalHelp[n];
-        else if(n<normalCount+int(CT::commands.count)){
-          snprintf(usage,sizeof usage,"  %s",CT::commands.entries[n-normalCount].usage);
-          ln=usage;
-        }else ln=scrollHelp[n-normalCount-CT::commands.count];
-        label(g,46+i*22,ln,ln[0]!=' ');
+        const char *ln=helpLine(n);
+        bool heading=n<normalCount || n>=normalCount+int(CT::commands.count);
+        label(g,46+i*22,ln,helpMatch>=0?n==helpMatch:(heading && *ln!=' '));
       }
-      help="j/k ^U/^D g/G Scroll   t Tutor   q Close";break;
+      help="gg/G  ^F/^B  / ? n/N  :tutor  q Close";break;
     }
     case Notice:label(g,103,message);help="Enter / Esc   Back";break;
     case SdBrowser:{
@@ -2989,15 +3215,13 @@ void draw(U8G2 *g){
           label(g,y,buf,idx==sdRow);
         }
       }
-      help="j/k Move  Enter Open  x Del  ~ Home  q Close";break;
+      help="j/k  Enter Open  dd Del  / ? Find  ~ Home  q";break;
     }
     case SdViewer:{
       char hdr[52];
       unsigned pct=viewFileSize?unsigned((uint64_t(viewOffset)*100)/viewFileSize):100;
       size_t pl=strlen(viewPath);
-      if(viewSearching){
-        snprintf(hdr,sizeof hdr,"Search: /%s_",searchField.text);
-      }else if(pl>34){
+      if(pl>34){
         snprintf(hdr,sizeof hdr,"/...%s %3u%%",viewPath+(pl-31),pct);
       }else{
         snprintf(hdr,sizeof hdr,"/%s %3u%%",viewPath,pct);
@@ -3020,17 +3244,16 @@ void draw(U8G2 *g){
           cur=next;
         }
       }
-      help=viewSearching?"Enter Search   Esc Cancel":"j/k g/G  / Find  n/N  :source %  q Back";break;
+      help="j/k gg/G  / ? Find  n/N  :source %  q Back";break;
     }
     case SdDeleteConfirm:{
       label(g,52,sdDeleteIsDir?"Delete empty folder?":"Delete file from SD card?",true);
-      size_t pl=strlen(sdDeletePath);
-      if(pl>40)snprintf(buf,sizeof buf,"/...%s",sdDeletePath+(pl-37));
-      else snprintf(buf,sizeof buf,"/%s",sdDeletePath);
-      label(g,96,buf);
-      if(sdDeleteIsDir)label(g,132,"Only empty directories can be deleted.");
-      else label(g,132,"This cannot be undone.");
-      help="Y Delete    N / Esc Cancel";break;
+      for(size_t offset=0;offset<strlen(sdDeletePath);offset+=44){
+        snprintf(buf,sizeof buf,"%.44s",sdDeletePath+offset);
+        label(g,88+int(offset/44)*22,buf);
+      }
+      label(g,214,sdDeleteIsDir?"Only empty directories can be deleted.":"This cannot be undone.");
+      help="y Delete    n / Enter / Esc Cancel";break;
     }
     case BackupSavePage:{
       snprintf(buf,sizeof buf,"Encrypted backup (%s)",version);
@@ -3061,7 +3284,7 @@ void draw(U8G2 *g){
         snprintf(buf,sizeof buf,"%-36.36s %4uB",e.name,unsigned(e.size));
         label(g,y,buf,idx==backupRow);
       }
-      help="j/k Move   Enter Load   x Del   q Back";break;
+      help="j/k  Enter Preview  dd Delete  / ? Find  q";break;
     }
     case BackupLoadPage:{
       snprintf(buf,sizeof buf,"Restore backup  (From FW: %s)",backupMeta.fwVersion[0]?backupMeta.fwVersion:"?");
@@ -3101,18 +3324,19 @@ void draw(U8G2 *g){
     }
     default:break;
   }
-  if(*hint && !cmdMode)label(g,248,hint);
-  if(cmdMode){
+  if(*hint && !cmdMode && !searching)label(g,248,hint);
+  if(cmdMode || searching){
     char cline[45];
-    unsigned col=cmdField.window(cline,false);
+    unsigned col=(searching?searchField:cmdField).window(cline,false);
     g->drawBox(0,256,400,32);g->setDrawColor(0);
     g->setFont(u8g2_font_8x13B_tf);
-    g->drawStr(10,277,":");
+    g->drawStr(10,277,searching?(reverseDraft?"?":"/"):":");
     g->setFont(u8g2_font_8x13_tf);
     g->drawStr(18,277,cline);
     g->drawBox(18+8*col,279,8,2);
     g->setDrawColor(1);
   }else{
+    if(prefix.pending)help=prefix.pending=='d'?"d    d Delete   Esc Cancel":"g    g First   Esc Cancel";
     g->drawHLine(10,256,380);label(g,277,help);
   }
   g->drawBox(0,288,400,12);g->setDrawColor(0);

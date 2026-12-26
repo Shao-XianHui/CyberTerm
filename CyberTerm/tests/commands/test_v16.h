@@ -28,7 +28,7 @@ static bool testV16(const std::string &name) {
     run(name);
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
-    CHECK(scr.find("CyberTerm V1.9.1 Local Shell") != std::string::npos);
+    CHECK(scr.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
     CHECK(scr.find("ct>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
@@ -54,7 +54,7 @@ static bool testV16(const std::string &name) {
     // Continuous command execution preserves multi-line output and stays in shell.
     CHECK(execShellLine("version").ok());
     CHECK(page == LocalShellPage);
-    CHECK(shellScreenText().find("V1.9.1 ") != std::string::npos);
+    CHECK(shellScreenText().find("V1.9.2 ") != std::string::npos);
 
     CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
     CHECK(execShellLine("ls").ok());
@@ -137,11 +137,11 @@ static bool testV16(const std::string &name) {
     feedPc(sk, ":shell\r");
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
-    CHECK(intro.find("CyberTerm V1.9.1 Local Shell") != std::string::npos);
+    CHECK(intro.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
     CHECK(intro.find("ct> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
-    CHECK(out.find("V1.9.1 ") != std::string::npos);
+    CHECK(out.find("V1.9.2 ") != std::string::npos);
     CHECK(out.find("ct> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
@@ -241,8 +241,9 @@ static bool testV16(const std::string &name) {
     CT::Storage::simPut("cyberterm/notes/delme.txt", "x");
     run("sd ~/notes");
     CHECK(page == SdBrowser && sdCount == 1);
-    // Press 'x' to delete selected file.
-    key(27, 0, 'x');
+    key(27, 0, 'x');key(76,0,0);
+    CHECK(page==SdBrowser);
+    key(7,0,'d');CHECK(page==SdBrowser);key(7,0,'d');
     CHECK(page == SdDeleteConfirm);
     key(28, 0, 'y');
     CHECK(page == SdBrowser && sdCount == 0);
@@ -286,11 +287,11 @@ static bool testV16(const std::string &name) {
     CHECK(page == SdViewer && viewOffset == 0);
     // Press '/' and search for "target_key" (case-insensitive).
     key(56, 0, '/');
-    CHECK(viewSearching);
+    CHECK(searching);
     const char *q = "target_key";
     for (const char *p = q; *p; ++p) key(0, 0, *p);
     key(40, 0, 0);
-    CHECK(!viewSearching && viewOffset > 0);
+    CHECK(!searching && viewOffset > 0);
     size_t firstOff = viewOffset;
     // Press 'n' for second match.
     key(17, 0, 'n');
@@ -306,7 +307,7 @@ static bool testV16(const std::string &name) {
     CHECK(strstr(hint, "not found") != nullptr);
   } else if (name == "ssh.form.order") {
     page = Accounts;
-    key(17, 0, 'n'); // New SSH connection -> Address page
+    key(18, 0, 'o'); // New SSH connection -> Address page
     CHECK(page == Address && focus == 0);
     // Row 1: Alias (focus 0)
     for (const char *p = "box1"; *p; ++p) key(0, 0, *p);
@@ -345,9 +346,9 @@ static bool testV16(const std::string &name) {
   } else if (name == "engine.abbrev") {
     // Unambiguous prefix resolves directly to the single matching command.
     auto r1 = execCommand("ver");
-    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.9.1 ") == r1.message);
+    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.9.2 ") == r1.message);
     auto r2 = execCommand("ve");
-    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.9.1 ") == r2.message);
+    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.9.2 ") == r2.message);
     // Exact match always wins over prefix collisions (e.g. 'h' -> help, not ambiguous with home; 'sd' -> sd, not sdrm).
     page = Home;
     run("h");
@@ -362,15 +363,21 @@ static bool testV16(const std::string &name) {
     CHECK(ambSo.status == Status::Invalid && ambSo.message);
     CHECK(strstr(ambSo.message, "Ambiguous:") != nullptr);
     CHECK(strstr(ambSo.message, "sound") != nullptr && strstr(ambSo.message, "source") != nullptr);
-    auto ambV = execCommand("v");
-    CHECK(ambV.status == Status::Invalid && ambV.message);
-    CHECK(strstr(ambV.message, "version") != nullptr && strstr(ambV.message, "view") != nullptr &&
-          strstr(ambV.message, "vimtutor") != nullptr);
+    for(const char *word:{"v","d 2","f","n","u","w","s","k","a","l","r","c","m","p","t"})
+      run(word,Status::Unknown);
+    run("i");CHECK(page==Info);
+    run("inf");CHECK(page==Info);
+    run("int");CHECK(page==Intro);
+    key(41,0,0);CHECK(page==Info);
+    run("intro bad",Status::Invalid);
     // Works identically in LocalShell REPL.
     page = Home;
     run("shell");
     CHECK(execShellLine("ve").ok());
-    CHECK(shellScreenText().find("V1.9.1 ") != std::string::npos);
+    CHECK(shellScreenText().find("V1.9.2 ") != std::string::npos);
+    CHECK(execShellLine("intro").ok() && page==LocalShellPage);
+    CHECK(shellScreenText().find("tutor to practice")!=std::string::npos);
+    CHECK(execShellLine("w").status==Status::Unknown);
     auto shAmb = execShellLine("so");
     CHECK(shAmb.status == Status::Invalid && shAmb.message && strstr(shAmb.message, "sound") != nullptr);
     // Scripts remain strict exact-match only.

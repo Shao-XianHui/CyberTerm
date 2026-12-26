@@ -78,15 +78,17 @@ public:
     searchTerm[0]=0;searchLine=-1;searchCol=-1;searchLen=0;
     searchMatches=0;searchIndex=0;
   }
+  bool searchOlder=false;
   bool search(const char *query,bool older=true,bool restart=true){
     if(!scrollMode || !query || !query[0]){clearSearch();markAllDirty();return false;}
     size_t qlen=strlen(query);
     if(qlen>=sizeof searchTerm)qlen=sizeof searchTerm-1;
-    memcpy(searchTerm,query,qlen);searchTerm[qlen]=0;
+    if(restart)searchOlder=older;
+    memmove(searchTerm,query,qlen);searchTerm[qlen]=0;
     searchLen=int(qlen);
     int total=sbCount+rows;
     searchMatches=0;
-    int anchor=restart?(sbCount-scrollOff+rows-1):searchLine;
+    int anchor=restart?(sbCount-scrollOff+(older?rows-1:-1)):searchLine;
     int bestLine=-1,bestCol=-1,bestIdx=0;
     int wrapLine=-1,wrapCol=-1,wrapIdx=0;
     for(int v=0;v<total;v++){
@@ -171,22 +173,30 @@ public:
     if(repArmed && id==repSource && !memchr(p+2,repKey,6))stopRepeat();
     for(int i=2;i<8;i++)
       if(p[i] && !memchr(held[id],p[i],6) && !memchr(p+2,p[i],i-2)){
+        repeatEpoch=inputEpoch;
         press(p[i],p[0],local);
-        if(repeatable(p[i])){
+        if(repeatEpoch==inputEpoch && repeatable(p[i])){
           repKey=p[i];repMods=p[0];repSource=uint8_t(id);
           repArmed=true;repRepeating=false;repAt=0;
         }else stopRepeat();
       }
     memcpy(held[id],p+2,6);
   }
+  // Input ownership may change while a key is down (e.g. o opens a form).
+  // Never let held keys flow into the next field or remote session.
+  inline static bool dispatchingRepeat=false;
+  static void inputChanged(){++inputEpoch;}
   void tickRepeat(uint32_t nowMs,LocalKey local=nullptr){
     if(!repArmed || !repKey)return;
+    if(repeatEpoch!=inputEpoch){stopRepeat();return;}
     if(!repAt){repAt=nowMs?nowMs:1;return;}
     uint32_t delay=repRepeating?45u:400u;
     if(uint32_t(nowMs-repAt)>=delay){
       repAt=nowMs?nowMs:1;
       repRepeating=true;
+      dispatchingRepeat=true;
       press(repKey,repMods,local);
+      dispatchingRepeat=false;
     }
   }
 private:
@@ -194,6 +204,8 @@ private:
     return (k>=4 && k<=39) || k==42 || (k>=44 && k<=56) ||
            (k>=74 && k<=82) || (k>=84 && k<=99);
   }
+  inline static uint32_t inputEpoch=0;
+  uint32_t repeatEpoch=0;
   uint8_t repKey=0,repMods=0,repSource=0;
   bool repArmed=false,repRepeating=false;
   uint32_t repAt=0;
