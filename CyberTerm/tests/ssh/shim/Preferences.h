@@ -3,6 +3,7 @@
 struct Preferences {
   std::map<std::string,std::string> bytes;
   unsigned recordReads=0;
+  int writesLeft=-1;
   bool failWrite=false,failRemove=false;
   bool begin(const char*,bool){return true;}
   bool isKey(const char *k){return bytes.count(k)!=0;}
@@ -12,9 +13,12 @@ struct Preferences {
     memcpy(v,bytes.at(k).data(),n);return n;
   }
   size_t putBytes(const char *k,const void *v,size_t n){
-    if(failWrite)return 0;
+    if(failWrite || writesLeft==0)return 0;
+    if(writesLeft>0)--writesLeft;
     bytes[k]=std::string((const char*)v,n);return n;
   }
-  bool remove(const char *k){return !failRemove && bytes.erase(k)==1;}
+  bool remove(const char *k){if(failRemove || writesLeft==0)return false;
+    if(writesLeft>0)--writesLeft;
+    return bytes.erase(k)==1;}
   bool clear(){if(failRemove)return false;bytes.clear();return true;}
 };

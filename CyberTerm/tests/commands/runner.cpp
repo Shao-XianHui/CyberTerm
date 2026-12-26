@@ -41,6 +41,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_identity.h"
 #include "test_language.h"
 #include "test_options.h"
+#include "test_tree.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -65,7 +66,7 @@ int main(int argc,char **argv){
   page=Home;
   if(testIdentity(name))return 0;
   if(testLanguage(name))return 0;
-  if(testOptions(name))return 0;
+  if(testTree(name) || testOptions(name))return 0;
   if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name) || testV15(name) || testV16(name) || testV18(name) || testV19(name) || testV192(name))return 0;
   struct Case {const char *name;Page from,to;};
   static const Case navigation[]={

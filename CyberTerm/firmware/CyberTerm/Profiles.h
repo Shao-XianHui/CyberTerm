@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Preferences.h>
+#include "src/services/ConnectionTree.h"
 #include "src/services/I18n.h"
 #include <esp_random.h>
 #include <mbedtls/gcm.h>
@@ -215,6 +216,7 @@ template<class T,int N,char kind,char ver='1'> class List {
 public:
   static constexpr int capacity=N;
   int count=0;
+  int slot(int i)const{return i>=0 && i<count?slots[i]:-1;}
   void load(){
     count=0;latest=0;
     uint32_t order[N]{};
@@ -239,7 +241,7 @@ public:
     return db.getBytes(name,&blob,sizeof blob)==sizeof blob &&
            blob.crypt(name,t,false) && t.valid();
   }
-  bool put(int index,T &t){
+  bool put(int index,T &t,int destination=-1){
     if(!ready || damaged || !t.valid() || index>=count || latest==UINT32_MAX)return false;
     if(index<0){
       if(count==N)return false;
@@ -253,6 +255,9 @@ public:
     }
     char name[4];id(index,name);
     t.order=latest+1;
+    if constexpr(kind=='s'){
+      if(!CT::Tree::prepare(slots[index],t.order,t.alias,destination))return false;
+    }
     Sealed<T> blob{};
     if(!blob.crypt(name,t,true) || db.putBytes(name,&blob,sizeof blob)!=sizeof blob)return false;
     // Verify the written slot before changing the in-memory order. The UI
@@ -260,6 +265,7 @@ public:
     T verified{};
     if(!read(index,verified) || verified.order!=t.order){
       load();
+      if constexpr(kind=='s')CT::Tree::load();
       return false;
     }
     uint8_t slot=slots[index];
@@ -267,12 +273,15 @@ public:
     slots[0]=slot;
     if(index==count)++count;
     latest=t.order;
+    if constexpr(kind=='s')CT::Tree::committed(slot,t.order,t.alias,destination);
     return true;
   }
   bool erase(int index){
     if(index<0 || index>=count)return false;
     char name[4];id(index,name);
+    if constexpr(kind=='s')if(CT::Tree::damaged || damaged)return false;
     if(!db.remove(name))return false;
+    if constexpr(kind=='s')CT::Tree::committed(slots[index],0,"",0);
     load();return true;
   }
 };
@@ -333,7 +342,7 @@ inline void begin(){
   CT::I18n::init();
   damaged=false;
   migrateSshV1();
-  wifi.load();ssh.load();
+  wifi.load();ssh.load();CT::Tree::load();
   pinCached=loadPinState();
 }
 inline bool clearProfiles(){
@@ -341,7 +350,7 @@ inline bool clearProfiles(){
   if(!db.clear())return false;
   CT::I18n::init();
   damaged=false;pinCached=false;
-  wifi.load();ssh.load();
+  wifi.load();ssh.load();CT::Tree::load();
   return true;
 }
 inline bool factoryReset(){

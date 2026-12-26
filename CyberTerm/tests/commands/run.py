@@ -10,7 +10,7 @@ BASE = {
     "bt": [], "wifi": [], "tutor": ["vimtutor"], "clock": ["sleep"],
     "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
 }
-EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
+EXTRA = ["tree.paths", "tree.capacity", "tree.power", "sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
          "set.identity", "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
          "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
