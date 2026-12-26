@@ -1,0 +1,58 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#ifndef ARDUINO_ARCH_ESP32
+#include <map>
+#include <set>
+#include <string>
+#endif
+
+namespace CT::Storage {
+enum class Error : uint8_t {
+  Ok, NoCard, MissingHome, InvalidPath, NotFound, NotFile, NotDir, AlreadyExists, TooLarge, IoError
+};
+
+static constexpr size_t MaxPath = 192;
+static constexpr size_t MaxName = 64;
+static constexpr size_t MaxEntries = 64;
+
+struct Entry {
+  char name[MaxName]{};
+  bool isDir = false;
+  uint32_t size = 0;
+};
+
+const char *errorMessage(Error e);
+bool normalizePath(const char *input, char *out, size_t outLen);
+bool joinPath(const char *dir, const char *name, char *out, size_t outLen);
+bool parentPath(const char *relPath, char *out, size_t outLen);
+
+Error ensureMounted();
+void unmount();
+bool isMounted();
+
+Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
+              size_t &outCount, bool &truncated);
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize);
+Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
+                size_t &outRead, size_t &fileSize);
+Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
+Error makeDir(const char *relPath);
+Error touchFile(const char *relPath);
+Error resolveReadPath(const char *input, char *out, size_t outLen);
+
+#ifndef ARDUINO_ARCH_ESP32
+struct SimState {
+  bool inserted = false;
+  bool hasHome = true;
+  bool ioError = false;
+  bool mounted = false;
+  std::map<std::string, std::string> files;
+  std::set<std::string> dirs;
+};
+SimState &sim();
+void simReset();
+void simPut(const char *relPath, const char *content);
+void simMkdir(const char *relDir);
+#endif
+} // namespace CT::Storage

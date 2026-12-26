@@ -33,6 +33,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_network.h"
 #include "test_accounts.h"
 #include "test_engine.h"
+#include "test_v15.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -54,7 +55,7 @@ int main(int argc,char **argv){
   }
   Launcher::begin(nullptr);
   page=Home;
-  if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name))return 0;
+  if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name) || testV15(name))return 0;
   struct Case {const char *name;Page from,to;};
   static const Case navigation[]={
     {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},

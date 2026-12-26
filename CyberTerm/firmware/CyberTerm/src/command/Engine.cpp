@@ -40,6 +40,8 @@ Result Registry::submit(Request request,const Context &ctx) const {
   if(ctx.locked)return {Status::Denied,"Unlock first"};
   const auto *spec=find(request.name);
   if(!spec)return {Status::Unknown,"Unknown command. Type :help"};
+  if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
+    return {Status::Denied,"Command not allowed in script"};
   if(ctx.session && (spec->policy&OfflineOnly))return {Status::Busy,"End SSH first (:q)"};
   if(strlen(request.args)>maxLine || ((spec->policy&NoArgs) && *request.args))
     return {Status::Invalid,spec->usage};

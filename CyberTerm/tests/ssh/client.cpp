@@ -74,7 +74,7 @@ int main(int argc,char **argv){
   Profiles::db.bytes.erase("tut1");
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.4")!=string::npos);
+  draw(&screen);assert(screen.text.find(string("CyberTerm")+Launcher::version)!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
   draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);

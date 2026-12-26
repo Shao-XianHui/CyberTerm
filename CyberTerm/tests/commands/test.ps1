@@ -3,7 +3,15 @@ param([string]$Python,[string]$Case,[string[]]$Objects)
 $ErrorActionPreference='Stop'
 $src='../../../CyberTerm/firmware/CyberTerm'
 $tests='../../../CyberTerm/tests'
-$flags=@('-std=c++17','-O1','-DCT_FAKE_TIME',"-I$tests/ssh/shim","-I$tests/commands","-I$src")
+$gitHash='unknown'
+$gitDirty=0
+try {
+    $h=(& git -C "$PSScriptRoot/../../.." rev-parse --short HEAD 2>$null | Select-Object -First 1)
+    if ($LASTEXITCODE -eq 0 -and $h) { $gitHash=$h.Trim() }
+    $st=@(& git -C "$PSScriptRoot/../../.." status --porcelain 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty=1 }
+} catch {}
+$flags=@('-std=c++17','-O1','-DCT_FAKE_TIME',"-DCT_GIT_HASH=$gitHash","-DCT_GIT_DIRTY=$gitDirty","-I$tests/ssh/shim","-I$tests/commands","-I$src")
 $modules=Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' | Where-Object Name -ne 'Builtins.cpp' |
     ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) }
 $common=@("$tests/commands/runner.cpp","$src/Launcher.cpp")+@($modules)

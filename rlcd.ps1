@@ -127,7 +127,15 @@ try {
     if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
         $ssh=Join-Path $root 'libraries\ssh-client\LibSSH_ESP32-5.10.0'
         if (!(Test-Path "$ssh\client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
-        $options += @('--library',$ssh)
+        $gitHash = 'unknown'
+        $gitDirty = 0
+        try {
+            $h = (& git -C $PSScriptRoot rev-parse --short HEAD 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and $h) { $gitHash = $h.Trim() }
+            $st = @(& git -C $PSScriptRoot status --porcelain 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty = 1 }
+        } catch {}
+        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })

@@ -1,0 +1,646 @@
+#include "Storage.h"
+#include <ctype.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef ARDUINO_ARCH_ESP32
+#include <dirent.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <esp_vfs_fat.h>
+#include <sdmmc_cmd.h>
+#include <driver/sdmmc_host.h>
+#endif
+
+namespace CT::Storage {
+
+const char *errorMessage(Error e) {
+  switch (e) {
+    case Error::Ok: return "";
+    case Error::NoCard: return "No SD card detected";
+    case Error::MissingHome: return "Create /cyberterm/ on SD card";
+    case Error::InvalidPath: return "Invalid SD path";
+    case Error::NotFound: return "File or folder not found";
+    case Error::NotFile: return "Not a readable file";
+    case Error::NotDir: return "Not a directory";
+    case Error::AlreadyExists: return "Already exists";
+    case Error::TooLarge: return "File too large";
+    case Error::IoError: return "SD card I/O error";
+  }
+  return "SD card error";
+}
+
+bool normalizePath(const char *input, char *out, size_t outLen) {
+  if (!out || outLen < 2) return false;
+  out[0] = 0;
+  if (!input) return false;
+  const char *p = input;
+  bool tilde = false;
+  if (p[0] == '~') {
+    if (p[1] == 0) {
+      if (strlen("cyberterm") >= outLen) return false;
+      strcpy(out, "cyberterm");
+      return true;
+    }
+    if (p[1] == '/') {
+      tilde = true;
+      p += 2;
+    } else {
+      return false;
+    }
+  } else if (*p == '/') {
+    ++p; // absolute from SD card root /
+  }
+  if (*p == '\\') return false;
+
+  size_t rawLen = strlen(p);
+  while (rawLen && p[rawLen - 1] == '/') --rawLen;
+
+  size_t pos = 0;
+  if (tilde) {
+    const char *home = "cyberterm";
+    size_t hlen = strlen(home);
+    if (hlen >= outLen) return false;
+    memcpy(out, home, hlen);
+    pos = hlen;
+    out[pos] = 0;
+  }
+  if (!rawLen) return true;
+
+  size_t i = 0;
+  while (i < rawLen) {
+    size_t segStart = i;
+    while (i < rawLen && p[i] != '/') {
+      unsigned char ch = (unsigned char)p[i];
+      if (ch < 0x20 || ch == 0x7f || ch == '\\') return false;
+      ++i;
+    }
+    size_t segLen = i - segStart;
+    if (segLen == 0) return false; // reject double slashes
+    if ((segLen == 1 && p[segStart] == '.') ||
+        (segLen == 2 && p[segStart] == '.' && p[segStart + 1] == '.')) {
+      return false;
+    }
+    if (pos) {
+      if (pos + 1 >= outLen) return false;
+      out[pos++] = '/';
+    }
+    if (pos + segLen >= outLen) return false;
+    memcpy(out + pos, p + segStart, segLen);
+    pos += segLen;
+    if (i < rawLen && p[i] == '/') ++i;
+  }
+  out[pos] = 0;
+  return true;
+}
+
+bool joinPath(const char *dir, const char *name, char *out, size_t outLen) {
+  if (!name || !*name || strchr(name, '/') || strchr(name, '\\')) return false;
+  if (!dir || !*dir) return normalizePath(name, out, outLen);
+  char tmp[MaxPath + MaxName + 2];
+  int n = snprintf(tmp, sizeof tmp, "%s/%s", dir, name);
+  if (n <= 0 || size_t(n) >= sizeof tmp) return false;
+  return normalizePath(tmp, out, outLen);
+}
+
+bool parentPath(const char *relPath, char *out, size_t outLen) {
+  if (!out || !outLen) return false;
+  out[0] = 0;
+  if (!relPath || !*relPath) return false;
+  const char *slash = strrchr(relPath, '/');
+  if (!slash) return true; // parent is root ""
+  size_t len = size_t(slash - relPath);
+  if (len >= outLen) return false;
+  memcpy(out, relPath, len);
+  out[len] = 0;
+  return true;
+}
+
+static int ciCompare(const char *a, const char *b) {
+  while (*a && *b) {
+    int ca = tolower((unsigned char)*a++);
+    int cb = tolower((unsigned char)*b++);
+    if (ca != cb) return ca - cb;
+  }
+  return tolower((unsigned char)*a) - tolower((unsigned char)*b);
+}
+
+static void sortEntries(Entry *entries, size_t count) {
+  for (size_t i = 1; i < count; ++i) {
+    Entry key = entries[i];
+    size_t j = i;
+    while (j > 0) {
+      const Entry &prev = entries[j - 1];
+      bool after = (key.isDir != prev.isDir)
+                       ? key.isDir
+                       : (ciCompare(key.name, prev.name) < 0);
+      if (!after) break;
+      entries[j] = entries[j - 1];
+      --j;
+    }
+    entries[j] = key;
+  }
+}
+
+Error resolveReadPath(const char *input, char *out, size_t outLen) {
+  if (!input || !*input || !out || outLen < 2) return Error::InvalidPath;
+  char norm[MaxPath]{};
+  if (!normalizePath(input, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if (input[0] == '/' || input[0] == '~') {
+    if (strlen(norm) >= outLen) return Error::InvalidPath;
+    strcpy(out, norm);
+    return Error::Ok;
+  }
+  // Bare relative path: check /cyberterm/<path> first for personal-home ergonomics,
+  // then fall back to /<path> at SD card root.
+  char inHome[MaxPath]{};
+  int n = snprintf(inHome, sizeof inHome, "cyberterm/%s", norm);
+  if (n > 0 && size_t(n) < sizeof inHome) {
+    bool isDir = false;
+    size_t sz = 0;
+    Error st = statPath(inHome, isDir, sz);
+    if (st == Error::Ok) {
+      if (strlen(inHome) >= outLen) return Error::InvalidPath;
+      strcpy(out, inHome);
+      return Error::Ok;
+    }
+    if (st != Error::NotFound) return st;
+  }
+  if (strlen(norm) >= outLen) return Error::InvalidPath;
+  strcpy(out, norm);
+  return Error::Ok;
+}
+
+#ifdef ARDUINO_ARCH_ESP32
+static constexpr const char *MountPoint = "/sd";
+static constexpr const char *HomeDir = "/sd/cyberterm";
+static constexpr int PinClk = 38;
+static constexpr int PinCmd = 21;
+static constexpr int PinD0 = 39;
+static sdmmc_card_t *sCard = nullptr;
+
+static bool buildFullPath(const char *relPath, char *full, size_t fullLen) {
+  char norm[MaxPath];
+  if (!normalizePath(relPath, norm, sizeof norm)) return false;
+  int n = norm[0] ? snprintf(full, fullLen, "%s/%s", MountPoint, norm)
+                  : snprintf(full, fullLen, "%s", MountPoint);
+  return n > 0 && size_t(n) < fullLen;
+}
+
+bool isMounted() { return sCard != nullptr; }
+
+void unmount() {
+  if (sCard) {
+    esp_vfs_fat_sdcard_unmount(MountPoint, sCard);
+    sCard = nullptr;
+  }
+}
+
+Error ensureMounted() {
+  if (sCard) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+    }
+  }
+  if (!sCard) {
+    esp_vfs_fat_sdmmc_mount_config_t mountCfg = {};
+    mountCfg.format_if_mount_failed = false;
+    mountCfg.max_files = 4;
+    mountCfg.allocation_unit_size = 16 * 1024;
+
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    sdmmc_slot_config_t slotCfg = SDMMC_SLOT_CONFIG_DEFAULT();
+    slotCfg.width = 1;
+    slotCfg.clk = (gpio_num_t)PinClk;
+    slotCfg.cmd = (gpio_num_t)PinCmd;
+    slotCfg.d0 = (gpio_num_t)PinD0;
+
+    esp_err_t err = esp_vfs_fat_sdmmc_mount(MountPoint, &host, &slotCfg, &mountCfg, &sCard);
+    if (err != ESP_OK || !sCard) {
+      sCard = nullptr;
+      return Error::NoCard;
+    }
+    // Auto-initialize /cyberterm/ home directory if absent.
+    struct stat st {};
+    if (stat(HomeDir, &st) != 0) {
+      mkdir(HomeDir, 0755);
+    }
+  }
+  return Error::Ok;
+}
+
+Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
+              size_t &outCount, bool &truncated) {
+  outCount = 0;
+  truncated = false;
+  static char full[MaxPath + 32];
+  static char child[MaxPath + MaxName + 34];
+  if (!buildFullPath(relDir ? relDir : "", full, sizeof full)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+
+  DIR *dir = opendir(full);
+  if (!dir) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    struct stat st {};
+    if (stat(full, &st) == 0 && !S_ISDIR(st.st_mode)) return Error::NotDir;
+    return Error::NotFound;
+  }
+
+  struct dirent *ent = nullptr;
+  while ((ent = readdir(dir)) != nullptr) {
+    if (!ent->d_name[0] || ent->d_name[0] == '.') continue;
+    if (outCount >= maxEntries) {
+      truncated = true;
+      break;
+    }
+    int n = snprintf(child, sizeof child, "%s/%s", full, ent->d_name);
+    if (n <= 0 || size_t(n) >= sizeof child) continue;
+    struct stat st {};
+    if (stat(child, &st) != 0) continue;
+    if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) continue;
+    Entry &e = entries[outCount++];
+    snprintf(e.name, sizeof e.name, "%s", ent->d_name);
+    e.isDir = S_ISDIR(st.st_mode);
+    e.size = e.isDir ? 0u : uint32_t(st.st_size > 0 ? st.st_size : 0);
+  }
+  closedir(dir);
+  if (sdmmc_get_status(sCard) != ESP_OK) {
+    unmount();
+    outCount = 0;
+    return Error::IoError;
+  }
+  sortEntries(entries, outCount);
+  return Error::Ok;
+}
+
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+  isDir = false;
+  fileSize = 0;
+  char full[MaxPath + 32];
+  if (!buildFullPath(relPath ? relPath : "", full, sizeof full)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  struct stat st {};
+  if (stat(full, &st) != 0) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::NotFound;
+  }
+  isDir = S_ISDIR(st.st_mode);
+  fileSize = isDir ? 0u : size_t(st.st_size > 0 ? st.st_size : 0);
+  return Error::Ok;
+}
+
+Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
+                size_t &outRead, size_t &fileSize) {
+  outRead = 0;
+  fileSize = 0;
+  if (!relPath || !*relPath || !buf || !maxLen) return Error::InvalidPath;
+  char full[MaxPath + 32];
+  if (!buildFullPath(relPath, full, sizeof full)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+
+  struct stat st {};
+  if (stat(full, &st) != 0) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::NotFound;
+  }
+  if (!S_ISREG(st.st_mode)) return Error::NotFile;
+  fileSize = st.st_size > 0 ? size_t(st.st_size) : 0;
+  if (offset >= fileSize) return Error::Ok;
+
+  FILE *f = fopen(full, "rb");
+  if (!f) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::IoError;
+  }
+  if (fseek(f, long(offset), SEEK_SET) != 0) {
+    fclose(f);
+    unmount();
+    return Error::IoError;
+  }
+  outRead = fread(buf, 1, maxLen, f);
+  bool hadErr = ferror(f) != 0;
+  fclose(f);
+  if (hadErr || sdmmc_get_status(sCard) != ESP_OK) {
+    unmount();
+    outRead = 0;
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+
+Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!buf || maxLen < 2) return Error::InvalidPath;
+  buf[0] = 0;
+  bool isDir = false;
+  size_t fileSize = 0;
+  Error st = statPath(relPath, isDir, fileSize);
+  if (st != Error::Ok) return st;
+  if (isDir) return Error::NotFile;
+  if (fileSize >= maxLen) return Error::TooLarge;
+  size_t got = 0;
+  Error rd = readChunk(relPath, 0, buf, fileSize, got, fileSize);
+  if (rd != Error::Ok) return rd;
+  buf[got] = 0;
+  outRead = got;
+  return Error::Ok;
+}
+
+static Error ensureParentDirs(const char *normPath) {
+  static char cur[MaxPath + 32];
+  cur[0] = 0;
+  int baseLen = snprintf(cur, sizeof cur, "%s", MountPoint);
+  if (baseLen <= 0) return Error::InvalidPath;
+  const char *p = normPath;
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    if (!slash) break;
+    size_t segLen = size_t(slash - p);
+    if (size_t(baseLen) + 1 + segLen >= sizeof cur) return Error::InvalidPath;
+    cur[baseLen++] = '/';
+    memcpy(cur + baseLen, p, segLen);
+    baseLen += int(segLen);
+    cur[baseLen] = 0;
+    struct stat st {};
+    if (stat(cur, &st) == 0) {
+      if (!S_ISDIR(st.st_mode)) return Error::NotDir;
+    } else if (mkdir(cur, 0755) != 0 && errno != EEXIST) {
+      if (sdmmc_get_status(sCard) != ESP_OK) {
+        unmount();
+        return Error::NoCard;
+      }
+      return Error::IoError;
+    }
+    p = slash + 1;
+  }
+  return Error::Ok;
+}
+
+Error makeDir(const char *relPath) {
+  static char norm[MaxPath];
+  norm[0] = 0;
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  Error pe = ensureParentDirs(norm);
+  if (pe != Error::Ok) return pe;
+  static char full[MaxPath + 32];
+  int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
+  if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) == 0) {
+    return S_ISDIR(st.st_mode) ? Error::AlreadyExists : Error::NotDir;
+  }
+  if (mkdir(full, 0755) != 0) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+
+Error touchFile(const char *relPath) {
+  static char norm[MaxPath];
+  norm[0] = 0;
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  Error pe = ensureParentDirs(norm);
+  if (pe != Error::Ok) return pe;
+  static char full[MaxPath + 32];
+  int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
+  if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) == 0) {
+    return S_ISDIR(st.st_mode) ? Error::NotFile : Error::Ok;
+  }
+  FILE *f = fopen(full, "ab");
+  if (!f) {
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    return Error::IoError;
+  }
+  fclose(f);
+  if (sdmmc_get_status(sCard) != ESP_OK) {
+    unmount();
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+
+#else // Host simulation for desktop tests
+static SimState sSim;
+SimState &sim() { return sSim; }
+void simReset() { sSim = SimState{}; }
+void simMkdir(const char *relDir) {
+  char norm[MaxPath];
+  if (!normalizePath(relDir, norm, sizeof norm) || !norm[0]) return;
+  std::string cur;
+  const char *p = norm;
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    if (!cur.empty()) cur += '/';
+    cur.append(p, slash ? size_t(slash - p) : strlen(p));
+    sSim.dirs.insert(cur);
+    if (!slash) break;
+    p = slash + 1;
+  }
+}
+void simPut(const char *relPath, const char *content) {
+  char norm[MaxPath];
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return;
+  char parent[MaxPath];
+  if (parentPath(norm, parent, sizeof parent) && parent[0]) simMkdir(parent);
+  sSim.files[norm] = content ? content : "";
+}
+
+bool isMounted() { return sSim.mounted; }
+void unmount() { sSim.mounted = false; }
+
+Error ensureMounted() {
+  if (!sSim.inserted) {
+    sSim.mounted = false;
+    return Error::NoCard;
+  }
+  if (sSim.ioError) {
+    sSim.mounted = false;
+    return Error::IoError;
+  }
+  if (!sSim.mounted) {
+    sSim.mounted = true;
+    // Auto-initialize /cyberterm/ on mount if absent.
+    if (!sSim.files.count("cyberterm")) {
+      sSim.dirs.insert("cyberterm");
+      sSim.hasHome = true;
+    }
+  }
+  return Error::Ok;
+}
+
+Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
+              size_t &outCount, bool &truncated) {
+  outCount = 0;
+  truncated = false;
+  char norm[MaxPath];
+  if (!normalizePath(relDir ? relDir : "", norm, sizeof norm)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  std::string prefix(norm);
+  if (!prefix.empty()) {
+    if (sSim.files.count(prefix)) return Error::NotDir;
+    if (!sSim.dirs.count(prefix)) return Error::NotFound;
+    prefix += '/';
+  }
+
+  std::set<std::string> seenDirs;
+  for (const auto &d : sSim.dirs) {
+    if (d.size() <= prefix.size() || d.compare(0, prefix.size(), prefix) != 0) continue;
+    std::string rest = d.substr(prefix.size());
+    size_t sl = rest.find('/');
+    std::string child = sl == std::string::npos ? rest : rest.substr(0, sl);
+    if (child.empty() || child[0] == '.') continue;
+    seenDirs.insert(child);
+  }
+  for (const auto &child : seenDirs) {
+    if (outCount >= maxEntries) {
+      truncated = true;
+      break;
+    }
+    Entry &e = entries[outCount++];
+    snprintf(e.name, sizeof e.name, "%s", child.c_str());
+    e.isDir = true;
+    e.size = 0;
+  }
+  for (const auto &kv : sSim.files) {
+    const std::string &path = kv.first;
+    if (path.size() <= prefix.size() || path.compare(0, prefix.size(), prefix) != 0) continue;
+    std::string rest = path.substr(prefix.size());
+    if (rest.find('/') != std::string::npos) continue;
+    if (rest.empty() || rest[0] == '.') continue;
+    if (outCount >= maxEntries) {
+      truncated = true;
+      break;
+    }
+    Entry &e = entries[outCount++];
+    snprintf(e.name, sizeof e.name, "%s", rest.c_str());
+    e.isDir = false;
+    e.size = uint32_t(kv.second.size());
+  }
+  sortEntries(entries, outCount);
+  return Error::Ok;
+}
+
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+  isDir = false;
+  fileSize = 0;
+  char norm[MaxPath];
+  if (!normalizePath(relPath ? relPath : "", norm, sizeof norm)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (!norm[0] || sSim.dirs.count(norm)) {
+    isDir = true;
+    return Error::Ok;
+  }
+  auto it = sSim.files.find(norm);
+  if (it == sSim.files.end()) return Error::NotFound;
+  fileSize = it->second.size();
+  return Error::Ok;
+}
+
+Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
+                size_t &outRead, size_t &fileSize) {
+  outRead = 0;
+  fileSize = 0;
+  if (!relPath || !*relPath || !buf || !maxLen) return Error::InvalidPath;
+  char norm[MaxPath];
+  if (!normalizePath(relPath, norm, sizeof norm)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.dirs.count(norm)) return Error::NotFile;
+  auto it = sSim.files.find(norm);
+  if (it == sSim.files.end()) return Error::NotFound;
+  fileSize = it->second.size();
+  if (offset >= fileSize) return Error::Ok;
+  size_t n = fileSize - offset;
+  if (n > maxLen) n = maxLen;
+  memcpy(buf, it->second.data() + offset, n);
+  outRead = n;
+  return Error::Ok;
+}
+
+Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!buf || maxLen < 2) return Error::InvalidPath;
+  buf[0] = 0;
+  bool isDir = false;
+  size_t fileSize = 0;
+  Error st = statPath(relPath, isDir, fileSize);
+  if (st != Error::Ok) return st;
+  if (isDir) return Error::NotFile;
+  if (fileSize >= maxLen) return Error::TooLarge;
+  size_t got = 0;
+  Error rd = readChunk(relPath, 0, buf, fileSize, got, fileSize);
+  if (rd != Error::Ok) return rd;
+  buf[got] = 0;
+  outRead = got;
+  return Error::Ok;
+}
+
+Error makeDir(const char *relPath) {
+  char norm[MaxPath]{};
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.files.count(norm)) return Error::NotDir;
+  if (sSim.dirs.count(norm)) return Error::AlreadyExists;
+  // Check parent segments aren't files.
+  std::string cur;
+  const char *p = norm;
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    if (!cur.empty()) cur += '/';
+    cur.append(p, slash ? size_t(slash - p) : strlen(p));
+    if (sSim.files.count(cur)) return Error::NotDir;
+    sSim.dirs.insert(cur);
+    if (!slash) break;
+    p = slash + 1;
+  }
+  return Error::Ok;
+}
+
+Error touchFile(const char *relPath) {
+  char norm[MaxPath]{};
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.dirs.count(norm)) return Error::NotFile;
+  if (sSim.files.count(norm)) return Error::Ok;
+  char parent[MaxPath]{};
+  if (parentPath(norm, parent, sizeof parent) && parent[0]) {
+    if (sSim.files.count(parent)) return Error::NotDir;
+    simMkdir(parent);
+  }
+  sSim.files[norm] = "";
+  return Error::Ok;
+}
+#endif
+} // namespace CT::Storage

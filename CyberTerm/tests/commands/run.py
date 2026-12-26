@@ -15,7 +15,13 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
          "pin.denied", "lock.unset", "engine.bounds", "engine.collision", "engine.events",
          "help.last", "env.absent", "engine.overflow", "wifi.timeout", "wifi.failed",
-         "ssh.verify", "ssh.busy"]
+         "ssh.verify", "ssh.busy",
+         "sd.nocard", "sd.autohome", "sd.ioerror", "sd.browse",
+         "view.long", "view.traverse",
+         "source.ctrc", "source.percent", "source.history",
+         "source.ssh", "source.ssh.cancel", "source.ssh.guards", "source.ssh.invalid",
+         "source.ssh.failnote",
+         "pc.echo", "pc.async", "pc.isolation"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 

@@ -14,11 +14,12 @@ struct Result {
   const char *unit=nullptr;
   bool ok() const {return status==Status::Ok;}
 };
-enum class Origin : uint8_t { Vi, Menu };
+enum class Origin : uint8_t { Vi, Menu, Script };
 enum class Action : uint8_t {
   Help, Quit, Home, Tty, Accounts, Info, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
-  EditAccount, Login, DeleteAccount, AccountsChanged
+  EditAccount, Login, DeleteAccount, AccountsChanged,
+  SdBrowse, SdView, SdSource, SdMkdir, SdTouch
 };
 struct Context {
   bool locked, session, pc, keyboard;
@@ -30,7 +31,7 @@ struct Request {
   Origin source=Origin::Menu;
 };
 using Handler=Result (*)(const Request&,const Context&);
-enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2 };
+enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4 };
 struct CommandSpec {
   const char *name;
   const char *aliases;  // space separated
@@ -56,7 +57,7 @@ enum class Local : uint8_t {
   Unlock, Reset, VerifyPin, SavePin, ClearPin, SaveIdle, SaveStyle, SaveTutor,
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
-  LoginForm, SetLatency, ShareRadio, Wake, Standby, PcMode
+  LoginForm, SetLatency, ShareRadio, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel
 };
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {

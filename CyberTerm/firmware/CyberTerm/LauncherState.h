@@ -16,15 +16,19 @@
 #include "Battery.h"
 #include "Standby.h"
 #include "Tutor.h"
+#include "src/services/Storage.h"
+#include "src/services/Script.h"
+#include "src/services/PcFeedback.h"
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.4";
+inline constexpr char version[]="V1.5";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
-            PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage };
+            PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
+            SdBrowser, SdViewer, ScriptConfirm };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
@@ -59,6 +63,23 @@ inline unsigned queueMs,replyMs,paintMs;
 inline unsigned dispatchMs,writeMs,waitMs,deliverMs;
 inline bool shareRadio;
 inline bool waiting,paintPending,measured,fastWifi;
+
+// V1.5 SD browser, chunked viewer, script confirmation, and PC feedback state.
+inline char sdDir[CT::Storage::MaxPath]{};
+inline CT::Storage::Entry sdEntries[CT::Storage::MaxEntries]{};
+inline size_t sdCount=0;
+inline bool sdTruncated=false;
+inline int sdRow=0,sdDepth=0;
+inline int sdRowStack[8]{};
+inline Page sdReturn=Home,scriptReturn=Home;
+inline char viewPath[CT::Storage::MaxPath]{};
+inline bool viewFromBrowser=false;
+inline size_t viewFileSize=0,viewOffset=0,viewChunkStart=0,viewChunkLen=0;
+inline char viewChunk[4096]{};
+inline CT::Script::Plan scriptPlan{};
+inline uint32_t scriptSshOp=0;
+inline char scriptAppliedNote[48]{};
+inline CT::PcFeedback pcFeedback;
 
 void online();
 CT::Result execCommand(const char *raw);

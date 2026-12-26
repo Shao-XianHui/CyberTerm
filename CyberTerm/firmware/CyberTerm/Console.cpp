@@ -166,7 +166,15 @@ static void pollUserKey(){
   }
 }
 static void transmit(){
-  if(Launcher::pcMode())return;
+  if(Launcher::pcMode()){
+    int avail=Serial.availableForWrite();
+    if(avail<=0)return;
+    char fb[128];
+    size_t want=size_t(avail)<sizeof fb?size_t(avail):sizeof fb;
+    size_t n=Launcher::readPcFeedback(fb,want);
+    if(n)Serial.write(reinterpret_cast<uint8_t*>(fb),n);
+    return;
+  }
   // Only terminal responses and HID keystrokes use CDC. Never send debug text.
   if(sent==used){
     if(!term.pending())return;

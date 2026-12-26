@@ -13,6 +13,7 @@ void keyboardLost();
 bool key(uint8_t usage,uint8_t mods,char printable);
 bool pcMode();
 bool setPcMode(bool enable);
+size_t readPcFeedback(char *buf,size_t avail);
 bool inStandby();
 void wakeKey();
 const char *inputStatus();
