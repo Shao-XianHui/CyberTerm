@@ -6,7 +6,7 @@ static void viText(const char *text){
   keys.tick(fakeTime+50,Launcher::key);
 }
 static void checkLiveKeys(Terminal &term){
-  const char *keys="ddgg:bn/?\x06\x02\x1b";
+  const char *keys="10j50%ddgg:bn/?\x06\x02\x1b";
   viText(keys);
   char bytes[32]{};
   auto n=term.read(bytes,sizeof bytes);
@@ -20,25 +20,23 @@ static bool testV192(const std::string &name){
     viText("gg");CHECK(row==0);
     viText("x");key(76,0,0);viText("dj");CHECK(page==Accounts && row==0);
     viText("k");CHECK(row==0);
-    viText("/ALPHA\r");CHECK(row==2);
+    viText("/ALPHA\r");CHECK(row==1);
     viText("n");CHECK(row==0);
-    viText("N");CHECK(row==2);
+    viText("N");CHECK(row==1);
     viText("?alpha\r");CHECK(row==0);
     viText("/dd:?");CHECK(searching && !cmdMode && !strcmp(searchField.text,"dd:?"));
     viText("\x1b");CHECK(!searching && page==Accounts && row==0);
-    viText("n");CHECK(row==2);
-    viText("l");CHECK(page==Details);
-    viText("i");CHECK(page==Address && !strcmp(alias.text,"alpha"));
-    viText("dd:?\x1b");CHECK(page==Details && row==2);
-    viText("h");CHECK(page==Accounts);
+    viText("n");CHECK(row==1);
+    viText("i");CHECK(page==Address && !strcmp(alias.text,"alpha2"));
+    viText("dd:?\x1b");CHECK(page==Accounts && row==1);
     viText("o");CHECK(page==Address && !host.text[0] && !alias.text[0]);
-    viText("\x1b");CHECK(page==Accounts && row==2);
+    viText("\x1b");CHECK(page==Accounts && row==1);
     viText("dd");CHECK(page==Forget && Profiles::ssh.count==3);
     viText(":");CHECK(!cmdMode && page==Forget);
-    viText("\r");CHECK(page==Accounts && Profiles::ssh.count==3 && row==2);
-    viText("ddn");CHECK(page==Accounts && row==2);
+    viText("\r");CHECK(page==Accounts && Profiles::ssh.count==3 && row==1);
+    viText("ddn");CHECK(page==Accounts && row==1);
     viText("ddy");CHECK(page==Accounts && row==1 && Profiles::ssh.count==2);
-    CHECK(Profiles::accountByAlias("alpha")==-1 && Profiles::accountByAlias("alpha2")==0);
+    CHECK(Profiles::accountByAlias("alpha2")==-1 && Profiles::accountByAlias("alpha")>=0);
     viText("ddyddy");CHECK(!Profiles::ssh.count && row==0);
     viText("ddig");CHECK(page==Accounts);
     viText("o");CHECK(page==Address);
@@ -145,9 +143,11 @@ static bool testV192(const std::string &name){
     Terminal tty;
     tty.begin();attachLocalTerminal(&tty);run("tty");
     // HID normally falls through to Terminal::press on the USB TTY.
-    for(char c:std::string("ddgg:bn/?"))CHECK(!key(0,0,c));
+    for(char c:std::string("10j50%ddgg:bn/?"))CHECK(!key(0,0,c));
     for(int i=0;i<60;i++)tty.receive(i%10?"line\r\n":"mark\r\n",6);
-    key(75,2,0);viText("gg/mark\r");CHECK(tty.searchCount()==6);
+    key(75,2,0);viText("10G");CHECK(tty.scrollOffset()==tty.scrollTotal()-9);
+    viText("50%");CHECK(tty.scrollOffset()==(tty.scrollTotal()+1)/2);
+    viText("gg/mark\r");CHECK(tty.searchCount()==6);
     int first=tty.searchPos();viText("n");CHECK(tty.searchPos()==first+1);
     viText("N");CHECK(tty.searchPos()==first);
     viText("G?mark\r");CHECK(tty.searchPos()==6);

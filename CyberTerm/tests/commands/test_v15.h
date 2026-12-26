@@ -59,7 +59,7 @@ static bool testV15(const std::string &name) {
     // Simulate card pulled before opening folder.
     CT::Storage::sim().inserted = false;
     key(40, 0, 0); // Enter on cyberterm/
-    CHECK(page == SdBrowser && strstr(hint, "No SD card"));
+    CHECK(page == Accounts && strstr(hint, "No SD card"));
     key(20, 0, 'q'); // Exit browser
     CHECK(page == Home);
     // Re-insert card and retry.

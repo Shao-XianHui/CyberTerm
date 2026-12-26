@@ -82,7 +82,7 @@ static bool testLanguage(const string &name){
     CHECK(CT::Text::prefixBytes("A终端",5)==4);
     CHECK(!strcmp(CT::Text::boundary("终端"+1),"端"));
     run("language zh_CN");saveAccount("lab");run("accounts");
-    CHECK(shows("SSH 账户") && shows("lab"));
+    CHECK(shows("CT  /") && shows("移动") && shows("lab"));
     viText("dd");CHECK(shows("删除") && shows("取消"));viText("n");CHECK(Profiles::ssh.count==1);
     run("pin");CHECK(shows("新 PIN"));
   }else if(name=="language.pc"){

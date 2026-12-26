@@ -69,7 +69,7 @@ extern const Registry commands;
 // Private form submissions cannot be invoked by spelling a command. The
 // credential lives in the caller's field and is consumed synchronously.
 enum class Local : uint8_t {
-  Unlock, Reset, VerifyPin, SavePin, ClearPin, SetOption, SaveTutor,
+  Unlock, Reset, VerifyPin, SavePin, ClearPin, SetOption, SaveTutor, RenameGroup,
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
   LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
@@ -82,7 +82,7 @@ Result Registry::submit(Local op,const Context &ctx,Run run) const {
     return {Status::Denied,CT_TEXT(UnlockFirst)};
   if(ctx.session && (op==Local::JoinNetwork || op==Local::ForgetNetwork ||
       op==Local::ConfirmReconnect || op==Local::ConfirmForget ||
-      op==Local::DeleteAccount || op==Local::EraseKey))
+      op==Local::RenameGroup || op==Local::DeleteAccount || op==Local::EraseKey))
     return {Status::Busy,CT_TEXT(EndSshFirstQ)};
   return run();
 }

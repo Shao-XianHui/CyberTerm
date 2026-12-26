@@ -32,7 +32,7 @@ enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
-            BackupSavePage, BackupListPage, BackupLoadPage, Intro, SessionConfirm, LanguagePage };
+            BackupSavePage, BackupListPage, BackupLoadPage, Intro, SessionConfirm, LanguagePage, Sessions, GroupName };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
@@ -85,8 +85,7 @@ inline char sdDir[CT::Storage::MaxPath]{};
 inline CT::Storage::Entry sdEntries[CT::Storage::MaxEntries]{};
 inline size_t sdCount=0;
 inline bool sdTruncated=false;
-inline int sdRow=0,sdDepth=0;
-inline int sdRowStack[8]{};
+inline int sdRow=0; // -1 denotes ../ below root
 inline Page sdReturn=Home,scriptReturn=Home;
 inline char viewPath[CT::Storage::MaxPath]{};
 inline bool viewFromBrowser=false;

@@ -7,7 +7,31 @@ namespace Vi {
 enum class Action { Other, Consumed, First, Last, Delete };
 struct Prefix {
   char pending=0;
-  void reset(){pending=0;}
+  unsigned count=0;
+  bool discardD=false;
+  void reset(){pending=0;count=0;discardD=false;}
+  enum class Motion {None, Waiting, Cancel, Overflow, Invalid, Move, Line, Percent};
+  Motion number(uint8_t k,uint8_t m,char c,int &value){
+    if(pending)return Motion::None;
+    if(m&0x55)c=0;
+    if(discardD){
+      discardD=false;
+      if(c=='d')return Motion::Cancel;
+    }
+    if(c>='0' && c<='9' && (count || c!='0')){
+      count=count*10+c-'0';
+      if(count>9999){reset();return Motion::Overflow;}
+      return Motion::Waiting;
+    }
+    if(!count)return Motion::None;
+    value=int(count);reset();
+    if(k==41)return Motion::Cancel;
+    if(c=='j' || c=='k'){if(c=='k')value=-value;return Motion::Move;}
+    if(c=='G')return Motion::Line;
+    if(c=='%' && value<=100)return Motion::Percent;
+    discardD=c=='d';
+    return Motion::Invalid;
+  }
   Action feed(uint8_t k,uint8_t m,char c,bool canJump,bool canDelete){
     if(m&0x55)c=0;
     if(pending){

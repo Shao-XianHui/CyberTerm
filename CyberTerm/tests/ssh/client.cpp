@@ -171,7 +171,7 @@ int main(int argc,char **argv){
   for(char c:secret.text)assert(!c);
   Profiles::begin();
   tap(40);assert(page==Accounts);
-  tap(15);assert(page==Details);draw(&screen);
+  tap(12);assert(page==Address);draw(&screen);tap(41);
   assert(screen.text.find("loopback-only")==string::npos && screen.text.find("127.0.0.1")!=string::npos);
   // Exercise the public Vi entry with the saved account, through real libssh.
   key(0,0,':');typeText("alias 1 local-fixture");tap(40);
@@ -214,10 +214,10 @@ int main(int argc,char **argv){
   keyCmdOff=keyCmdLen=0; // don't send extra bytes into the strict loopback server fixture
   tap(69);typeText(":q");tap(40);tap(28);waitFor(Notice);
   tap(40);assert(page==Accounts && Profiles::ssh.count==1);
-  tap(15);assert(page==Details);draw(&screen);
-  assert(screen.text.find("Auth SSH Key")!=string::npos);
+  tap(12);assert(page==Address);draw(&screen);tap(41);
+  assert(useKeyAuth && screen.text.find("loopback-only")==string::npos);
   // Reconnect saved key account when server rejects public key ("keydenied").
-  tap(40);waitFor(Notice);
+  tap(15);waitFor(Notice);
   assert(strstr(message,"key authentication failed"));
   tap(40);assert(page==Accounts);
   tap(7);tap(7);tap(28);Profiles::begin();assert(!Profiles::ssh.count);
@@ -322,13 +322,14 @@ int main(int argc,char **argv){
   unsigned beforeTty=Sound::playCount;
   tap(4);
   assert(Sound::playCount==beforeTty);
-  // Muting immediately stops and clears pending tone; NVS write failure still applies with hint.
+  // A failed write retains the running setting. Successful mute clears pending tones.
   Launcher::page=Launcher::MoreSettings;
   Profiles::db.failWrite=true;
   tap(30);
   Profiles::db.failWrite=false;
+  assert(Sound::isEnabled() && strstr(hint,"not saved"));
+  tap(30);
   assert(!Sound::isEnabled() && Sound::stopCount>=1 && Sound::pendingTone==Sound::None);
-  assert(strstr(hint,"not saved"));
   // Hardware init failure degrades gracefully to silent operation.
   Sound::simReset();Sound::failed=true;
   Sound::setEnabled(true);Sound::play(Sound::Confirm);

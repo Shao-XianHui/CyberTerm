@@ -115,7 +115,34 @@ namespace S=CT::Storage;
 namespace O=CT::Objects;
 using Domain=CT::Namespace;
 static uint32_t deleteOrder,deleteRevision,deleteMedium;
-static int deleteId;
+static int deleteId,groupEdit;
+static uint8_t ctIds[T::Up];
+static int ctCount,listedDir=-1,sessionRow;
+static uint32_t listedRevision,groupRevision;
+static int viewerSteps;
+static Page sessionReturn=Home;
+static int sessionIds[Remote::MaxSessions],sessionCount;
+static void refreshSessions(){
+  sessionCount=0;
+  for(int i=0;i<Remote::MaxSessions;i++)
+    if(sshSlots[i].sess.isLive())sessionIds[sessionCount++]=i;
+  sessionRow=Vi::clamp(sessionRow,sessionCount);
+}
+static int selectedId(){
+  return row>=0 && row<ctCount?ctIds[row]:T::Missing;
+}
+static void refreshCt(int select=-1){
+  bool changed=listedDir!=ctDir;
+  if(!changed && select<0)select=selectedId();
+  ctCount=T::list(ctDir,ctIds);
+  listedRevision=T::revision;listedDir=ctDir;
+  row=Vi::clamp(changed?int(ctDir!=0):row,ctCount);
+  for(int i=0;i<ctCount;i++)if(ctIds[i]==select)row=i;
+}
+static void ensureList(){
+  if(page==Accounts && (listedDir!=ctDir || listedRevision!=T::revision))refreshCt();
+  if(page==Sessions)refreshSessions();
+}
 static char deletePath[T::Path];
 static bool sdContext(){
   return page==SdBrowser || page==SdViewer || (page==LocalShellPage && shellDomain==Domain::SD);
@@ -317,7 +344,8 @@ bool statusChanged(){
 bool scrollBarText(char *buf,size_t len){
   Terminal *t=page==Cable?localTerm:page==Shell?remote:page==LocalShellPage?shellTerm:nullptr;
   if(!t || !t->inScrollMode())return false;
-  if(prefix.pending){
+  if(prefix.count)snprintf(buf,len,"%u",prefix.count);
+  else if(prefix.pending){
     snprintf(buf,len,CT_TEXT(ScrollPending),prefix.pending);
   }else if(scrollSearching){
     snprintf(buf,len,"%c%s_",reverseDraft?'?':'/',searchField.text);
@@ -352,7 +380,8 @@ static void go(Page p){
   prefix.reset();Tutor::prefix.reset();
   searching=scrollSearching=false;
   searchField.clear();
-  if(p==Accounts)row=Vi::clamp(row,Profiles::ssh.count);
+  viewerSteps=0;
+  if(p==Accounts)refreshCt();
   if(p==SavedWifi)row=Vi::clamp(row,Profiles::wifi.count);
   if(pc && (p==Forget || p==ForgetWifi || p==SdDeleteConfirm || p==ForgetKey))
     pcFeedback.emitRaw("Check item on device. y deletes, Esc cancels.\r\n");
@@ -651,6 +680,10 @@ bool setPcMode(bool enable){
 }
 static constexpr int ViewCols=46,ViewRows=10;
 static CT::Storage::Error loadSdDir(const char *relDir){
+  char selected[S::MaxName]{};
+  bool restore=listingOwner==SdBrowser && !strcmp(relDir,sdDir) && sdRow>=0 && sdRow<int(sdCount);
+  bool wasDir=restore && sdEntries[sdRow].isDir;
+  if(restore)strlcpy(selected,sdEntries[sdRow].name,sizeof selected);
   size_t cnt=0;
   bool trunc=false;
   listingOwner=Home;
@@ -663,7 +696,10 @@ static CT::Storage::Error loadSdDir(const char *relDir){
     dirSearch={};
   }
   sdCount=cnt;sdTruncated=trunc;
-  if(sdRow>=int(sdCount))sdRow=sdCount?int(sdCount)-1:0;
+  if(restore)for(int i=0;i<int(sdCount);i++)
+    if(sdEntries[i].isDir==wasDir && !strcmp(selected,sdEntries[i].name))sdRow=i;
+  if(sdRow>=int(sdCount))sdRow=sdCount?int(sdCount)-1:(*sdDir?-1:0);
+  if(!*sdDir && sdRow<0)sdRow=0;
   return CT::Storage::Error::Ok;
 }
 static CT::Storage::Error loadBackupEntries(){
@@ -1093,6 +1129,8 @@ static void back(bool audible=true){
     case Address:
       host.clear();user.clear();alias.clear();port.clear();
       go(addressReturn);return;
+    case Sessions:go(sessionReturn);return;
+    case GroupName:go(Accounts);return;
     case Details:case KeyInfo:case Disconnected:if(audible)Sound::play(Sound::Back);go(Accounts);return;
     case RegenKey:case ForgetKey:if(audible)Sound::play(Sound::Back);go(KeyInfo);return;
     case Forget:
@@ -1210,7 +1248,7 @@ static bool ciContains(const char *hay,const char *needle){
   return false;
 }
 static void openAccounts(){
-  row=0;accountSearch={};go(Accounts);
+  listedDir=-1;accountSearch={};go(Accounts);
 }
 static void launch(){
   if(selected==0)menu("tty");
@@ -1312,7 +1350,7 @@ static Result objects(CT::Action action,const char *args){
       if(page==SdBrowser)loadSdDir(sdDir);
       return O::result(e);
     }
-    sdRow=0;sdDepth=0;prefix.reset();
+    sdRow=sdCount || !*sdDir?0:-1;prefix.reset();
     if(shellActive){
       if(!temporary)shellDomain=Domain::SD;
       if(temporary || action==A::List){
@@ -1618,6 +1656,10 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::SshPs:{
       Result r=listSessions(shellActive);
+      if(!shellActive && onlineCount()){
+        if(page!=Sessions)sessionReturn=page;
+        sessionRow=0;refreshSessions();go(Sessions);
+      }
       if(shellActive)shellPrinted=true;
       return r;
     }
@@ -1654,6 +1696,10 @@ static Result perform(CT::Action action,const char *args){
     case A::SshBuf:{
       if(!*args){
         Result r=listSessions(shellActive);
+      if(!shellActive && onlineCount()){
+        if(page!=Sessions)sessionReturn=page;
+        sessionRow=0;refreshSessions();go(Sessions);
+      }
         if(shellActive)shellPrinted=true;
         return r;
       }
@@ -1830,7 +1876,7 @@ static bool findText(const char *q,bool reverse,bool restart){
   }
   int *cursor=&row,total=0;
   switch(page){
-    case Accounts:total=Profiles::ssh.count;break;
+    case Accounts:total=ctCount;break;
     case SavedWifi:total=Profiles::wifi.count;break;
     case SdBrowser:cursor=&sdRow;total=int(sdCount);break;
     case BackupListPage:cursor=&backupRow;total=int(backupCount);break;
@@ -1843,7 +1889,8 @@ static bool findText(const char *q,bool reverse,bool restart){
     if(page==Help)return ciContains(helpLine(i),q);
     if(page==Accounts){
       Profiles::Login t{};
-      return Profiles::ssh.read(i,t) &&
+      if(T::group(ctIds[i]))return ciContains(T::name(ctIds[i]),q);
+      return Profiles::ssh.read(T::accountIndex(ctIds[i]),t) &&
              (ciContains(t.alias,q) || ciContains(t.user,q) || ciContains(t.host,q));
     }
     if(page==SavedWifi){
@@ -1906,9 +1953,62 @@ static bool searchKey(uint8_t k,uint8_t m,char c,Terminal *term=nullptr){
   Sound::play(found?Sound::Confirm:Sound::Error);
   return true;
 }
+static void advanceViewer(){
+  bool ok=true;
+  for(int i=0;i<32 && viewerSteps;i++){
+    size_t next=viewerSteps>0?viewLineStep(viewOffset,nullptr,0,ok):viewPrevLine(viewOffset,ok);
+    if(!ok || next>=viewFileSize || next==viewOffset){viewerSteps=0;break;}
+    viewerSteps+=viewerSteps>0?-1:1;
+    viewOffset=next;
+  }
+  if(!ok)hint=CT_TEXT(SdReadError);
+  redraw=true;
+}
+static bool counted(uint8_t k,uint8_t m,char c,Terminal *t=nullptr){
+  if(!t && page!=Accounts && page!=SdBrowser && page!=SdViewer && page!=Sessions)return false;
+  if(Terminal::dispatchingRepeat && (prefix.count || (c>='0' && c<='9')))return true;
+  if(viewerSteps){viewerSteps=0;if(k==41)return true;}
+  using Motion=Vi::Prefix::Motion;
+  int n=0;
+  Motion motion=prefix.number(k,m,c,n);
+  if(motion==Motion::None)return false;
+  if(motion==Motion::Waiting || motion==Motion::Cancel)return true;
+  if(motion==Motion::Overflow || motion==Motion::Invalid){
+    hint=motion==Motion::Overflow?CT_TEXT(CountOverflow):CT_TEXT(CountInvalid);
+    Sound::play(Sound::Error);return true;
+  }
+  if(!t && page==SdViewer){
+    if(motion==Motion::Percent){
+      if(viewFileSize>sizeof viewChunk){hint=CT_TEXT(NoPercent);return true;}
+      int total=0;
+      bool ok=true;
+      for(size_t p=0;p<viewFileSize;){
+        auto next=viewLineStep(p,nullptr,0,ok);
+        if(!ok || next<=p){hint=CT_TEXT(SdReadError);return true;}
+        ++total;p=next;
+      }
+      n=(n*total+99)/100;
+    }
+    if(motion!=Motion::Move){viewOffset=0;n=n>0?n-1:0;}
+    viewerSteps=n;advanceViewer();return true;
+  }
+  int offset=page==SdBrowser && *sdDir;
+  int total=t?t->scrollTotal()+1:page==Sessions?sessionCount:
+            page==SdBrowser?int(sdCount)+offset:ctCount;
+  int current=t?total-1-t->scrollOffset():page==Sessions?sessionRow:
+              page==SdBrowser?sdRow+offset:row;
+  int target=Vi::clamp(motion==Motion::Move?current+n:
+                       motion==Motion::Line?n-1:(total*n+99)/100-1,total);
+  if(t)t->scrollBy(current-target);
+  else if(page==Sessions)sessionRow=target;
+  else if(page==SdBrowser)sdRow=target-offset;
+  else row=target;
+  return true;
+}
 static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
   scrollBarDirty=true;redraw=true;hint="";
   if(!scrollSearching){
+    if(counted(k,m,c,t))return true;
     if(Terminal::dispatchingRepeat && (c=='g' || c=='G' || c=='/' || c=='?'))return true;
     if(!prefix.pending && k==77 && (m&0x22)){Terminal::inputChanged();t->exitScroll();return true;}
     switch(prefix.feed(k,m,c,true,false)){
@@ -1928,7 +2028,7 @@ static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
   return true;
 }
 static bool isTextInputPage(Page p){
-  return p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup ||
+  return p==GroupName || p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup ||
          p==BackupSavePage || p==BackupLoadPage;
 }
 static bool confirmation(Page p){
@@ -1943,15 +2043,17 @@ static bool canJump(){
     case Home:case Settings:case MoreSettings:case PowerSettings:case Bluetooth:case Wireless:
     case Networks:case Leave:case Help:case SdViewer:case Info:case LanguagePage:return true;
     case SavedWifi:return Profiles::wifi.count>0;
-    case Accounts:return Profiles::ssh.count>0;
+    case Accounts:return ctCount>0;
+    case Sessions:return sessionCount>0;
     case BackupListPage:return backupCount>0;
-    case SdBrowser:return sdCount>0;
+    case SdBrowser:return sdCount>0 || *sdDir;
     default:return false;
   }
 }
 static bool canDelete(){
   switch(page){
-    case Accounts:case Details:return row>=0 && row<Profiles::ssh.count;
+    case Accounts:return selectedId()>0 && selectedId()!=T::Up;
+    case Details:return row>=0 && row<Profiles::ssh.count;
     case SavedWifi:return row>=0 && row<Profiles::wifi.count;
     case KeyInfo:return keyLoaded;
     case SdBrowser:return sdRow>=0 && sdRow<int(sdCount);
@@ -1963,7 +2065,11 @@ static bool canDelete(){
 // Keep just the order tag, never a copy of the selected credentials.
 static bool sameDeleteTarget(bool first){
   uint32_t order;
-  if(page==Accounts || page==Details){
+  if(page==Accounts){
+    if(first){deleteId=selectedId();deleteRevision=T::revision;}
+    return selectedId()==deleteId && deleteRevision==T::revision;
+  }
+  if(page==Details){
     Profiles::Login record{};
     if(!Profiles::ssh.read(row,record))return false;
     order=record.order;
@@ -1976,29 +2082,39 @@ static bool sameDeleteTarget(bool first){
   return order==deleteOrder;
 }
 static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter,bool deleting){
+  int id=selectedId();
+  bool open=enter || k==79 || (isPlain(m) && c=='l');
   if(page==Accounts){
-    if(moveRow(k,m,c,row,Profiles::ssh.count,6))return;
-    if(isPlain(m) && c=='o'){
-      addressReturn=Accounts;
-      host.clear();user.clear();alias.clear();port.set("22");useKeyAuth=false;focus=0;
-      Sound::play(Sound::Confirm);go(Address);return;
+    if(moveRow(k,m,c,row,ctCount,8))return;
+    if(isPlain(m) && k==20){back();return;}
+    if(k==80 || (isPlain(m) && k==11) || (open && id==T::Up)){
+      if(!ctDir){back();return;}
+      int prev=ctDir;ctDir=T::parent(prev);openAccounts();refreshCt(prev);return;
     }
-  }
-  if(row<0 || row>=Profiles::ssh.count)return;
-  if(deleting){requestDelete(row);return;}
-  if(page==Accounts && (k==79 || (isPlain(m) && c=='l'))){
-    Sound::play(Sound::Confirm);go(Details);return;
-  }
-  if((isPlain(m) && c=='i') || enter){
+    if(isPlain(m) && c=='o'){menu("add");return;}
+    if(id<=0 || id==T::Up)return;
+    if(deleting){present(confirmCt(id));return;}
+    if(T::group(id)){
+      if(open){ctDir=id;openAccounts();}
+      else if(isPlain(m) && c=='i'){
+        if(anySshActive()){hint=CT_TEXT(EndSshFirstQ);return;}
+        groupEdit=id;groupRevision=T::revision;alias.set(T::name(id));go(GroupName);
+      }
+      return;
+    }
+  }else if(deleting){requestDelete(row);return;}
+  if((isPlain(m) && c=='i') || open){
+    if(!open && anySshActive()){hint=CT_TEXT(EndSshFirstQ);return;}
     Profiles::Login t{};
-    if(!Profiles::ssh.read(row,t))return;
-    setFields(t);focus=0;useSaved=enter;
-    if(enter)requestLogin();
+    if(!Profiles::ssh.read(page==Accounts?T::accountIndex(id):row,t))return;
+    setFields(t);focus=0;useSaved=open;
+    if(open)requestLogin();
     else{addressReturn=page;Sound::play(Sound::Confirm);go(Address);}
   }
 }
 bool key(uint8_t k,uint8_t m,char c){
   if(page==Splash)return true;
+  ensureList();
   if(Terminal::dispatchingRepeat && (confirmation(page) || page==PinResetConfirm || page==StandbyPage))return true;
   if(page==StandbyPage){wakeKey();return true;}
   touchActivity();
@@ -2228,6 +2344,7 @@ bool key(uint8_t k,uint8_t m,char c){
     if(!searching){
       if(Terminal::dispatchingRepeat && !(m&0x11) && k!=81 && k!=82 && k!=75 && k!=78 &&
           c!='j' && c!='k')return true;
+      if(counted(k,m,c))return true;
       auto action=prefix.feed(k,m,c,canJump(),canDelete());
       if((prefix.pending=='d' || action==Vi::Action::Delete) &&
          !sameDeleteTarget(prefix.pending=='d')){
@@ -2425,8 +2542,23 @@ bool key(uint8_t k,uint8_t m,char c){
       if(enter){Sound::play(Sound::Confirm);go(Home);}
       else if(isBackKey(k,m))back();
       break;
+    case Sessions:
+      if(isBackKey(k,m))back();
+      else if(!moveRow(k,m,c,sessionRow,sessionCount,8) && open && sessionCount)
+        switchToSlot(sessionIds[sessionRow]);
+      break;
+    case GroupName:
+      if(enter){
+        if(groupRevision!=T::revision || anySshActive()){go(Accounts);hint=CT_TEXT(SelectionChangedTryAgain);break;}
+        auto r=CT::commands.submit(LocalOp::RenameGroup,context(),[]{
+          return O::result(T::rename(groupEdit,alias.text));
+        });
+        if(r.ok()){go(Accounts);refreshCt(groupEdit);}
+        else present(r);
+      }else alias.edit(k,m,c,25);
+      break;
     case Accounts:case Details:
-      if(isBackKey(k,m)){back();break;}
+      if(page==Details && isBackKey(k,m)){back();break;}
       chooseAccount(k,m,c,enter,deleting);break;
     case Forget:
       if(isPlain(m) && k==28){
@@ -2513,62 +2645,37 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     case Notice:if(enter || isBackKey(k,m))back();break;
     case SdBrowser:{
-      if(isPlain(m) && k==20){back();break;} // q closes browser
-      if(c=='~' && !(m&0x55)){ // ~ jumps to /cyberterm/
-        sdRow=0;sdDepth=0;
-        auto err=loadSdDir("cyberterm");
-        if(err!=CT::Storage::Error::Ok){
-          hint=CT::Storage::errorMessage(err);Sound::play(Sound::Error);
-        }else Sound::play(Sound::Confirm);
-        break;
-      }
-      if(k==80 || (isPlain(m) && k==11)){ // Left or h: go up one dir or close at root
-        if(!sdDir[0]){back();break;}
-        char parent[CT::Storage::MaxPath]{};
-        CT::Storage::parentPath(sdDir,parent,sizeof parent);
-        int restoreRow=(sdDepth>0)?sdRowStack[--sdDepth]:0;
-        sdRow=restoreRow;
+      if(isPlain(m) && k==20){back();break;}
+      if(c=='~' && !(m&0x55)){menu("sd","~");break;}
+      if(k==80 || (isPlain(m) && k==11) || (open && sdRow<0)){
+        if(!*sdDir){back();break;}
+        O::Path parent,old;
+        const char *tail=strrchr(sdDir,'/');
+        strcpy(old,tail?tail+1:sdDir);
+        S::parentPath(sdDir,parent,sizeof parent);
         auto err=loadSdDir(parent);
-        if(err!=CT::Storage::Error::Ok){
-          hint=CT::Storage::errorMessage(err);Sound::play(Sound::Error);
-        }else Sound::play(Sound::Back);
-        break;
+        if(err!=S::Error::Ok){leaveSd();break;}
+        sdRow=0;
+        for(size_t i=0;i<sdCount;i++)if(sdEntries[i].isDir && !strcmp(sdEntries[i].name,old))sdRow=i;
+        prefix.reset();Sound::play(Sound::Back);break;
       }
-      if(moveRow(k,m,c,sdRow,int(sdCount),8))break;
-      if(deleting && sdCount && sdRow>=0 && sdRow<int(sdCount)){
-        char delPath[CT::Storage::MaxPath]{};
-        const auto &entry=sdEntries[sdRow];
-        if(!CT::Storage::joinPath(sdDir,entry.name,delPath,sizeof delPath)){
-          hint=CT::Storage::errorMessage(CT::Storage::Error::InvalidPath);
-          Sound::play(Sound::Error);break;
-        }
-        strlcpy(sdDeletePath,delPath,sizeof sdDeletePath);
-        sdDeleteIsDir=entry.isDir;sdDeleteSize=entry.size;
-        sdDeleteReturn=SdBrowser;
-        Sound::play(Sound::Confirm);
-        go(SdDeleteConfirm);
-        break;
-      }
-      if((enter || k==79 || (isPlain(m) && k==15)) && sdCount && sdRow>=0 && sdRow<int(sdCount)){
-        char nextPath[CT::Storage::MaxPath]{};
-        const auto &entry=sdEntries[sdRow];
-        if(!CT::Storage::joinPath(sdDir,entry.name,nextPath,sizeof nextPath)){
-          hint=CT::Storage::errorMessage(CT::Storage::Error::InvalidPath);
-          Sound::play(Sound::Error);break;
-        }
-        if(entry.isDir){
-          if(sdDepth<8)sdRowStack[sdDepth++]=sdRow;
-          sdRow=0;
-          auto err=loadSdDir(nextPath);
-          if(err!=CT::Storage::Error::Ok){
-            if(sdDepth>0)sdRow=sdRowStack[--sdDepth];
-            hint=CT::Storage::errorMessage(err);Sound::play(Sound::Error);
-          }else Sound::play(Sound::Confirm);
+      if(isPlain(m) && c=='i'){hint=CT_TEXT(SdReadOnly);break;}
+      int offset=!!*sdDir,index=sdRow+offset;
+      if(moveRow(k,m,c,index,int(sdCount)+offset,8)){sdRow=index-offset;break;}
+      if((deleting || open) && sdRow>=0 && sdRow<int(sdCount)){
+        O::Path next;
+        auto &e=sdEntries[sdRow];
+        if(!S::joinPath(sdDir,e.name,next,sizeof next)){hint=CT_TEXT(InvalidSdPath);break;}
+        if(deleting){present(confirmSd(next,e.isDir,e.size));break;}
+        if(e.isDir){
+          auto err=loadSdDir(next);
+          if(err==S::Error::NoCard){leaveSd();break;}
+          if(err!=S::Error::Ok){hint=S::errorMessage(err);break;}
+          sdRow=sdCount?0:-1;prefix.reset();Sound::play(Sound::Confirm);
         }else{
-          auto err=openSdViewer(nextPath,true);
-          if(err!=CT::Storage::Error::Ok){
-            hint=CT::Storage::errorMessage(err);Sound::play(Sound::Error);
-          }else{Sound::play(Sound::Confirm);go(SdViewer);}
+          auto err=openSdViewer(next,true);
+          if(err==S::Error::Ok)go(SdViewer);
+          else hint=S::errorMessage(err);
         }
       }
       break;
@@ -2837,6 +2944,7 @@ void online(){
   else if(ESP.getFreePsram()<256*1024 && !context().locked)go(Closing);
 }
 void poll(){
+  if(page==SdViewer && viewerSteps)advanceViewer();
   static uint32_t lastCardCheck;
   if((sdContext() || page==SdDeleteConfirm) && uint32_t(millis()-lastCardCheck)>=350){
     lastCardCheck=millis();
@@ -3035,6 +3143,7 @@ static void information(U8G2 *g){
            Profiles::ssh.capacity,Profiles::ready && Profiles::nameReady && !Profiles::damaged?"":CT_TEXT(NvsError));line(13,b);
 }
 void draw(U8G2 *g){
+  ensureList();
   char buf[112];
   g->clearBuffer();g->setDrawColor(1);
   if(page==Splash){splash(g);return;}
@@ -3071,9 +3180,15 @@ void draw(U8G2 *g){
       g->setDrawColor(0);
     }else g->drawStr(rightX,18,bat);
   }
+  if(page==Accounts || page==SdBrowser){
+    bool sd=page==SdBrowser;
+    snprintf(buf,sizeof buf,"%s  %s",sd?"SD":"CT",shortPath(sd,(rightX-30)/8-4));
+    CT::Text::draw(g,12,18,buf,rightX-24);
+  }else{
   const int titleX=rightX-10-CT::Text::width(g,title);
   CT::drawDeviceLabel(g,12,18,titleX-10);
   CT::Text::draw(g,titleX,18,title);
+  }
   g->setDrawColor(1);
   const char *help=CT_TEXT(LocalKeys);
   switch(page){
@@ -3278,26 +3393,49 @@ void draw(U8G2 *g){
       snprintf(buf,sizeof buf,"IP    %s",WiFi.localIP().toString().c_str());label(g,144,buf);
       label(g,180,Net::saved?CT_TEXT(SavedForAutomaticConnection):CT_TEXT(NotSavedCheckWiFiSlots));
       help=CT_TEXT(ConnectedKeys);break;
-    case Accounts:{
-      snprintf(buf,sizeof buf,CT_TEXT(SshAccountsMostRecentFirst),Profiles::ssh.count,Profiles::ssh.capacity);
-      label(g,46,buf);
-      constexpr int vis=6;
-      int total=Profiles::ssh.count;
-      if(!total)label(g,92,CT_TEXT(AccountsEmpty));
-      int first=0;
-      if(row>=vis)first=row-vis+1;
-      if(first+vis>total)first=total>vis?total-vis:0;
-      for(int vi=0;vi<vis && first+vi<total;vi++){
-        int i=first+vi;
-        int y=72+vi*25;
-        Profiles::Login t{};
-        if(!Profiles::ssh.read(i,t))continue;
-        if(t.alias[0])snprintf(buf,sizeof buf,"%-10.10s %.10s@%.20s",t.alias,t.user,t.host);
-        else snprintf(buf,sizeof buf,"%.13s@%.24s:%u",t.user,t.host,t.port);
-        label(g,y,buf,i==row);
+    case GroupName:
+      field(g,78,CT_TEXT(FolderName),alias,true);
+      help=CT_TEXT(RenameKeys);break;
+    case Sessions:
+      label(g,48,CT_TEXT(SessionColumns));
+      for(int i=0;i<sessionCount;i++){
+        int id=sessionIds[i];auto &meta=sshSlots[id].meta;
+        snprintf(buf,sizeof buf," %d   %s  %s",id+1,id==fgSlot?"FG":"BG",*meta.alias?meta.alias:meta.host);
+        label(g,76+26*i,buf,i==sessionRow);
       }
-      if(!Net::online())label(g,230,CT_TEXT(AccountsOffline));
-      help=total?CT_TEXT(AccountListKeys):CT_TEXT(NoAccountsKeys);break;
+      help=CT_TEXT(SessionKeys);break;
+    case Accounts:case SdBrowser:{
+      bool sd=page==SdBrowser;
+      int offset=sd && *sdDir;
+      int total=sd?int(sdCount)+offset:ctCount;
+      int cursor=sd?sdRow+offset:row;
+      int first=cursor>=9?cursor-8:0;
+      if(!total)label(g,88,sd?CT_TEXT(EmptyDirectory):CT_TEXT(AccountsEmpty));
+      for(int i=first;i<total && i<first+9;i++){
+        const char *name="";
+        bool folder=false;
+        char login[152];
+        if(sd){
+          if(i<offset){name="..";folder=true;}
+          else{const auto &e=sdEntries[i-offset];name=e.name;folder=e.isDir;}
+        }else{
+          int id=ctIds[i];folder=T::group(id) || id==T::Up;
+          name=id==T::Up?"..":T::name(id);
+          if(!folder && !*name){
+            Profiles::Login t{};
+            if(!Profiles::ssh.read(T::accountIndex(id),t))continue;
+            snprintf(login,sizeof login,"%s@%s:%u",t.user,t.host,t.port);name=login;
+          }
+        }
+        const char *end=name;
+        int cells=0;
+        while(*end && cells<42)cells+=CT::Text::next(end)>=128?2:1;
+        snprintf(buf,sizeof buf,"%.*s%s%s",int(end-name),name,*end?"...":"",folder?"/":"");
+        label(g,47+(i-first)*21,buf,i==cursor);
+      }
+      if(!sd && T::damaged)help=CT_TEXT(TreeDamaged);
+      else help=sd && sdTruncated?CT_TEXT(SdTruncated):CT_TEXT(FolderKeys);
+      break;
     }
     case Forget:{
       label(g,46,T::group(deleteId)?CT_TEXT(DeleteGroup):CT_TEXT(DeleteLeaf),true);
@@ -3457,38 +3595,6 @@ void draw(U8G2 *g){
       g->setFont(u8g2_font_8x13_tf);
       CT::Text::wrapped(g,16,103,message,368,6);
       help=CT_TEXT(BackKeys);break;
-    case SdBrowser:{
-      char hdr[52];
-      if(!sdDir[0])snprintf(hdr,sizeof hdr,CT_TEXT(Items),unsigned(sdCount),sdTruncated?"+":"");
-      else{
-        size_t dl=strlen(sdDir);
-        if(dl>28)snprintf(hdr,sizeof hdr,"/...%s/ (%u)",CT::Text::boundary(sdDir+dl-25),unsigned(sdCount));
-        else snprintf(hdr,sizeof hdr,"/%s/ (%u)",sdDir,unsigned(sdCount));
-      }
-      label(g,46,hdr);
-      if(!sdCount){
-        label(g,90,CT_TEXT(EmptyDirectory));
-      }else{
-        constexpr int vis=8;
-        int first=0;
-        if(sdRow>=vis)first=sdRow-vis+1;
-        if(first+vis>int(sdCount))first=int(sdCount)>vis?int(sdCount)-vis:0;
-        for(int vi=0;vi<vis && first+vi<int(sdCount);++vi){
-          int idx=first+vi;
-          int y=70+vi*22;
-          const auto &e=sdEntries[idx];
-          if(e.isDir){
-            snprintf(buf,sizeof buf,"%.*s/",CT::Text::prefixBytes(e.name,40),e.name);
-          }else if(e.size>=1024){
-            snprintf(buf,sizeof buf,"%-36.*s %4uK",CT::Text::prefixBytes(e.name,36),e.name,unsigned((e.size+512)/1024));
-          }else{
-            snprintf(buf,sizeof buf,"%-36.*s %4uB",CT::Text::prefixBytes(e.name,36),e.name,unsigned(e.size));
-          }
-          label(g,y,buf,idx==sdRow);
-        }
-      }
-      help=CT_TEXT(SdBrowserKeys);break;
-    }
     case SdViewer:{
       char hdr[52];
       unsigned pct=viewFileSize?unsigned((uint64_t(viewOffset)*100)/viewFileSize):100;
@@ -3618,7 +3724,8 @@ void draw(U8G2 *g){
     g->drawBox(18+8*col,279,8,2);
     g->setDrawColor(1);
   }else{
-    if(prefix.pending)help=prefix.pending=='d'?CT_TEXT(DeletePending):CT_TEXT(FirstPending);
+    if(prefix.count){snprintf(buf,sizeof buf,"%u",prefix.count);help=buf;}
+    else if(prefix.pending)help=prefix.pending=='d'?CT_TEXT(DeletePending):CT_TEXT(FirstPending);
     g->drawHLine(10,256,380);label(g,277,help);
   }
   g->drawBox(0,288,400,12);g->setDrawColor(0);
