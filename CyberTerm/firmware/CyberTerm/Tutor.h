@@ -1,4 +1,6 @@
+#include "TextRenderer.h"
 #pragma once
+#include "src/services/I18n.h"
 #include <U8g2lib.h>
 #include <cstdio>
 #include <cstring>
@@ -6,6 +8,7 @@
 #include "Fields.h"
 #include "Vi.h"
 #include "Sound.h"
+#include "DeviceLabel.h"
 
 // Interactive Vi Mode onboarding mission (:tutor / :vimtutor).
 // Runs in a 100% isolated in-memory sandbox; never touches Wi-Fi, SSH, or NVS.
@@ -120,7 +123,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
   // Ctrl+N skips current trial at any time (stages 1..5).
   if((m&0x11) && k==17 && stage>=1 && stage<=5){
     advanceStage();
-    if(stage<6)setFeedback("Skipped lesson.");
+    if(stage<6)setFeedback(CT_TEXT(TutorSkipped));
     return Stay;
   }
 
@@ -145,9 +148,9 @@ inline Result key(uint8_t k,uint8_t m,char c){
       else if(k==77){t1Row=4;moved=true;}
       else if(k==74){t1Row=0;moved=true;}
       if(moved){
-        if(t1Row==2 && !t1HitMid){t1HitMid=true;Sound::play(Sound::Confirm);setFeedback("Press G (Shift+g) for the last row.");}
-        else if(t1HitMid && k==77 && !t1HitBot){t1HitBot=true;Sound::play(Sound::Confirm);setFeedback("Press g twice for the first row.");}
-        else if(t1HitBot && k==74 && !t1HitTop){t1HitTop=true;Sound::play(Sound::Confirm);setFeedback("First row reached. Enter to continue.");}
+        if(t1Row==2 && !t1HitMid){t1HitMid=true;Sound::play(Sound::Confirm);setFeedback(CT_TEXT(TutorJumpLast));}
+        else if(t1HitMid && k==77 && !t1HitBot){t1HitBot=true;Sound::play(Sound::Confirm);setFeedback(CT_TEXT(TutorJumpFirst));}
+        else if(t1HitBot && k==74 && !t1HitTop){t1HitTop=true;Sound::play(Sound::Confirm);setFeedback(CT_TEXT(TutorReachedFirst));}
         else Sound::play(Sound::Move);
       }
       return Stay;
@@ -166,7 +169,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
           else if(isPlain(m) && c=='y'){
             confirming=false;
             if(cancelled)removed=true;
-            else setFeedback("Try dd again and cancel with Esc.");
+            else setFeedback(CT_TEXT(TutorCancelDelete));
           }
         }else if(removed && enter)advanceStage();
         else if(edited && added && !removed && (prefix.pending || c=='d')){
@@ -182,7 +185,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
         if(k==41){Sound::play(Sound::Back);return ExitHome;}
         if(k==79 || (isPlain(m) && k==15)){
           t2Opened=true;Sound::play(Sound::Confirm);
-          setFeedback("Press h to return to the list.");
+          setFeedback(CT_TEXT(TutorReturnList));
         }else if(isPlain(m) && k==20){Sound::play(Sound::Back);return ExitHome;}
       }else{
         if(k==41 || k==80 || (isPlain(m) && (k==11 || k==20))){
@@ -204,10 +207,10 @@ inline Result key(uint8_t k,uint8_t m,char c){
           if(!strcmp(cmd,"intro") || !strcmp(cmd,"intr") || !strcmp(cmd,"int")){
             t3CmdOpen=false;t3Unlocked=true;t3Field.clear();
             Sound::play(Sound::Confirm);
-            setFeedback("Enter to practice editing.");
+            setFeedback(CT_TEXT(TutorBeginEditing));
           }else{
             setFeedback(!strcmp(cmd,"i") || !strcmp(cmd,"in") || !strcmp(cmd,"info")?
-                        "That opens system info. Try :intro.":"Practice only. Type :intro then Enter.");
+                        CT_TEXT(TutorWrongInfoCommand):CT_TEXT(TutorTypeIntro));
             t3CmdOpen=false;t3Field.clear();
             Sound::play(Sound::Error);
           }
@@ -218,7 +221,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
       }
       if(k==41 || (isPlain(m) && k==20)){Sound::play(Sound::Back);return ExitHome;}
       if(c==':' && !(m&0x55)){t3Unlocked=false;t3CmdOpen=true;t3Field.clear();feedback[0]=0;Sound::play(Sound::Move);}
-      else{setFeedback("Press : (colon) to open the command bar!");Sound::play(Sound::Error);}
+      else{setFeedback(CT_TEXT(TutorOpenCommandBar));Sound::play(Sound::Error);}
       return Stay;
     }
 
@@ -231,9 +234,9 @@ inline Result key(uint8_t k,uint8_t m,char c){
         while(n && clean[n-1]==' ')clean[--n]=0;
         if(!strcmp(clean,"ssh mars-base")){
           t4Done=true;Sound::play(Sound::Confirm);
-          setFeedback(t4UsedCtrlW?"Ctrl+W removed one word. Enter to continue.":"Line ready. Enter to continue.");
+          setFeedback(t4UsedCtrlW?CT_TEXT(TutorWordRemoved):CT_TEXT(TutorEditReady));
         }else{
-          setFeedback("Trim to: ssh mars-base (tip: Ctrl+W)");
+          setFeedback(CT_TEXT(TutorEditTarget));
           Sound::play(Sound::Error);
         }
         return Stay;
@@ -256,10 +259,10 @@ inline Result key(uint8_t k,uint8_t m,char c){
         bool backwards=reverse!=(repeat && c=='N');
         int start=repeat && t5MatchRow>=0?t5MatchRow:t5Top+(backwards?1:-1);
         int hit=Vi::find(t5Lines,start,backwards,[](int i){return containsNoCase(t5LogLine(i),query);});
-        if(hit<0){setFeedback("No match. Try /ALERT or ?ALERT");Sound::play(Sound::Error);return Stay;}
+        if(hit<0){setFeedback(CT_TEXT(TutorSearchMiss));Sound::play(Sound::Error);return Stay;}
         t5MatchRow=hit;t5Top=Vi::clamp(hit-1,t5Lines-t5Vis+1);
         t5Found=containsNoCase(query,"ALERT");
-        setFeedback(t5Found?"Try n or N. Then G for the last line.":"Find ALERT with / or ?");
+        setFeedback(t5Found?CT_TEXT(TutorRepeatSearch):CT_TEXT(TutorFindAlert));
         Sound::play(Sound::Confirm);
         return Stay;
       }
@@ -273,7 +276,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
         t5Top=t5Lines-t5Vis;
         if(t5Found && !t5Done){
           t5Done=true;Sound::play(Sound::Confirm);
-          setFeedback("At the last line. Enter for quick reference.");
+          setFeedback(CT_TEXT(TutorReachedEnd));
         }else Sound::play(Sound::Move);
       }
       return Stay;
@@ -300,10 +303,12 @@ inline void drawProgress(U8G2 *g,int step,const char *name){
   g->drawBox(0,0,400,26);
   g->setDrawColor(0);
   g->setFont(u8g2_font_8x13B_tf);
-  char hdr[48];
-  if(step==0)snprintf(hdr,sizeof hdr,"CyberTerm   VI QUICK START");
-  else snprintf(hdr,sizeof hdr,"TUTOR %d/6  %s",step,name);
-  g->drawStr(12,18,hdr);
+  if(step==0)CT::drawDeviceLabel(g,12,18,306,CT_TEXT(TutorQuickStart));
+  else{
+    char hdr[48];
+    snprintf(hdr,sizeof hdr,CT_TEXT(TutorProgress),step,name);
+    CT::Text::draw(g,12,18,hdr,294);
+  }
   // 6 progress segments on right of top bar
   for(int i=0;i<6;i++){
     int bx=314+i*12;
@@ -316,95 +321,95 @@ inline void drawProgress(U8G2 *g,int step,const char *name){
 inline void drawLabel(U8G2 *g,int y,const char *s,bool inv=false){
   if(inv){g->drawBox(8,y-14,384,19);g->setDrawColor(0);}
   g->setFont(inv?u8g2_font_8x13B_tf:u8g2_font_8x13_tf);
-  g->drawStr(16,y,s);
+  CT::Text::draw(g,16,y,s,368);
   g->setDrawColor(1);
 }
 
 inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
   g->clearBuffer();
   g->setDrawColor(1);
-  static const char *const names[]={"","NAVIGATION","SAVED LOGINS","COMMAND LINE","EDIT A LINE","SCROLLBACK","QUICK REFERENCE"};
+  const char *const names[]={"",CT_TEXT(TutorNavigation),CT_TEXT(TutorSavedLogins),CT_TEXT(TutorCommandLine),CT_TEXT(TutorEditALine),CT_TEXT(TutorScrollback),CT_TEXT(TutorQuickReference)};
   drawProgress(g,stage,names[stage]);
-  const char *help="Ctrl+N Skip trial   q/Esc Exit tutor";
+  const char *help=CT_TEXT(TutorSkipKeys);
 
   switch(stage){
     case 0:{
       g->setFont(u8g2_font_10x20_tf);
-      g->drawStr(16,63,"One window. Many buffers.");
-      drawLabel(g,94,"Move through lists, edit a sample login,");
-      drawLabel(g,115,"then try commands and search a log.");
+      CT::Text::draw(g,16,63,CT_TEXT(TutorMotto));
+      drawLabel(g,94,CT_TEXT(TutorPracticeAccounts));
+      drawLabel(g,115,CT_TEXT(TutorPracticeCommands));
       g->drawHLine(16,134,368);
-      drawLabel(g,161,"Practice uses sample data only.");
-      drawLabel(g,183,"Run :tutor to come back anytime.");
-      drawLabel(g,224,"Enter   Start guided practice",true);
-      help="q / Esc Home     Ctrl+N Skip a lesson during practice";
+      drawLabel(g,161,CT_TEXT(TutorSampleData));
+      drawLabel(g,183,CT_TEXT(TutorReopen));
+      drawLabel(g,224,CT_TEXT(TutorStart),true);
+      help=CT_TEXT(TutorIntroKeys);
       break;
     }
 
     case 1:{ // Trial 1: j/k/gg/G
-      static const char *const nodes[]={
-        "01  beacon-01   (TOP)",
+      const char *const nodes[]={
+        CT_TEXT(TutorBeaconTop),
         "02  relay-alpha",
-        "03  * core-03   <-- TARGET",
+        CT_TEXT(TutorCoreTarget),
         "04  proxy-west",
-        "05  deep-vault  (BOTTOM)"
+        CT_TEXT(TutorDeepVaultBottom)
       };
       char goal[64];
-      snprintf(goal,sizeof goal,"[%c] j/k->03   [%c] G->Bot   [%c] gg->Top",
+      snprintf(goal,sizeof goal,CT_TEXT(TutorNavigationGoals),
                t1HitMid?'x':' ',t1HitBot?'x':' ',t1HitTop?'x':' ');
       drawLabel(g,46,goal);
       for(int i=0;i<5;i++)drawLabel(g,74+i*24,nodes[i],i==t1Row);
-      if(!t1HitMid)drawLabel(g,216,"Move to core-03 using j (down) / k (up).");
-      help="j Down  k Up  gg Top  G Bottom  ^N Skip";
+      if(!t1HitMid)drawLabel(g,216,CT_TEXT(TutorNavigationTask));
+      help=CT_TEXT(TutorNavigationKeys);
       break;
     }
 
     case 2:{
-      drawLabel(g,51,editing?"INSERT     Practice login":
-                      confirming?"CONFIRM    Practice login":"NORMAL     Saved logins (practice)");
+      drawLabel(g,51,editing?CT_TEXT(TutorInsertPracticeLogin):
+                      confirming?CT_TEXT(TutorConfirmPracticeLogin):CT_TEXT(TutorNormalSavedLoginsPractice));
       if(editing){
-        drawLabel(g,88,adding?"New login / Alias":"Edit login / Alias");
+        drawLabel(g,88,adding?CT_TEXT(TutorNewLoginAlias):CT_TEXT(TutorEditLoginAlias));
         g->drawFrame(14,100,372,30);
         drawLabel(g,120,practice.text);
         g->drawBox(16+8*practice.pos,123,8,2);
-        drawLabel(g,170,"Try typing, then press Esc to discard.");
-        help="Esc Cancel   Ctrl+U Clear";
+        drawLabel(g,170,CT_TEXT(TutorEditAndCancel));
+        help=CT_TEXT(TutorEditKeys);
       }else if(t2Opened){
         drawLabel(g,86,"x5-lab",true);
-        drawLabel(g,120,"Host    lab.example");
-        drawLabel(g,144,"User    demo");
-        drawLabel(g,168,"Port    22");
-        help="h Back   q Close   Ctrl+N Skip";
+        drawLabel(g,120,CT_TEXT(TutorHost));
+        drawLabel(g,144,CT_TEXT(TutorUser));
+        drawLabel(g,168,CT_TEXT(TutorPort));
+        help=CT_TEXT(TutorDetailKeys);
       }else{
-        drawLabel(g,87,removed?"(no saved logins)":"x5-lab       demo@lab.example",true);
-        drawLabel(g,131,!t2Done?"Press l to see the selected login.":
-                    confirming?"Delete saved login x5-lab?":
-                    removed?"Sample deleted. Press Enter to continue.":
-                    !edited?"Press i to edit the login.":!added?"Press o to open a blank form.":
-                    !cancelled?"Type dd to start a deletion.":"Type dd again to try confirming.");
-        drawLabel(g,157,!t2Done?"Enter connects outside this lesson.":
-                    confirming?(cancelled?"Now press y to delete the sample.":"First, press Esc to keep the login."):
-                    removed?"Your own logins are unchanged.":
-                    !edited || !added?"Esc returns without saving.":
-                    cancelled?"The first deletion was cancelled.":"One d alone never deletes a login.");
-        help=confirming?"y Yes    n / Enter / Esc Cancel":"l Details   i Edit   o New   dd Delete   Ctrl+N Skip";
+        drawLabel(g,87,removed?CT_TEXT(TutorNoSavedLogins):"x5-lab       demo@lab.example",true);
+        drawLabel(g,131,!t2Done?CT_TEXT(TutorOpenDetails):
+                    confirming?CT_TEXT(TutorDeletePrompt):
+                    removed?CT_TEXT(TutorDeleted):
+                    !edited?CT_TEXT(TutorEditLogin):!added?CT_TEXT(TutorNewLogin):
+                    !cancelled?CT_TEXT(TutorRequestDelete):CT_TEXT(TutorRepeatDelete));
+        drawLabel(g,157,!t2Done?CT_TEXT(TutorEnterConnects):
+                    confirming?(cancelled?CT_TEXT(TutorConfirmDelete):CT_TEXT(TutorCancelFirstDelete)):
+                    removed?CT_TEXT(TutorNoChanges):
+                    !edited || !added?CT_TEXT(TutorDiscardChanges):
+                    cancelled?CT_TEXT(TutorDeleteCancelled):CT_TEXT(TutorSingleDelete));
+        help=confirming?CT_TEXT(TutorConfirmKeys):CT_TEXT(TutorAccountKeys);
       }
       break;
     }
     case 3:{
-      drawLabel(g,51,t3Unlocked?"INTRO":"Type :intro and press Enter.");
+      drawLabel(g,51,t3Unlocked?CT_TEXT(Intro):CT_TEXT(TutorIntroTask));
       g->drawHLine(16,68,368);
       g->setFont(u8g2_font_10x20_tf);
       g->drawStr(16,103,t3Unlocked?"CyberTerm":":intro");
-      drawLabel(g,132,t3Unlocked?"USB TTY, SSH and local shell":"Open the device introduction.");
-      drawLabel(g,169,":i and :in always open system info.");
-      drawLabel(g,191,":int is short for :intro.");
-      drawLabel(g,213,"Other prefixes need 2+ characters.");
-      help=t3Unlocked?"Enter Next   Ctrl+N Skip":": Command line   Esc Cancel   Ctrl+N Skip";
+      drawLabel(g,132,t3Unlocked?CT_TEXT(UsbTtySshAndLocalShell):CT_TEXT(TutorIntroDescription));
+      drawLabel(g,169,CT_TEXT(TutorInfoAliases));
+      drawLabel(g,191,CT_TEXT(TutorIntroAbbreviation));
+      drawLabel(g,213,CT_TEXT(TutorPrefixLength));
+      help=t3Unlocked?CT_TEXT(TutorNextKeys):CT_TEXT(TutorCommandKeys);
       break;
     }
     case 4:{ // Trial 4: Surgical Edit
-      drawLabel(g,46,"Clean the command to:  ssh mars-base");
+      drawLabel(g,46,CT_TEXT(TutorCleanCommand));
       char line[45];
       unsigned col=t4Field.window(line,false);
       g->drawFrame(14,68,372,30);
@@ -412,16 +417,16 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
       g->setFont(u8g2_font_8x13_tf);
       g->drawStr(22,88,line);
       g->drawBox(22+8*col,90,8,2);
-      drawLabel(g,126,"Ctrl+W removes the previous word.");
-      drawLabel(g,150,"Also try: ^A Start  ^E End  ^U Clear");
-      drawLabel(g,174,"Press Enter when it reads: ssh mars-base");
-      help="Ctrl+W Del word   Enter Check   ^N Skip";
+      drawLabel(g,126,CT_TEXT(TutorDeleteWord));
+      drawLabel(g,150,CT_TEXT(TutorEditShortcuts));
+      drawLabel(g,174,CT_TEXT(TutorCheckCommand));
+      help=CT_TEXT(TutorLineKeys);
       break;
     }
 
     case 5:{ // Trial 5: Time Travel (/ALERT + G)
       char goal[64];
-      snprintf(goal,sizeof goal,"[%c] /ALERT Search    [%c] G Live bottom",
+      snprintf(goal,sizeof goal,CT_TEXT(TutorSearchGoals),
                t5Found?'x':' ',t5Done?'x':' ');
       drawLabel(g,44,goal);
       g->drawFrame(8,52,384,132);
@@ -434,23 +439,23 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
         g->drawStr(14,y,t5LogLine(idx));
         g->setDrawColor(1);
       }
-      drawLabel(g,206,"/ALERT looks down. ?ALERT looks up.");
-      help="/ ? Find   n/N Repeat   gg/G First/Last";
+      drawLabel(g,206,CT_TEXT(TutorSearchDirections));
+      help=CT_TEXT(TutorSearchKeys);
       break;
     }
 
     case 6:{
-      drawLabel(g,48, "j/k Move    gg/G First/last    h/l Back/open");
-      drawLabel(g,70, "i Edit      o New              dd Delete");
-      drawLabel(g,92, "/ ? Find    n Repeat           N Reverse");
-      drawLabel(g,114,"F12 Menu    Shift+PgUp Scrollback");
-      drawLabel(g,136,"SSH / TTY send keys to the host. Use F12");
-      drawLabel(g,155,"then : for local commands like :help.");
+      drawLabel(g,48, CT_TEXT(TutorReferenceMove));
+      drawLabel(g,70, CT_TEXT(TutorReferenceEdit));
+      drawLabel(g,92, CT_TEXT(TutorReferenceSearch));
+      drawLabel(g,114,CT_TEXT(TutorReferenceMenu));
+      drawLabel(g,136,CT_TEXT(TutorTerminalInput));
+      drawLabel(g,155,CT_TEXT(TutorLocalCommands));
       g->drawHLine(16,166,368);
-      drawLabel(g,186,"Home",exitRow==0);
-      drawLabel(g,207,"Set up Wi-Fi",exitRow==1);
-      drawLabel(g,228,"Practice again",exitRow==2);
-      help="j/k Move   Enter Select   q Home   :tutor Replay from Home";
+      drawLabel(g,186,CT_TEXT(TutorHome),exitRow==0);
+      drawLabel(g,207,CT_TEXT(TutorSetUpWiFi),exitRow==1);
+      drawLabel(g,228,CT_TEXT(TutorPracticeAgain),exitRow==2);
+      help=CT_TEXT(TutorExitKeys);
       break;
     }
   }
@@ -470,15 +475,15 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
     g->drawBox(18+8*col,279,8,2);
     g->setDrawColor(1);
   }else{
-    if(prefix.pending)help=prefix.pending=='g'?"g   g First   Esc Cancel":"d   d Delete   Esc Cancel";
+    if(prefix.pending)help=prefix.pending=='g'?CT_TEXT(TutorFirstPending):CT_TEXT(TutorDeletePending);
     g->drawHLine(10,256,380);
     g->setFont(u8g2_font_6x10_tf);
-    g->drawStr(16,276,help);
+    CT::Text::draw(g,16,276,help,368);
   }
   g->drawBox(0,288,400,12);g->setDrawColor(0);
   g->setFont(u8g2_font_6x10_tf);
-  g->drawStr(6,298,inputText);
-  g->drawStr(284,298,wifiText);
+  CT::Text::small(g,6,298,inputText,268);
+  CT::Text::small(g,284,298,wifiText,112);
   g->setDrawColor(1);
   g->sendBuffer();
 }

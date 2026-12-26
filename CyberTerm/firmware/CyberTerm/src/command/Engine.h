@@ -1,4 +1,5 @@
 #pragma once
+#include "../services/I18n.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -21,11 +22,13 @@ enum class Action : uint8_t {
   EditAccount, Login, DeleteAccount, AccountsChanged,
   SdBrowse, SdView, SdSource, SdMkdir, SdTouch, SdRemove, SdRename,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
-  BackupSave, BackupLoad
+  BackupSave, BackupLoad, Hostname
 };
+namespace Options { struct Change; }
 struct Context {
   bool locked, session, pc, keyboard;
   Result (*perform)(Action,const char*);
+  Result (*option)(const Options::Change&,Origin)=nullptr;
 };
 struct Request {
   const char *name;
@@ -34,10 +37,18 @@ struct Request {
 };
 using Handler=Result (*)(const Request&,const Context&);
 enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4 };
+// Resolve usage when displayed, including after a live language switch.
+struct CommandUsage {
+  I18n::TextId id;
+  const char *literal;
+  constexpr CommandUsage(I18n::TextId key):id(key),literal(nullptr){}
+  constexpr CommandUsage(const char *s):id(I18n::TextId::Count),literal(s){}
+  operator const char *() const{return literal?literal:I18n::tr(id);}
+};
 struct CommandSpec {
   const char *name;
   const char *aliases;  // space separated
-  const char *usage;
+  CommandUsage usage;
   uint8_t policy;
   Handler execute;
 };
@@ -56,21 +67,21 @@ extern const Registry commands;
 // Private form submissions cannot be invoked by spelling a command. The
 // credential lives in the caller's field and is consumed synchronously.
 enum class Local : uint8_t {
-  Unlock, Reset, VerifyPin, SavePin, ClearPin, SaveIdle, SaveStyle, SaveTutor,
+  Unlock, Reset, VerifyPin, SavePin, ClearPin, SetOption, SaveTutor,
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
-  LoginForm, SetLatency, ShareRadio, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
+  LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
   BackupSave, BackupLoad
 };
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {
   if(ctx.locked && op!=Local::Unlock && op!=Local::Reset && op!=Local::CancelSsh &&
      op!=Local::PcMode && op!=Local::Wake && op!=Local::AutoNetwork)
-    return {Status::Denied,"Unlock first"};
+    return {Status::Denied,CT_TEXT(UnlockFirst)};
   if(ctx.session && (op==Local::JoinNetwork || op==Local::ForgetNetwork ||
       op==Local::ConfirmReconnect || op==Local::ConfirmForget ||
       op==Local::DeleteAccount || op==Local::EraseKey))
-    return {Status::Busy,"End SSH first (:q)"};
+    return {Status::Busy,CT_TEXT(EndSshFirstQ)};
   return run();
 }
 } // namespace CT

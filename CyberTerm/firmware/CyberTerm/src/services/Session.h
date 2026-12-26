@@ -19,9 +19,9 @@ struct Session {
 
   Result start(const char *host,unsigned port,const char *user,const char *alias,
                bool useSaved,bool useKey,uint32_t now){
-    if(step!=Step::Idle || remoteId>=0)return {Status::Busy,"SSH busy"};
+    if(step!=Step::Idle || remoteId>=0)return {Status::Busy,CT_TEXT(SshBusy)};
     int id=Remote::start(host,port,user);
-    if(id<0)return {Status::Failed,"Not enough SSH memory"};
+    if(id<0)return {Status::Failed,CT_TEXT(NotEnoughSshMemory)};
     remoteId=id;
     strlcpy(pending.host,host,sizeof pending.host);
     strlcpy(pending.user,user,sizeof pending.user);
@@ -33,7 +33,7 @@ struct Session {
   }
   void prompt(Step next){
     step=next;
-    login.update(login.serial,Status::Confirm,next==Step::Verify?"Verify host":"Password");
+    login.update(login.serial,Status::Confirm,next==Step::Verify?CT_TEXT(VerifyHost):CT_TEXT(Password));
   }
   void authenticating(uint32_t now){
     step=Step::Login;
@@ -52,7 +52,7 @@ struct Session {
     if(step!=Step::Verify || remoteId<0)return {Status::Denied};
     if(key){
       Profiles::DeviceKey dk{};
-      if(!Profiles::readKey(dk))return {Status::Failed,"Device key unavailable"};
+      if(!Profiles::readKey(dk))return {Status::Failed,CT_TEXT(DeviceKeyUnavailable)};
       strlcpy(pending.password,Profiles::Login::KeyMarker,sizeof pending.password);
       Remote::authenticateKey(remoteId,dk.pem);
       authenticating(now);
@@ -67,13 +67,13 @@ struct Session {
     int pinned=Profiles::account(pending.host,pending.port,nullptr);
     Profiles::Login known{};
     if(pinned>=0 && (!Profiles::ssh.read(pinned,known) || strcmp(known.finger,finger)))
-      return {Status::Denied,"Host key changed. Connection blocked."};
+      return {Status::Denied,CT_TEXT(HostKeyChangedConnectionBlocked)};
     strlcpy(pending.finger,finger,sizeof pending.finger);
     int i=Profiles::account(pending.host,pending.port,pending.user);
     canSave=Profiles::ready && !Profiles::damaged && (i>=0 || Profiles::ssh.count<Profiles::ssh.capacity);
     if(saved && i>=0){
       if(!Profiles::ssh.read(i,known) || strcmp(known.finger,finger))
-        return {Status::Denied,"Host key changed. Connection blocked."};
+        return {Status::Denied,CT_TEXT(HostKeyChangedConnectionBlocked)};
       key=known.usesKey();
       if(!key){
         prompt(Step::Password);
@@ -91,7 +91,7 @@ struct Session {
     bool saveFailed=!unchanged && !Profiles::ssh.put(i,pending);
     step=Step::Live;
     login.update(login.serial,saveFailed?Status::Unsaved:Status::Ok,
-                 saveFailed?"Account not saved":nullptr);
+                 saveFailed?CT_TEXT(AccountNotSaved):nullptr);
     Profiles::wipe(&pending,sizeof pending);
     return !saveFailed;
   }
@@ -106,11 +106,11 @@ struct Session {
   }
   const char *finish(){
     // Never free queues or start a replacement worker until Finished.
-    if(remoteId<0 || Remote::phase(remoteId)!=Remote::Finished)return "SSH busy";
+    if(remoteId<0 || Remote::phase(remoteId)!=Remote::Finished)return CT_TEXT(SshBusy);
     const char *message=Remote::finish(remoteId);
     remoteId=-1;
     bool stopped=step==Step::Closing;
-    if(stopped && stopReason==Status::Timeout)message="SSH timed out";
+    if(stopped && stopReason==Status::Timeout)message=CT_TEXT(SshTimedOut);
     login.update(login.serial,stopped?stopReason:Status::Failed,message);
     closing.update(closing.serial,Status::Ok);
     Profiles::wipe(&pending,sizeof pending);

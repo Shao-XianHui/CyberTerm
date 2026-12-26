@@ -20,16 +20,16 @@ static void *allocBuf(size_t n) {
 const char *statusMessage(Status s) {
   switch (s) {
     case Status::Ok: return "OK";
-    case Status::StorageErr: return "SD card error";
-    case Status::InvalidName: return "Invalid backup name";
-    case Status::InvalidFile: return "Invalid backup file";
-    case Status::UnsupportedVersion: return "Unsupported backup version";
-    case Status::AuthFailed: return "Wrong passphrase or corrupted";
-    case Status::WeakPassphrase: return "Passphrase min 4 chars";
-    case Status::OutOfMemory: return "Out of memory";
-    case Status::NvsError: return "Failed to save to NVS";
+    case Status::StorageErr: return CT_TEXT(SdCardError);
+    case Status::InvalidName: return CT_TEXT(InvalidBackupName);
+    case Status::InvalidFile: return CT_TEXT(InvalidBackupFile);
+    case Status::UnsupportedVersion: return CT_TEXT(UnsupportedBackupVersion);
+    case Status::AuthFailed: return CT_TEXT(WrongPassphraseOrCorrupted);
+    case Status::WeakPassphrase: return CT_TEXT(PassphraseMinChars);
+    case Status::OutOfMemory: return CT_TEXT(OutOfMemory);
+    case Status::NvsError: return CT_TEXT(FailedToSaveToNvs);
   }
-  return "Backup error";
+  return CT_TEXT(BackupError);
 }
 
 static bool validLabel(const char *s) {
@@ -231,6 +231,8 @@ Status save(const char *relPath, const char *fwVersion, uint32_t nowUtc,
   hdr.createdUtc = nowUtc;
   hdr.wifiCount = wCount;
   hdr.sshCount = sCount;
+  // Authenticated v1 header. Older writers zeroed this byte (English).
+  hdr.reserved[0] = uint8_t(I18n::saved());
   esp_fill_random(hdr.salt, sizeof hdr.salt);
   esp_fill_random(hdr.nonce, sizeof hdr.nonce);
   hdr.payloadLen = uint32_t(payloadLen);
@@ -336,8 +338,8 @@ Status load(const char *relPath, const char *passphrase, Summary *outSummary) {
     return Status::InvalidFile;
   }
 
-  // Wipe old NVS records and write restored snapshot.
-  if (!Profiles::factoryReset()) {
+  // The device-local name is outside the snapshot and must survive restore.
+  if (!Profiles::clearProfiles()) {
     Profiles::wipe(plain, hdr.payloadLen);
     free(plain);
     return Status::NvsError;
@@ -345,6 +347,8 @@ Status load(const char *relPath, const char *passphrase, Summary *outSummary) {
 
   bool ok = true;
   size_t off = 0;
+  if(hdr.reserved[0]==uint8_t(I18n::Language::SimplifiedChinese))
+    ok &= I18n::setLanguage(I18n::Language::SimplifiedChinese);
   ok &= Profiles::saveSound(plain[off++] != 0);
   ok &= Profiles::saveIdleMinutes(plain[off++]);
   ok &= Profiles::saveStandbyStyle(plain[off++]);

@@ -32,7 +32,7 @@ enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
-            BackupSavePage, BackupListPage, BackupLoadPage, Intro, SessionConfirm };
+            BackupSavePage, BackupListPage, BackupLoadPage, Intro, SessionConfirm, LanguagePage };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;

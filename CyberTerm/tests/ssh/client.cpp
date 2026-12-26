@@ -83,18 +83,18 @@ int main(int argc,char **argv){
   assert(screen.text.find("Local TTY")!=string::npos && screen.text.find("Remote SSH")!=string::npos);
   assert(setPcMode(true));
   pcType("1");assert(page==Home && !usb.pending());
-  pcType("\x1b[24~\r\n");assert(page==Wireless);
+  pcType("\x1b[24~2");assert(page==Wireless);
   pcType("\r");waitFor(Networks);pcType("\r");assert(page==WifiPass);
   pcType("temp\x15" "a1!\x1b[D\x7f");
   assert(!strcmp(secret.text,"a!") && !usb.pending());
   assert(setPcMode(false) && !*secret.text && page==Home);
   puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
-  tap(69);tap(32);assert(page==Info);draw(&screen);
+  tap(69);tap(33);assert(page==Info);tap(77);draw(&screen);
   assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("Generic BLE KB")!=string::npos);
-  tap(41);tap(31);assert(page==Bluetooth);tap(40);assert(page==Reconnect);
+  tap(41);tap(32);assert(page==Bluetooth);tap(40);assert(page==Reconnect);
   tap(28);assert(page==Bluetooth);tap(13);tap(40);assert(page==ForgetBt);
   tap(28);assert(page==Bluetooth && btForgot==1);
-  tap(41);tap(30);assert(page==Wireless);
+  tap(41);tap(31);assert(page==Wireless);
   tap(40);waitFor(Networks);tap(40);assert(page==WifiPass);
   typeText("discard");keyboardLost();
   assert(page==Wireless && !secret.text[0]);
@@ -112,7 +112,7 @@ int main(int argc,char **argv){
   poll();poll();assert(Net::online() && !strcmp(Net::ssid,"loopback") && page==Home);
   Profiles::begin();assert(Profiles::network("loopback")==0);
   WiFi.on=false;poll();poll();poll();poll();assert(Net::online());
-  tap(69);tap(30);tap(13);tap(40);assert(page==SavedWifi);
+  tap(69);tap(31);tap(13);tap(40);assert(page==SavedWifi);
   tap(81);
   tap(7);tap(7);tap(17);assert(Profiles::wifi.count==2);
   tap(7);tap(7);tap(28);assert(Profiles::wifi.count==1 && Net::online());
@@ -144,7 +144,7 @@ int main(int argc,char **argv){
   for(const auto &kv:Profiles::db.bytes){
     assert(kv.second.find("loopback-only")==string::npos && kv.second.find("example-test")==string::npos);
   }
-  pcType("\x1b[24~");assert(page==Settings);pcType("4");assert(page==MoreSettings);pcType("5");assert(page==Leave);draw(&screen);
+  pcType("\x1b[24~");assert(page==Settings);pcType("5");assert(page==MoreSettings);pcType("6");assert(page==Leave);draw(&screen);
   assert(screen.text.find("largest 32")!=string::npos);
   assert(screen.text.find("stack minimum")!=std::string::npos);
   assert(screen.text.find("Key to RX")!=std::string::npos);
@@ -256,7 +256,7 @@ int main(int argc,char **argv){
   assert(Profiles::account(record.host,record.port,"account-15")==0);
   puts("PASS 16-slot SSH capacity, host aliases, account isolation, recent order and failed update");
   tap(41);tap(30);assert(view()==Usb);tap(4);assert(usb.pending()==1);
-  tap(69);tap(32);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
+  tap(69);tap(33);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
   for(int i=0;i<5;i++){
     snprintf(w.name,sizeof w.name,"fixture%d",i);
     assert(Profiles::wifi.put(-1,w));
@@ -300,7 +300,7 @@ int main(int argc,char **argv){
   assert(!Sound::isEnabled() && !Sound::inited);
   Launcher::page=Launcher::Home;
   tap(69);assert(page==Settings);
-  tap(33);assert(page==MoreSettings);
+  tap(34);assert(page==MoreSettings);
   draw(&screen);assert(screen.text.find("1   Sound: Off")!=string::npos);
   tap(30); // '1' -> enable sound, plays Confirm audition and saves to NVS
   assert(Sound::isEnabled() && Sound::inited && Sound::lastTone==Sound::Confirm && Sound::playCount==1);
@@ -342,8 +342,9 @@ int main(int argc,char **argv){
   tap(10,2);assert(selected==3); // G -> bottom
   tap(10);assert(selected==3);tap(10);assert(selected==0); // gg
   key(0,0,'?');assert(page==Home);typeText(":help");tap(40);assert(page==Help);draw(&screen);
-  assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("COMMAND MODE")!=string::npos);
+  assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("Edit Device Name")!=string::npos);
   tap(13);assert(helpScroll==1); // j scrolls help
+  draw(&screen);assert(screen.text.find("COMMAND MODE")!=string::npos);
   tap(20);assert(page==Home); // q closes help
   // Command mode: :help, :add, :sound, :info, unknown command, history Up/Down.
   key(0,0,':');assert(cmdMode);
@@ -379,7 +380,7 @@ int main(int argc,char **argv){
   assert(!Battery::available() && !*Battery::text());
   Battery::simSetMv(3920);
   assert(Battery::available() && Battery::percent()==82 && !Battery::isLow() && !strcmp(Battery::text(),"82%"));
-  Launcher::page=Launcher::Info;draw(&screen);
+  Launcher::page=Launcher::Info;tap(77);draw(&screen);
   assert(screen.text.find("3.92V 82%")!=string::npos);
   Sound::simReset();Sound::setEnabled(true);
   Battery::simSetMv(3120);

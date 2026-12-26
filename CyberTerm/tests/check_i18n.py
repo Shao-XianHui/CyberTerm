@@ -1,0 +1,50 @@
+"""Validate the catalog against the actual U8g2 font supplied with this board."""
+import ast
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+MESSAGES = ROOT / "CyberTerm/firmware/CyberTerm/src/services/Messages.h"
+FONTS = ROOT / ".cyberterm/ESP32-S3-RLCD-4.2/examples/arduino/libraries/U8g2/src/clib/u8g2_fonts.c"
+
+
+def glyphs():
+    source = FONTS.read_bytes().split(b"const uint8_t u8g2_font_wqy16_t_gb2312[", 1)[1]
+    source = source.split(b"const uint8_t", 1)[0]
+    data = b"".join(ast.literal_eval("b" + s.decode("ascii"))
+                    for s in re.findall(rb'"(?:\\.|[^"\\])*"', source)[1:])
+    # U8g2 uses big-endian offsets. Skip the 23-byte font header and
+    # the Unicode lookup table, then read (codepoint, record size) pairs.
+    pos = 23 + int.from_bytes(data[21:23], "big")
+    pos += int.from_bytes(data[pos:pos+2], "big")
+    while cp := int.from_bytes(data[pos:pos+2], "big"):
+        yield chr(cp)
+        size = data[pos+2]
+        assert size >= 3
+        pos += size
+
+
+def main():
+    ids, chars = set(), set()
+    fmt = re.compile(r"%[-.0-9*]*[csdu%]")
+    for line in MESSAGES.read_text(encoding="utf8").splitlines():
+        if not line.startswith("CT_STRING("):
+            continue
+        key, pair = line[10:-1].split(",", 1)
+        en, zh = ast.literal_eval(pair.strip())
+        assert en and zh and key not in ids, key
+        assert fmt.findall(en) == fmt.findall(zh), key
+        ids.add(key)
+        chars.update(c for c in zh if ord(c) > 127)
+    assert len(ids) > 0
+    if not FONTS.exists():
+        print("SKIP font check: board libraries not installed")
+        return
+    available = set(glyphs())
+    missing = chars - available
+    assert not missing, "Missing glyphs: " + "".join(sorted(missing))
+    print(f"PASS i18n: {len(ids)} bilingual entries, {len(chars)} distinct non-ASCII glyphs")
+
+
+if __name__ == "__main__":
+    main()

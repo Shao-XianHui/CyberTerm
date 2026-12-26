@@ -11,6 +11,7 @@ BASE = {
     "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
 }
 EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
+         "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
          "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
          "pin.denied", "lock.unset", "engine.bounds", "engine.collision", "engine.events",
@@ -28,6 +29,8 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "ssh.multi.4", "ssh.multi.altscreen", "ssh.multi.bgflood",
          "ssh.multi.isolate", "ssh.multi.churn", "ssh.multi.pin", "ssh.multi.f12bg",
          "backup.roundtrip", "backup.tamper",
+         "hostname.id", "hostname.unavailable", "hostname.settings", "hostname.pc", "hostname.shell", "hostname.header",
+         "language.ui", "language.script", "language.ssh", "language.backup", "language.render", "language.pc",
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 

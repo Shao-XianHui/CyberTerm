@@ -3,6 +3,8 @@ param([string]$Python,[string]$Case,[string[]]$Objects)
 $ErrorActionPreference='Stop'
 $src='../../../CyberTerm/firmware/CyberTerm'
 $tests='../../../CyberTerm/tests'
+& $Python -B -X utf8 "$tests/check_i18n.py"
+if ($LASTEXITCODE) { throw 'UI translations or font coverage failed' }
 $gitHash='unknown'
 $gitDirty=0
 try {

@@ -1,10 +1,13 @@
+#include "TextRenderer.h"
 #pragma once
+#include "src/services/I18n.h"
 #include <U8g2lib.h>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include "Clock.h"
 #include "Battery.h"
+#include "DeviceLabel.h"
 
 // Reflective LCD low-power Standby / Desk Clock renderer.
 // Draws crisp geometric 7-segment digits using U8G2::drawBox (zero extra font Flash).
@@ -55,15 +58,16 @@ inline void draw(U8G2 *g,uint8_t style,bool locked,bool sshActive,
   if(style==Blank){
     // Minimalist low-distraction standby screen.
     g->setFont(u8g2_font_8x13_tf);
-    const char *msg=locked?"CyberTerm  [LOCKED]":"CyberTerm  Standby";
-    g->drawStr((400-g->getStrWidth(msg))/2,138,msg);
+    char msg[48];
+    snprintf(msg,sizeof msg,"%s  %s",CT::Identity::name(),locked?CT_TEXT(Locked):CT_TEXT(StandbyLabel));
+    CT::Text::draw(g,(400-CT::Text::width(g,msg))/2,138,msg);
     char sub[48];
     if(Battery::available())
-      snprintf(sub,sizeof sub,"%s   Bat %d%%%s",clk,Battery::percent(),sshActive?"   SSH live":"");
+      snprintf(sub,sizeof sub,CT_TEXT(StandbyBattery),clk,Battery::percent(),sshActive?CT_TEXT(SshLive):"");
     else
-      snprintf(sub,sizeof sub,"%s%s",clk,sshActive?"   SSH live":"");
+      snprintf(sub,sizeof sub,"%s%s",clk,sshActive?CT_TEXT(SshLive):"");
     g->setFont(u8g2_font_6x10_tf);
-    g->drawStr((400-g->getStrWidth(sub))/2,162,sub);
+    CT::Text::draw(g,(400-CT::Text::width(g,sub))/2,162,sub);
     g->sendBuffer();
     return;
   }
@@ -71,19 +75,19 @@ inline void draw(U8G2 *g,uint8_t style,bool locked,bool sshActive,
   // Desk Clock mode: outer frame + subtle top status + big geometric HH:MM + date + bottom bar.
   g->drawFrame(8,8,384,284);
   g->setFont(u8g2_font_6x10_tf);
-  char topL[40];
-  snprintf(topL,sizeof topL,"CyberTerm %s%s",ver,sshActive?"  [SSH LIVE]":"");
-  g->drawStr(20,26,topL);
+  char status[32];
+  snprintf(status,sizeof status," %s%s",ver,sshActive?CT_TEXT(ClockSsh):"");
+  CT::drawDeviceLabel(g,20,26,locked?234:304,status);
   if(locked){
-    g->drawBox(242,15,54,14);
+    g->drawBox(242,11,54,19);
     g->setDrawColor(0);
-    g->drawStr(248,25,"LOCKED");
+    CT::Text::draw(g,248,25,CT_TEXT(LockedLabel));
     g->setDrawColor(1);
   }
   if(Battery::available()){
     drawBatteryIcon(g,312,16,Battery::percent());
     char bp[8];snprintf(bp,sizeof bp,"%d%%",Battery::percent());
-    g->drawStr(344,25,bp);
+    CT::Text::draw(g,344,25,bp);
   }
   g->drawHLine(16,36,368);
 
@@ -105,23 +109,23 @@ inline void draw(U8G2 *g,uint8_t style,bool locked,bool sshActive,
   struct tm t{};
   char dateLine[48];
   if(Clock::currentLocal(t)){
-    static const char *const wday[]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+    const char *const wday[]={CT_TEXT(Sun),CT_TEXT(Mon),CT_TEXT(Tue),CT_TEXT(Wed),CT_TEXT(Thu),CT_TEXT(Fri),CT_TEXT(Sat)};
     snprintf(dateLine,sizeof dateLine,"%04d-%02d-%02d   %s",
              t.tm_year+1900,t.tm_mon+1,t.tm_mday,
              (t.tm_wday>=0 && t.tm_wday<7)?wday[t.tm_wday]:"");
   }else{
-    snprintf(dateLine,sizeof dateLine,"Waiting for NTP sync...");
+    snprintf(dateLine,sizeof dateLine,CT_TEXT(WaitingForNtpSync));
   }
   g->setFont(u8g2_font_8x13B_tf);
-  g->drawStr((400-g->getStrWidth(dateLine))/2,208,dateLine);
+  CT::Text::draw(g,(400-CT::Text::width(g,dateLine))/2,208,dateLine);
 
   // Connection summary + wake hint.
   g->drawHLine(16,246,368);
   g->setFont(u8g2_font_6x10_tf);
-  g->drawStr(20,264,inputText);
-  g->drawStr(380-g->getStrWidth(wifiText),264,wifiText);
-  const char *wake=locked?"Any key to unlock":"Any key to wake";
-  g->drawStr((400-g->getStrWidth(wake))/2,282,wake);
+  CT::Text::draw(g,20,264,inputText,350-CT::Text::width(g,wifiText));
+  CT::Text::draw(g,380-CT::Text::width(g,wifiText),264,wifiText);
+  const char *wake=locked?CT_TEXT(AnyKeyToUnlock):CT_TEXT(AnyKeyToWake);
+  CT::Text::draw(g,(400-CT::Text::width(g,wake))/2,282,wake);
   g->sendBuffer();
 }
 }

@@ -61,25 +61,25 @@ int resolveAccountArg(const char *arg){
 Result renameAccount(const Request &r,const Context &ctx){
   const char *arg=r.args;
   const size_t length=strcspn(arg," ");
-  if(!length || length>64)return {Status::Invalid,"Usage: :alias <id> [new]"};
+  if(!length || length>64)return {Status::Invalid,CT_TEXT(UsageAliasIdNew)};
   char target[65]{};
   memcpy(target,arg,length);
   const char *name=arg+length;
   while(*name==' ')++name;
-  if(!Profiles::validAlias(name))return {Status::Invalid,"Alias: letters, digits, - or _ (max 24)"};
+  if(!Profiles::validAlias(name))return {Status::Invalid,CT_TEXT(AliasRules)};
   const int idx=resolveAccountArg(target);
-  if(idx<0)return {Status::Failed,"Account not found"};
+  if(idx<0)return {Status::Failed,CT_TEXT(AccountNotFound)};
   int duplicate=*name?Profiles::accountByAlias(name):-1;
-  if(duplicate>=0 && duplicate!=idx)return {Status::Invalid,"Alias already in use"};
+  if(duplicate>=0 && duplicate!=idx)return {Status::Invalid,CT_TEXT(AliasAlreadyInUse)};
   Profiles::Login rec{};
-  if(!Profiles::ssh.read(idx,rec))return {Status::Failed,"Could not read account"};
+  if(!Profiles::ssh.read(idx,rec))return {Status::Failed,CT_TEXT(CouldNotReadAccount)};
   strlcpy(rec.alias,name,sizeof rec.alias);
-  if(!Profiles::ssh.put(idx,rec))return {Status::Failed,"Could not save alias"};
+  if(!Profiles::ssh.put(idx,rec))return {Status::Failed,CT_TEXT(SaveAliasFailed)};
   ctx.perform(Action::AccountsChanged,"");
-  return {Status::Ok,*name?"Alias updated":"Alias cleared"};
+  return {Status::Ok,*name?CT_TEXT(AliasUpdated):CT_TEXT(AliasCleared)};
 }
 Result deleteAccount(const Request &r,const Context &ctx){
-  if(!*r.args)return {Status::Invalid,"Usage: :del <id|alias|user@host>"};
+  if(!*r.args)return {Status::Invalid,CT_TEXT(UsageDelIdAliasUserHost)};
   return ctx.perform(Action::DeleteAccount,r.args);
 }
 }

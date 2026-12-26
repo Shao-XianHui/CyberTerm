@@ -1,3 +1,4 @@
+#include "src/services/I18n.h"
 #include "Keyboard.h"
 #include <Arduino.h>
 extern "C" {
@@ -23,7 +24,7 @@ static char candidateName[33]{};
 static unsigned scanRounds=0;
 #include "KeyboardEvent.h"
 using namespace K99;
-static const char *names[]={"Starting","Scanning","Connecting","Pairing","Enter PIN","Finding HID","Connected","Retrying","Error"};
+static constexpr CT::I18n::TextId names[]={CT::I18n::TextId::Starting,CT::I18n::TextId::Scanning,CT::I18n::TextId::Connecting,CT::I18n::TextId::Pairing,CT::I18n::TextId::EnterPin,CT::I18n::TextId::FindingHid,CT::I18n::TextId::Connected,CT::I18n::TextId::Retrying,CT::I18n::TextId::Error};
 static constexpr unsigned queueDepth=96;
 static QueueHandle_t events;
 static std::atomic<State> phase{INIT};
@@ -275,7 +276,9 @@ static void synced(){
 static void host(void*){nimble_port_run();nimble_port_freertos_deinit();}
 
 static State ui=INIT;
-static char status[52]="BT starting";
+static char status[64]{};
+static CT::I18n::TextId fixedStatus=CT::I18n::TextId::BtStarting;
+static int uiValue;
 static uint32_t changed;
 void startKeyboard(){
   storageOK=prefs.begin("k99probe",false);
@@ -289,7 +292,7 @@ void startKeyboard(){
   if(!events||nimble_port_init()!=0){
     if(events)vQueueDelete(events);
     events=nullptr;
-    strcpy(status,"BT init failed");return;
+    fixedStatus=CT::I18n::TextId::BtInitFailed;return;
   }
   ble_hs_cfg.sync_cb=synced;
   ble_hs_cfg.sm_io_cap=BLE_HS_IO_DISPLAY_ONLY;
@@ -300,7 +303,14 @@ void startKeyboard(){
   ble_svc_gap_device_name_set("CyberTerm");
   nimble_port_freertos_init(host);
 }
-const char *keyboardStatus(){return status;}
+const char *keyboardStatus(){
+  if(fixedStatus!=CT::I18n::TextId::Count)return CT::I18n::tr(fixedStatus);
+  if(ui==PIN)snprintf(status,sizeof status,CT_TEXT(BtPinEnter),uiValue);
+  else if(ui==SCAN && lastFailure)snprintf(status,sizeof status,CT_TEXT(BtScan),CT::I18n::tr(names[failedAt.load()]),lastFailure.load());
+  else if(ui==READY)snprintf(status,sizeof status,CT_TEXT(BtState),ble_hs_cfg.sm_bonding?CT_TEXT(Ready):CT_TEXT(ReadySession));
+  else snprintf(status,sizeof status,CT_TEXT(BtState),CT::I18n::tr(names[ui]));
+  return status;
+}
 const char *keyboardName(){return peerName;}
 static uint32_t reportAt;
 uint32_t keyboardReportAt(){return reportAt;}
@@ -350,19 +360,17 @@ bool pollKeyboard(KeySink sink){
     }
     sink(0,nullptr,0);
     changed=millis();dirty=true;ui=e.state;
-    if(ui==PIN)snprintf(status,sizeof status,"BT PIN %06d + Enter",e.value);
-    else if(ui==SCAN && lastFailure)snprintf(status,sizeof status,"BT scan / %s %d",names[failedAt.load()],lastFailure.load());
-    else if(ui==READY)snprintf(status,sizeof status,"BT %s",ble_hs_cfg.sm_bonding?"ready":"ready (session)");
-    else snprintf(status,sizeof status,"BT %s",names[ui]);
+    fixedStatus=CT::I18n::TextId::Count;
+    uiValue=e.value;
   }
   // A full queue can lose the disconnect notification. Recover once drained.
   if(events && ui!=RETRY && phase==RETRY && !uxQueueMessagesWaiting(events)){
     sink(0,nullptr,0);ui=RETRY;changed=millis();
-    strcpy(status,"BT retrying");dirty=true;
+    fixedStatus=CT::I18n::TextId::BtRetrying;dirty=true;
   }
   if(ui==RETRY && phase==RETRY && millis()-changed>2000 && conn==BLE_HS_CONN_HANDLE_NONE)scan();
   if((ui==PAIR||ui==PIN||ui==HID) && millis()-changed>60000 && phase==ui)fail(-5);
-  if(dropped.exchange(0)){sink(0,nullptr,0);strcpy(status,"BT input overrun");dirty=true;}
+  if(dropped.exchange(0)){sink(0,nullptr,0);fixedStatus=CT::I18n::TextId::BtInputOverrun;dirty=true;}
   return dirty;
 }
 

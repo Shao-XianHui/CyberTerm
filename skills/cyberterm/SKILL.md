@@ -7,6 +7,10 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 
 从含 `cyberterm.ps1` 的工作区根目录执行，当前为 `E:\微雪屏幕`。正式源码在 `CyberTerm/firmware/CyberTerm`，登录配置在 `CyberTerm/host/x5`，项目策划、路线图、开发环境和 PDF 生成脚本放在根目录 `docs/`，现场证据在 `docs/verification/README.md`。 `CyberTerm/` 仅保留固件及相关测试、配置和工具。按任务读取 `CyberTerm/tools/README.md` 中相应操作。不要从技能安装目录推导工作区位置。
 
+## DSL 优先审查
+
+新增功能、调整能力或重构前，先读工作区根目录的 `AGENTS.md`，核对现有命令、缩写和脚本，记录 DSL 决策及理由。功能设计使用工作区的 `docs/功能设计模板.md`，保留 DSL 影响分析。菜单和命令共享结构化操作及权限检查。仅改变显示、算法或驱动时不增加命令。
+
 ## 本地交互设计与评审
 
 **One Window. Everything is a Buffer. Think in Vim.** 设计或修改本地界面、键位、命令、帮助和教程前，先读[交互设计原则](references/interaction.md)。先确定输入归属和当前对象，再选用 Vi 语义。单个 `d` 或 `g` 不执行动作，`dd` 删除记录须确认。保护实时 TTY 和 SSH 输入。

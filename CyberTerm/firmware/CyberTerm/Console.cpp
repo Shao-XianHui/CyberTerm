@@ -1,3 +1,5 @@
+#include "TextRenderer.h"
+#include "src/services/I18n.h"
 #include "ST7305_U8g2.h"
 #include "Keyboard.h"
 #include "Terminal.h"
@@ -85,13 +87,13 @@ static void render(){
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
     char sbuf[68];
     if(scrolling && Launcher::scrollBarText(sbuf,sizeof sbuf)){
-      g->drawStr(3,10,sbuf);
+      CT::Text::small(g,3,10,sbuf,355);
     }else{
-      g->drawStr(3,10,view==Launcher::Ssh?Launcher::sshBarLabel():
+      CT::Text::small(g,3,10,view==Launcher::Ssh?Launcher::sshBarLabel():
                 (view==Launcher::LocalShell?"SH  50x18 F12":
-                (haveHost?"TTY 50x18 F12":"TTY wait F12")));
-      g->drawStr(92,10,Launcher::inputStatus());
-      g->drawStr(236,10,Launcher::wifiStatus());
+                (haveHost?"TTY 50x18 F12":CT_TEXT(WaitTty))),86);
+      CT::Text::small(g,92,10,Launcher::inputStatus(),141);
+      CT::Text::small(g,236,10,Launcher::wifiStatus(),82);
       const char *bat=Launcher::batteryText();
       if(*bat){
         if(Launcher::batteryLow()){
@@ -202,7 +204,7 @@ void startConsole(){
     shown=static_cast<DisplayRow*>(ps_calloc(Terminal::rows,sizeof(DisplayRow)));
   if(!shown){
     g->setFont(u8g2_font_10x20_tf);
-    g->drawStr(12,140,"CyberTerm - check OPI PSRAM");
+    CT::Text::draw(g,12,140,CT_TEXT(CheckPsram));
     g->sendBuffer();return;
   }
   term.begin(&allocator);

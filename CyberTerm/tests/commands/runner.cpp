@@ -38,6 +38,9 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_v18.h"
 #include "test_v19.h"
 #include "test_v192.h"
+#include "test_identity.h"
+#include "test_language.h"
+#include "test_options.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -57,14 +60,18 @@ int main(int argc,char **argv){
     }
     return 0;
   }
+  if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
   page=Home;
+  if(testIdentity(name))return 0;
+  if(testLanguage(name))return 0;
+  if(testOptions(name))return 0;
   if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name) || testV15(name) || testV16(name) || testV18(name) || testV19(name) || testV192(name))return 0;
   struct Case {const char *name;Page from,to;};
   static const Case navigation[]={
     {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},
     {"q",Info,Settings},{"quit",Info,Settings},{"q!",Info,Settings},
-    {"home",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Accounts},
+    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Accounts},
     {"info",Home,Info},{"i",Home,Info},{"in",Home,Info},{"intro",Home,Intro},{"key",Accounts,KeyInfo},{"bt",Home,Bluetooth},{"wifi",Home,Wireless},
     {"tutor",Home,TutorPage},{"vimtutor",Home,TutorPage},
     {"sleep",Settings,StandbyPage},{"clock",Settings,StandbyPage},{"pin",Home,PinSetup}

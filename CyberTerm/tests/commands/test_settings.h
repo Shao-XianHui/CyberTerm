@@ -17,7 +17,7 @@ static bool testSettings(const string &name){
     CHECK(!Sound::isEnabled() && !Profiles::db.isKey("snd1"));
   }else if(name=="sound.menu"){
     page=Settings;
-    key(33,0,'4');CHECK(page==MoreSettings);
+    key(34,0,'5');CHECK(page==MoreSettings);
     key(30,0,'1');
     CHECK(Sound::isEnabled() && Profiles::soundEnabled() && Sound::playCount==1);
     run("sound off");CHECK(!Sound::isEnabled() && !Profiles::soundEnabled());

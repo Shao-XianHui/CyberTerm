@@ -1,3 +1,4 @@
+#include "I18n.h"
 #include "Storage.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -18,18 +19,18 @@ namespace CT::Storage {
 const char *errorMessage(Error e) {
   switch (e) {
     case Error::Ok: return "";
-    case Error::NoCard: return "No SD card detected";
-    case Error::MissingHome: return "Create /cyberterm/ on SD card";
-    case Error::InvalidPath: return "Invalid SD path";
-    case Error::NotFound: return "File or folder not found";
-    case Error::NotFile: return "Not a readable file";
-    case Error::NotDir: return "Not a directory";
-    case Error::AlreadyExists: return "Already exists";
-    case Error::NotEmpty: return "Directory not empty";
-    case Error::TooLarge: return "File too large";
-    case Error::IoError: return "SD card I/O error";
+    case Error::NoCard: return CT_TEXT(NoSdCardDetected);
+    case Error::MissingHome: return CT_TEXT(CreateCybertermOnSdCard);
+    case Error::InvalidPath: return CT_TEXT(InvalidSdPath);
+    case Error::NotFound: return CT_TEXT(FileOrFolderNotFound);
+    case Error::NotFile: return CT_TEXT(NotAReadableFile);
+    case Error::NotDir: return CT_TEXT(NotADirectory);
+    case Error::AlreadyExists: return CT_TEXT(AlreadyExists);
+    case Error::NotEmpty: return CT_TEXT(DirectoryNotEmpty);
+    case Error::TooLarge: return CT_TEXT(FileTooLarge);
+    case Error::IoError: return CT_TEXT(SdCardIOError);
   }
-  return "SD card error";
+  return CT_TEXT(SdCardError);
 }
 
 bool normalizePath(const char *input, char *out, size_t outLen) {

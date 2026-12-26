@@ -1,3 +1,4 @@
+#include "src/services/I18n.h"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <libssh_esp32.h>
@@ -23,7 +24,7 @@ struct Slot {
   uint32_t queued=0;
   std::atomic<uint32_t> marker{UINT32_MAX},completed{0},writeStart{0},writeEnd{0},firstRx{0};
   unsigned ptyTime=0;
-  const char *result="SSH closed";
+  CT::I18n::TextId result=CT::I18n::TextId::SshClosed;
   uint32_t waitStart=0,lastIo=0,lastPing=0,written=0,tag=0,started=0,accepted=0;
   uint8_t out[128]{};
   size_t outOff=0,outLen=0;
@@ -170,7 +171,7 @@ static bool identify(Slot &sl,ssh_session s){
   return valid;
 }
 
-static void closeSlotSession(Slot &sl,const char *reason){
+static void closeSlotSession(Slot &sl,CT::I18n::TextId reason){
   if(sl.sess)ssh_set_blocking(sl.sess,0);
   if(sl.ch){ssh_channel_free(sl.ch);sl.ch=nullptr;}
   if(sl.sess){ssh_disconnect(sl.sess);ssh_free(sl.sess);sl.sess=nullptr;}
@@ -182,11 +183,11 @@ static void closeSlotSession(Slot &sl,const char *reason){
 }
 
 static void beginConnect(Slot &sl){
-  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
-  if(!acquireLibssh()){closeSlotSession(sl,"SSH initialization failed");return;}
+  if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
+  if(!acquireLibssh()){closeSlotSession(sl,CT::I18n::TextId::SshInitializationFailed);return;}
   sl.hasLibRef=true;
   ssh_session s=ssh_new();
-  if(!s){closeSlotSession(sl,"SSH initialization failed");return;}
+  if(!s){closeSlotSession(sl,CT::I18n::TextId::SshInitializationFailed);return;}
   sl.sess=s;
   long timeout=12;
   int noDelay=1;
@@ -197,15 +198,15 @@ static void beginConnect(Slot &sl){
      ssh_options_set(s,SSH_OPTIONS_USER,sl.user)!=SSH_OK ||
      ssh_options_set(s,SSH_OPTIONS_NODELAY,&noDelay)!=SSH_OK ||
      ssh_options_set(s,SSH_OPTIONS_TIMEOUT,&timeout)!=SSH_OK){
-    closeSlotSession(sl,"Invalid SSH settings");
+    closeSlotSession(sl,CT::I18n::TextId::InvalidSshSettings);
     return;
   }
   if(ssh_connect(s)!=SSH_OK || sl.stop){
-    closeSlotSession(sl,sl.stop?"SSH cancelled":"SSH connect failed");
+    closeSlotSession(sl,sl.stop?CT::I18n::TextId::SshCancelled:CT::I18n::TextId::SshConnectFailed);
     return;
   }
   if(!identify(sl,s)){
-    closeSlotSession(sl,"Host key unavailable");
+    closeSlotSession(sl,CT::I18n::TextId::HostKeyUnavailable);
     return;
   }
   sl.waitStart=millis();
@@ -213,7 +214,7 @@ static void beginConnect(Slot &sl){
 }
 
 static void finishAuth(Slot &sl){
-  if(sl.stop){wipe(authPass,sizeof authPass);wipe(authKeyPem,sizeof authKeyPem);closeSlotSession(sl,"SSH cancelled");return;}
+  if(sl.stop){wipe(authPass,sizeof authPass);wipe(authKeyPem,sizeof authKeyPem);closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
   sl.state=SigningIn;
   ssh_session s=sl.sess;
   int auth=SSH_AUTH_ERROR;
@@ -223,31 +224,31 @@ static void finishAuth(Slot &sl){
     wipe(authKeyPem,sizeof authKeyPem);
     if(rc==SSH_OK && priv)auth=ssh_userauth_publickey(s,nullptr,priv);
     if(priv)ssh_key_free(priv);
-    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,"SSH key authentication failed");return;}
+    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,CT::I18n::TextId::SshKeyAuthenticationFailed);return;}
   }else{
     auth=ssh_userauth_password(s,nullptr,authPass);
     wipe(authPass,sizeof authPass);
-    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,"SSH authentication failed");return;}
+    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,CT::I18n::TextId::SshAuthenticationFailed);return;}
   }
-  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
+  if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
   ssh_channel ch=ssh_channel_new(s);
   if(!ch || ssh_channel_open_session(ch)!=SSH_OK){
     if(ch)ssh_channel_free(ch);
-    closeSlotSession(sl,"SSH shell unavailable");
+    closeSlotSession(sl,CT::I18n::TextId::SshShellUnavailable);
     return;
   }
   sl.ch=ch;
   uint32_t before=micros();
   if(ssh_channel_request_pty_size(ch,"xterm",Terminal::cols,Terminal::rows)!=SSH_OK){
-    closeSlotSession(sl,"SSH PTY unavailable");
+    closeSlotSession(sl,CT::I18n::TextId::SshPtyUnavailable);
     return;
   }
   sl.ptyTime=uint32_t(micros()-before)/1000;
   if(ssh_channel_request_shell(ch)!=SSH_OK){
-    closeSlotSession(sl,"SSH shell unavailable");
+    closeSlotSession(sl,CT::I18n::TextId::SshShellUnavailable);
     return;
   }
-  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
+  if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
 
   ssh_set_blocking(s,0);
 #ifdef SOL_SOCKET
@@ -299,23 +300,23 @@ static void sshWorker(void*){
         continue;
       }
       if(st==CheckKey){
-        if(sl.stop){closeSlotSession(sl,"SSH cancelled");progress=true;}
-        else if(!WiFi.isConnected()){closeSlotSession(sl,"Wi-Fi disconnected");progress=true;}
-        else if(now-sl.waitStart>=120000){closeSlotSession(sl,"SSH login timed out");progress=true;}
+        if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);progress=true;}
+        else if(!WiFi.isConnected()){closeSlotSession(sl,CT::I18n::TextId::WiFiDisconnected);progress=true;}
+        else if(now-sl.waitStart>=120000){closeSlotSession(sl,CT::I18n::TextId::SshLoginTimedOut);progress=true;}
         else if(sl.submitted){finishAuth(sl);progress=true;}
         continue;
       }
       if(st!=Online)continue;
 
       if(sl.stop || !WiFi.isConnected() || !sl.sess || !sl.ch || !ssh_is_connected(sl.sess)){
-        closeSlotSession(sl,sl.stop?"SSH closed":"Connection lost");
+        closeSlotSession(sl,sl.stop?CT::I18n::TextId::SshClosed:CT::I18n::TextId::ConnectionLost);
         progress=true;
         continue;
       }
       if(ka && now-sl.lastIo>=ka && now-sl.lastPing>=ka){
         sl.lastPing=now;
         if(ssh_send_ignore(sl.sess,"")!=SSH_OK || !ssh_is_connected(sl.sess)){
-          closeSlotSession(sl,"SSH keepalive failed");
+          closeSlotSession(sl,CT::I18n::TextId::SshKeepaliveFailed);
           progress=true;
           continue;
         }
@@ -337,7 +338,7 @@ static void sshWorker(void*){
           sl.outOff+=n;sl.outLen-=n;
           progress=true;sl.lastIo=millis();
         }else if(n!=SSH_AGAIN && n!=0){
-          closeSlotSession(sl,"SSH write failed");
+          closeSlotSession(sl,CT::I18n::TextId::SshWriteFailed);
           progress=true;
           continue;
         }
@@ -348,7 +349,7 @@ static void sshWorker(void*){
         if(!room)break;
         int n=ssh_channel_read_nonblocking(sl.ch,in,room<sizeof in?room:sizeof in,stream);
         if(n==SSH_ERROR){
-          closeSlotSession(sl,"SSH read failed");
+          closeSlotSession(sl,CT::I18n::TextId::SshReadFailed);
           slotFailed=true;progress=true;
           break;
         }
@@ -358,7 +359,7 @@ static void sshWorker(void*){
             sl.completed=sl.tag;sl.pending=false;
           }
           if(xStreamBufferSend(sl.rx,in,n,0)!=size_t(n)){
-            closeSlotSession(sl,"SSH buffer error");
+            closeSlotSession(sl,CT::I18n::TextId::SshBufferError);
             slotFailed=true;progress=true;
             break;
           }
@@ -367,7 +368,7 @@ static void sshWorker(void*){
       }
       if(slotFailed)continue;
       if(ssh_channel_is_eof(sl.ch) || ssh_channel_is_closed(sl.ch)){
-        closeSlotSession(sl,"SSH session ended");
+        closeSlotSession(sl,CT::I18n::TextId::SshSessionEnded);
         progress=true;
         continue;
       }
@@ -447,13 +448,13 @@ int start(const char *name,unsigned number,const char *login){
 }
 
 const char *finish(int id){
-  if(!validId(id))return "SSH closed";
+  if(!validId(id))return CT_TEXT(SshClosed);
   Slot &sl=slots[id];
-  if(sl.state.load()!=Finished)return "SSH busy";
+  if(sl.state.load()!=Finished)return CT_TEXT(SshBusy);
   wipe(authPass,sizeof authPass);
   wipe(authKeyPem,sizeof authKeyPem);
   releaseBuffers(sl);
-  const char *r=sl.result;
+  const char *r=CT::I18n::tr(sl.result);
   sl.state=Idle;
   return r;
 }

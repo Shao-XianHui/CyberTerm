@@ -17,7 +17,7 @@ struct __attribute__((packed)) Header {
   uint32_t createdUtc;  // Unix seconds, 0 if unsynced
   uint8_t wifiCount;    // 0..6
   uint8_t sshCount;     // 0..16
-  uint8_t reserved[2];
+  uint8_t reserved[2]; // [0] = saved UI language since V1.9.2, zero in older backups
   uint8_t salt[16];
   uint8_t nonce[12];
   uint32_t payloadLen;

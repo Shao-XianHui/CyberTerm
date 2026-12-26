@@ -1,4 +1,5 @@
 #pragma once
+#include "src/services/I18n.h"
 #include <WiFi.h>
 #include "Profiles.h"
 
@@ -14,12 +15,12 @@ inline char ssid[33]{},pending[64]{};
 inline bool online(){return state==Online;}
 inline const char *status(){
   switch(state){
-    case Online:return "Wi-Fi online";
-    case Scanning:return "Wi-Fi scan";
-    case Joining:return "Wi-Fi joining";
-    case Retry:return "Wi-Fi retry";
-    case Idle:return "Wi-Fi idle";
-    default:return "Wi-Fi off";
+    case Online:return CT_TEXT(WiFiOnline);
+    case Scanning:return CT_TEXT(WiFiScan);
+    case Joining:return CT_TEXT(WiFiJoining);
+    case Retry:return CT_TEXT(WiFiRetry);
+    case Idle:return CT_TEXT(WiFiIdle);
+    default:return CT_TEXT(WiFiOff);
   }
 }
 inline void set(State s){state=s;since=millis();changed=true;}

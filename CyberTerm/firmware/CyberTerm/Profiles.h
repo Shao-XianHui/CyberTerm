@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <Preferences.h>
+#include "src/services/I18n.h"
 #include <esp_random.h>
 #include <mbedtls/gcm.h>
 #include <cstring>
@@ -141,6 +142,33 @@ struct PinRecord {
 
 inline Preferences db;
 inline bool ready,damaged,pinCached;
+// Device-local preferences survive importing another terminal's snapshot.
+inline Preferences nameDb;
+inline bool nameReady;
+inline constexpr char defaultName[]="CyberTerm";
+inline char deviceName[25]="CyberTerm";
+inline bool validDeviceName(const char *value){
+  return value && *value && validAlias(value);
+}
+inline void loadDeviceName(){
+  strlcpy(deviceName,defaultName,sizeof deviceName);
+  if(!nameReady || !nameDb.isKey("name"))return;
+  char saved[sizeof deviceName]{};
+  if(nameDb.getBytes("name",saved,sizeof saved)==sizeof saved &&
+     !saved[sizeof saved-1] && validDeviceName(saved))
+    strlcpy(deviceName,saved,sizeof deviceName);
+}
+inline bool saveDeviceName(const char *value){
+  if(!nameReady || !validDeviceName(value))return false;
+  if(!strcmp(deviceName,value))return true;
+  char next[sizeof deviceName]{},check[sizeof deviceName]{};
+  strlcpy(next,value,sizeof next);
+  if(nameDb.putBytes("name",next,sizeof next)!=sizeof next ||
+     nameDb.getBytes("name",check,sizeof check)!=sizeof check ||
+     memcmp(next,check,sizeof next))return false;
+  memcpy(deviceName,next,sizeof next);
+  return true;
+}
 
 template<class T> struct Sealed {
   uint8_t iv[12],tag[16],data[sizeof(T)];
@@ -299,17 +327,27 @@ inline bool loadPinState(){
          blob.crypt("pin1",rec,false) && rec.valid();
 }
 inline void begin(){
-  ready=db.begin("ctprofiles",false);damaged=false;
+  if(!ready)ready=db.begin("ctprofiles",false);
+  if(!nameReady)nameReady=nameDb.begin("ctidentity",false);
+  loadDeviceName();
+  CT::I18n::init();
+  damaged=false;
   migrateSshV1();
   wifi.load();ssh.load();
   pinCached=loadPinState();
 }
-inline bool factoryReset(){
+inline bool clearProfiles(){
   if(!ready)return false;
   if(!db.clear())return false;
+  CT::I18n::init();
   damaged=false;pinCached=false;
   wifi.load();ssh.load();
   return true;
+}
+inline bool factoryReset(){
+  if(!ready || !nameReady || !nameDb.clear())return false;
+  loadDeviceName();
+  return clearProfiles();
 }
 inline bool soundEnabled(){
   if(!ready)return false;

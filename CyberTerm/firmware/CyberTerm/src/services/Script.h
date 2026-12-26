@@ -20,7 +20,11 @@ struct Plan {
   Step steps[MaxSteps]{};
   size_t stepCount = 0;
   bool hasSound = false;
+  bool hasLanguage = false;
+  I18n::Language lang = I18n::Language::English;
   bool soundOn = false;
+  int8_t idle = -1;
+  int8_t standby = -1;
   bool hasSsh = false;
   Profiles::Login target{};
   bool valid = false;

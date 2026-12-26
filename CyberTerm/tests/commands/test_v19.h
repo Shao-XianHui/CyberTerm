@@ -36,9 +36,11 @@ static bool testV19(const std::string &name) {
     run(name, Status::Failed);
     // Create a snapshot directly and restore via command.
     saveAccount("lab1", "ops");
+    run("hostname Source");
     CHECK(CT::Backup::save("cyberterm/backups/s1.ctbak", version, 0, "secret42") == CT::Backup::Status::Ok);
     CHECK(Profiles::factoryReset());
     CHECK(Profiles::ssh.count == 0);
+    run("hostname Destination");
     auto r = execCommand((name + " s1").c_str());
     CHECK(r.status == Status::Confirm && page == BackupLoadPage);
     CHECK(!strcmp(backupMeta.fwVersion, version) && backupMeta.sshCount == 1);
@@ -51,6 +53,7 @@ static bool testV19(const std::string &name) {
     // Correct passphrase restores account.
     typePass("secret42");
     CHECK(page == Home && Profiles::ssh.count == 1 && Profiles::accountByAlias("lab1") == 0);
+    CHECK(!strcmp(execCommand("hostname").message,"Destination"));
   } else if (name == "backup.roundtrip") {
     sdSetupHome();
     // Populate full device state: Wi-Fi, SSH, Ed25519 key, PIN, sound, power, tutor.

@@ -71,6 +71,8 @@ Get-FileHash $table
 
 ## 4. 修改、测试和提交
 
+新增功能、调整行为或重构前，先按 [DSL 优先审查原则](AGENTS.md)评估命令和脚本影响。使用[功能设计模板](docs/功能设计模板.md)记录设计。提交合并请求时写明 DSL 决策、理由和验证结果，已有分析可直接链接。纯视觉改动可以简写为“仅调整字形缩放，命令、脚本和状态输出保持不变”。
+
 1. 从最新主分支创建小分支，如 `git switch -c fix/ssh-cleanup`。在 [固件目录](CyberTerm/firmware/CyberTerm/) 找到模块，在 [tests](CyberTerm/tests/) 添加能重现问题的用例。
 2. 运行完整 Init。按 [MSYS2 安装说明](skills/cyberterm/references/windows-setup.md) 安装 GCC。普通测试用 UCRT64，SSH 回环另需匹配的 64 位 MinGW、OpenSSL 3、zlib 和 winpthreads。
 3. 在根目录运行下列命令。SSH、网络或输入分流相关改动用 SshTest 替代 Test，它包含基础回归。回环仅使用本机，无需真实主机账号。

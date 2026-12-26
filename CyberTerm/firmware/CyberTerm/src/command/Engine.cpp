@@ -50,7 +50,7 @@ bool Registry::valid() const {
   return true;
 }
 Result Registry::submit(Request request,const Context &ctx) const {
-  if(ctx.locked)return {Status::Denied,"Unlock first"};
+  if(ctx.locked)return {Status::Denied,CT_TEXT(UnlockFirst)};
   const auto *spec=find(request.name);
   if(!spec && (request.source==Origin::Vi || request.source==Origin::Shell)){
     const size_t len=strlen(request.name);
@@ -68,7 +68,7 @@ Result Registry::submit(Request request,const Context &ctx) const {
         ++hits;
         if(hits==1){
           sole=&s;
-          pos=size_t(snprintf(ambig,sizeof ambig,"Ambiguous: %.*s",int(wlen),word));
+          pos=size_t(snprintf(ambig,sizeof ambig,CT_TEXT(AmbiguousCommand),int(wlen),word));
         }else if(!truncated){
           if(pos+2+wlen<sizeof(ambig)-5){
             pos+=size_t(snprintf(ambig+pos,sizeof(ambig)-pos,", %.*s",int(wlen),word));
@@ -82,10 +82,10 @@ Result Registry::submit(Request request,const Context &ctx) const {
       else if(hits>1)return {Status::Invalid,ambig};
     }
   }
-  if(!spec)return {Status::Unknown,"Unknown command. Type :help"};
+  if(!spec)return {Status::Unknown,CT_TEXT(UnknownCommandTypeHelp)};
   if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
-    return {Status::Denied,"Command not allowed in script"};
-  if(ctx.session && (spec->policy&OfflineOnly))return {Status::Busy,"End SSH first (:q)"};
+    return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
+  if(ctx.session && (spec->policy&OfflineOnly))return {Status::Busy,CT_TEXT(EndSshFirstQ)};
   if(strlen(request.args)>maxLine || ((spec->policy&NoArgs) && *request.args))
     return {Status::Invalid,spec->usage};
   request.name=spec->name;
@@ -93,14 +93,14 @@ Result Registry::submit(Request request,const Context &ctx) const {
 }
 Result Registry::parse(const char *text,const Context &ctx,Origin source) const {
   size_t n=strlen(text);
-  if(n>maxLine)return {Status::Invalid,"Command too long"};
+  if(n>maxLine)return {Status::Invalid,CT_TEXT(CommandTooLong)};
   char line[maxLine+1];
   memcpy(line,text,n+1);
   while(n && line[n-1]==' ')line[--n]=0;
   char *name=line;
   while(*name==' ')++name;
   char *args=name+strcspn(name," ");
-  if(args-name>int(maxVerb) || !*name)return {Status::Invalid,"Invalid command name"};
+  if(args-name>int(maxVerb) || !*name)return {Status::Invalid,CT_TEXT(InvalidCommandName)};
   while(*args==' ')*args++=0;
   return submit({name,args,source},ctx);
 }

@@ -1,4 +1,5 @@
 #include "Script.h"
+#include "Options.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,7 +25,7 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
   plan.clear();
   sDetail[0] = 0;
   if (!relPath || !*relPath) {
-    return {Status::Invalid, "Usage: :source <path|%>"};
+    return {Status::Invalid, CT_TEXT(UsageSourcePath)};
   }
   static char norm[Storage::MaxPath];
   norm[0] = 0;
@@ -42,14 +43,14 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
   }
   for (size_t i = 0; i < len; ++i) {
     if (raw[i] == 0) {
-      snprintf(sDetail, sizeof sDetail, "%s: binary file not supported", norm);
+      snprintf(sDetail, sizeof sDetail, CT_TEXT(BinaryFileNotSupported), norm);
       return {Status::Invalid, sDetail};
     }
   }
   raw[len] = 0;
 
   snprintf(plan.path, sizeof plan.path, "%s", norm);
-  plan.isCtrc = !strcmp(norm, "ctrc") || !strcmp(baseName(norm), "ctrc");
+  plan.isCtrc = !strcmp(baseName(norm), "ctrc") || !strcmp(baseName(norm), ".ctrc");
 
   const char *p = raw;
   unsigned lineNo = 0;
@@ -68,13 +69,13 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
       --lineLen;
     }
 
-    if (!lineLen || *p == '#') {
+    if (!lineLen || *p == '#' || *p == '"') {
       p = next;
       continue;
     }
     if (lineLen > 64) {
       plan.clear();
-      return failAt(Status::Invalid, norm, lineNo, "line too long");
+      return failAt(Status::Invalid, norm, lineNo, CT_TEXT(LineTooLong));
     }
 
     char line[65]{};
@@ -83,13 +84,13 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
 
     if (line[0] == ':') {
       plan.clear();
-      return failAt(Status::Invalid, norm, lineNo, "omit leading ':'");
+      return failAt(Status::Invalid, norm, lineNo, CT_TEXT(OmitLeading));
     }
 
     size_t vlen = strcspn(line, " \t");
     if (!vlen || vlen >= sizeof(Step::name)) {
       plan.clear();
-      return failAt(Status::Invalid, norm, lineNo, "unknown command");
+      return failAt(Status::Invalid, norm, lineNo, CT_TEXT(UnknownCommand));
     }
     char verb[16]{};
     memcpy(verb, line, vlen);
@@ -99,76 +100,93 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
     if (sshLine) {
       plan.clear();
       return failAt(Status::Invalid, norm, lineNo,
-                    !strcmp(verb, "ssh") ? "duplicate ssh" : "command after ssh");
+                    !strcmp(verb, "ssh") ? CT_TEXT(DuplicateSsh) : CT_TEXT(CommandAfterSsh));
     }
 
-    if (!strcmp(verb, "sound")) {
-      if (strcmp(arg, "on") && strcmp(arg, "off")) {
+    const bool sound = !strcmp(verb, "sound");
+    const bool setting = !strcmp(verb, "set");
+    if (sound || setting || !strcmp(verb, "language")) {
+      if (sound && strcmp(arg, "on") && strcmp(arg, "off")) {
         plan.clear();
-        return failAt(Status::Invalid, norm, lineNo, "use sound on|off");
+        return failAt(Status::Invalid, norm, lineNo, CT_TEXT(UseSoundOnOff));
+      }
+      Options::Change change{};
+      if (setting) {
+        auto parsed = Options::parse(arg, Origin::Script, change);
+        if (!parsed.ok()) {
+          plan.clear();
+          return failAt(parsed.status, norm, lineNo, parsed.message);
+        }
+      } else if (!sound && !I18n::parse(arg, plan.lang)) {
+        plan.clear();
+        return failAt(Status::Invalid, norm, lineNo, CT_TEXT(UnsupportedLanguage));
       }
       if (plan.stepCount >= MaxSteps) {
         plan.clear();
-        return failAt(Status::Invalid, norm, lineNo, "too many commands");
+        return failAt(Status::Invalid, norm, lineNo, CT_TEXT(TooManyCommands));
       }
       Step &st = plan.steps[plan.stepCount++];
-      snprintf(st.name, sizeof st.name, "%s", "sound");
+      snprintf(st.name, sizeof st.name, "%s", verb);
       snprintf(st.arg, sizeof st.arg, "%s", arg);
-      plan.hasSound = true;
-      plan.soundOn = !strcmp(arg, "on");
+      if (sound || (setting && change.key == Options::Key::Sound)) {
+        plan.hasSound = true;
+        plan.soundOn = sound ? !strcmp(arg, "on") : change.value != 0;
+      } else if (!setting) plan.hasLanguage = true;
+      else if (change.key == Options::Key::Idle) plan.idle = change.value;
+      else if (change.key == Options::Key::Standby) plan.standby = change.value;
     } else if (!strcmp(verb, "ssh")) {
       if (plan.isCtrc) {
         plan.clear();
-        return failAt(Status::Denied, norm, lineNo, "ssh not allowed in ctrc");
+        return failAt(Status::Denied, norm, lineNo, CT_TEXT(SshNotAllowedInCtrc));
       }
       if (!*arg || strchr(arg, ' ') || strchr(arg, '\t') || strchr(arg, '@') ||
           strchr(arg, ':') || arg[0] == '-' || !Profiles::validAlias(arg)) {
         plan.clear();
-        return failAt(Status::Invalid, norm, lineNo, "use saved alias only");
+        return failAt(Status::Invalid, norm, lineNo, CT_TEXT(UseSavedAliasOnly));
       }
       sshLine = lineNo;
       snprintf(sshAlias, sizeof sshAlias, "%s", arg);
     } else {
       plan.clear();
-      return failAt(Status::Invalid, norm, lineNo, "command not allowed");
+      return failAt(Status::Invalid, norm, lineNo, CT_TEXT(CommandNotAllowed));
     }
     p = next;
   }
 
   if (!plan.stepCount && !sshLine) {
     plan.clear();
-    snprintf(sDetail, sizeof sDetail, "%s: empty script", norm);
+    snprintf(sDetail, sizeof sDetail, CT_TEXT(EmptyScript), norm);
     return {Status::Invalid, sDetail};
   }
 
   if (sshLine) {
     if (ctx.session) {
       plan.clear();
-      return failAt(Status::Busy, norm, sshLine, "End SSH first (:q)", "End SSH first (:q)");
+      return failAt(Status::Busy, norm, sshLine, CT_TEXT(EndSshFirstQ), CT_TEXT(EndSshFirstQ));
     }
     if (!isOnline) {
       plan.clear();
-      return failAt(Status::Denied, norm, sshLine, "Offline. Connect Wi-Fi first",
-                    "Offline. Connect Wi-Fi first");
+      return failAt(Status::Denied, norm, sshLine, CT_TEXT(OfflineConnectWiFiFirst),
+                    CT_TEXT(OfflineConnectWiFiFirst));
     }
     int idx = Profiles::accountByAlias(sshAlias);
     static Profiles::Login rec;
     Profiles::wipe(&rec, sizeof rec);
     if (idx < 0 || !Profiles::ssh.read(idx, rec)) {
       plan.clear();
-      return failAt(Status::Failed, norm, sshLine, "Account not found", "Account not found");
+      return failAt(Status::Failed, norm, sshLine, CT_TEXT(AccountNotFound), CT_TEXT(AccountNotFound));
     }
     if (rec.usesKey() && !Profiles::hasKey()) {
       Profiles::wipe(&rec, sizeof rec);
       plan.clear();
-      return failAt(Status::Failed, norm, sshLine, "Device key unavailable",
-                    "Device key unavailable");
+      return failAt(Status::Failed, norm, sshLine, CT_TEXT(DeviceKeyUnavailable),
+                    CT_TEXT(DeviceKeyUnavailable));
     }
     if (freePsram < 256 * 1024) {
       Profiles::wipe(&rec, sizeof rec);
       plan.clear();
-      return failAt(Status::Failed, norm, sshLine, "Not enough SSH memory",
-                    "Not enough SSH memory");
+      return failAt(Status::Failed, norm, sshLine, CT_TEXT(NotEnoughSshMemory),
+                    CT_TEXT(NotEnoughSshMemory));
     }
     plan.hasSsh = true;
     plan.target = rec;
