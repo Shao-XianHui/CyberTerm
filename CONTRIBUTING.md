@@ -1,6 +1,6 @@
 # 从克隆到第一次贡献
 
-当前发布版为 [V1.9.2](build/README.md)，模块扩展和测试方法见 [V1.4 核心重构与测试指南](docs/V1.4.md)。支持 Windows x64、PowerShell 7。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
+当前发布版为 [V1.9.3](build/README.md)，模块扩展和测试方法见 [V1.4 核心重构与测试指南](docs/V1.4.md)。支持 Windows x64、PowerShell 7。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
 
 ## 1. 获取代码
 
