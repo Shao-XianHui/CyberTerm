@@ -1,0 +1,66 @@
+#pragma once
+// State shared by the UI implementation and the desktop integration fixtures.
+// Command handlers do not depend on this header.
+#include "src/command/Engine.h"
+#include <Arduino.h>
+#include <U8g2lib.h>
+#include <WiFi.h>
+#include <new>
+#include "Keyboard.h"
+#include "Fields.h"
+#include "Remote.h"
+#include "Launcher.h"
+#include "Clock.h"
+#include "Sound.h"
+#include "QrCode.h"
+#include "Battery.h"
+#include "Standby.h"
+#include "Tutor.h"
+
+#include "Networks.h"
+namespace Launcher {
+inline constexpr char version[]="V1.4";
+enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
+            Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
+            SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
+            Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
+            PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage };
+inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
+inline Page unlockTarget=Home,standbyReturn=Home;
+inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
+inline bool pc,keyLoaded,batteryChanged,scrollBarDirty,userStopped,wasOnline;
+inline bool cmdMode,scrollSearching,acctFiltering;
+inline char keyPub[128],keyFinger[56];
+inline QrCode::Matrix *keyQr;
+inline char keyCmd[320];
+inline size_t keyCmdOff,keyCmdLen;
+inline Field cmdField,searchField,alias;
+inline char cmdHist[8][65]{};
+inline int cmdHistCount,cmdHistPos=-1,helpScroll;
+inline Terminal *localTerm;
+inline uint8_t idleMin=5,stbStyle=0;
+inline uint32_t lastActivity=0,pinLockUntil=0;
+inline int pinFails=0,pinSetupStep=0,powerOpt=0;
+inline char pinDraft[8]{};
+inline bool standbySlow=false;
+inline int acctMap[16]{};
+inline int acctMapCount=0;
+inline uint32_t lastStats,since;
+inline int selected,focus,nets,option,row;
+inline const char *message="",*hint="";
+inline Field host,port,user,secret;
+inline char ssid[33];
+
+inline Terminal *remote;
+inline VTermAllocatorFunctions *allocator;
+// Durations only. No key codes, credentials or terminal output are retained.
+inline uint32_t lastPress,waitingSince,receivedAt;
+inline unsigned queueMs,replyMs,paintMs;
+inline unsigned dispatchMs,writeMs,waitMs,deliverMs;
+inline bool shareRadio;
+inline bool waiting,paintPending,measured,fastWifi;
+
+void online();
+CT::Result execCommand(const char *raw);
+CT::Result operationResult(uint32_t id);
+}

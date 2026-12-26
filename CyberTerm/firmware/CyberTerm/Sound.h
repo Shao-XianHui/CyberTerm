@@ -20,14 +20,14 @@ static constexpr int pinSda=13,pinScl=14,pinMclk=16,pinBclk=9,pinWs=45,pinDout=8
 static constexpr uint8_t es8311Addr=0x18;
 static constexpr uint32_t sampleRate=16000;
 
-static volatile bool enabled=false;
-static volatile uint32_t generation=0;
-static volatile uint8_t pendingTone=None;
-static bool initialized=false,failed=false,paActive=false;
-static i2s_chan_handle_t txChan=nullptr;
-static TaskHandle_t worker=nullptr;
+inline volatile bool enabled=false;
+inline volatile uint32_t generation=0;
+inline volatile uint8_t pendingTone=None;
+inline bool initialized=false,failed=false,paActive=false;
+inline i2s_chan_handle_t txChan=nullptr;
+inline TaskHandle_t worker=nullptr;
 
-static bool writeReg(uint8_t reg,uint8_t val){
+inline bool writeReg(uint8_t reg,uint8_t val){
   for(int attempt=0;attempt<2;attempt++){
     Wire.beginTransmission(es8311Addr);
     Wire.write(reg);
@@ -37,7 +37,7 @@ static bool writeReg(uint8_t reg,uint8_t val){
   }
   return false;
 }
-static void writeSilence(unsigned ms){
+inline void writeSilence(unsigned ms){
   if(!txChan)return;
   int16_t zeros[128]{};
   unsigned frames=sampleRate*ms/1000;
@@ -48,7 +48,7 @@ static void writeSilence(unsigned ms){
     frames-=n;
   }
 }
-static void setPa(bool on){
+inline void setPa(bool on){
   if(paActive==on)return;
   if(on){
     writeReg(0x31,0x00); // unmute DAC
@@ -64,7 +64,7 @@ static void setPa(bool on){
   }
   paActive=on;
 }
-static bool initHardware(){
+inline bool initHardware(){
   if(initialized)return true;
   if(failed)return false;
   pinMode(pinPa,OUTPUT);
@@ -118,7 +118,7 @@ static bool initHardware(){
   initialized=true;
   return true;
 }
-static bool playSegment(unsigned freqHz,unsigned ms,int16_t amp,uint32_t gen){
+inline bool playSegment(unsigned freqHz,unsigned ms,int16_t amp,uint32_t gen){
   int16_t buf[128]; // 64 stereo frames
   unsigned total=sampleRate*ms/1000;
   unsigned fade=sampleRate*5/1000; // 5 ms envelope to avoid clicks
@@ -143,7 +143,7 @@ static bool playSegment(unsigned freqHz,unsigned ms,int16_t amp,uint32_t gen){
   }
   return enabled && generation==gen;
 }
-static void audioTask(void*){
+inline void audioTask(void*){
   for(;;){
     uint32_t waitMs=paActive?5000:portMAX_DELAY;
     ulTaskNotifyTake(pdTRUE,paActive?pdMS_TO_TICKS(waitMs):portMAX_DELAY);
@@ -220,9 +220,9 @@ inline void play(Tone t){
 }
 #else
 // Host simulation for offline regression tests.
-static bool enabled=false,inited=false,failed=false;
-static unsigned playCount=0,stopCount=0;
-static Tone lastTone=None,pendingTone=None;
+inline bool enabled=false,inited=false,failed=false;
+inline unsigned playCount=0,stopCount=0;
+inline Tone lastTone=None,pendingTone=None;
 inline void simReset(){
   enabled=inited=failed=false;
   playCount=stopCount=0;

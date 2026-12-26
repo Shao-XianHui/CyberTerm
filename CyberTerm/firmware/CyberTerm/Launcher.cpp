@@ -1,66 +1,61 @@
-#include <Arduino.h>
-#include <U8g2lib.h>
-#include <WiFi.h>
-#include <new>
-#include "Keyboard.h"
-#include "Fields.h"
-#include "Remote.h"
-#include "Launcher.h"
-#include "Clock.h"
-#include "Sound.h"
-#include "QrCode.h"
-#include "Battery.h"
-#include "Standby.h"
-#include "Tutor.h"
+#include "LauncherState.h"
+#include "src/modules/Accounts.h"
+#include "src/services/Operation.h"
 
-#include "Networks.h"
+#include "src/services/Session.h"
+#include "src/services/Wireless.h"
+
 namespace Launcher {
-static constexpr char version[]="V1.3";
-enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
-            Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
-            SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
-            Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
-            PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage };
-static Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
-static Page unlockTarget=Home,standbyReturn=Home;
-static bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
-static bool pc,keyLoaded,batteryChanged,scrollBarDirty,userStopped,wasOnline;
-static bool cmdMode,scrollSearching,acctFiltering;
-static char keyPub[128],keyFinger[56];
-static QrCode::Matrix *keyQr;
-static char keyCmd[320];
-static size_t keyCmdOff,keyCmdLen;
-static Field cmdField,searchField,alias;
-static char cmdHist[8][65]{};
-static int cmdHistCount,cmdHistPos=-1,helpScroll;
-static Terminal *localTerm;
-static uint8_t idleMin=5,stbStyle=0;
-static uint32_t lastActivity=0,pinLockUntil=0;
-static int pinFails=0,pinSetupStep=0,powerOpt=0;
-static char pinDraft[8]{};
-static bool standbySlow=false;
-static int acctMap[16]{};
-static int acctMapCount=0;
+using CT::Status;
+using CT::Result;
+using LocalOp=CT::Local;
+static CT::Session session;
+static CT::Wireless wireless;
+Result operationResult(uint32_t id){
+  if(id){
+    if(session.login.serial==id)return session.login.result;
+    if(session.closing.serial==id)return session.closing.result;
+    if(wireless.op.serial==id)return wireless.op.result;
+  }
+  return {Status::Unknown,"Unknown operation"};
+}
+static CT::Result perform(CT::Action action,const char *args);
+static CT::Context context(){
+  return {page==PinUnlock || page==PinResetConfirm || page==StandbyPage,
+          remote!=nullptr,pc,keyboardReady(),perform};
+}
+static Result present(Result r){
+  if(r.message)hint=r.message;
+  if(r.status==Status::Invalid || r.status==Status::Failed || r.status==Status::Unknown ||
+     r.status==Status::Denied || r.status==Status::Busy)Sound::play(Sound::Error);
+  if(r.unit){
+    static char output[48];
+    snprintf(output,sizeof output,"%ld %s",long(r.value),r.unit);
+    hint=output;
+  }
+  return r;
+}
+static Result menu(const char *name,const char *args=""){
+  return present(CT::commands.submit({name,args},context()));
+}
+template<class Fn>
+static bool local(LocalOp action,Fn run){
+  return CT::commands.submit(action,context(),[&]()->Result{
+    return run()?Result{}:Result{Status::Failed};
+  }).ok();
+}
+static uint32_t deleteOrder;
+static bool inputOverflow;
+static void releaseScan(){
+  local(LocalOp::ReleaseScan,[]{WiFi.scanDelete();return true;});
+}
+
 bool pcMode(){return pc;}
 bool inStandby(){return page==StandbyPage;}
 const char *inputStatus(){return pc?"PC keys / COM":keyboardStatus();}
 void attachLocalTerminal(Terminal *t){localTerm=t;}
 const char *batteryText(){return Battery::text();}
 bool batteryLow(){return Battery::isLow();}
-static uint32_t lastStats,since;
-static int selected,focus,nets,option,row;
-static const char *message="",*hint="";
-static Field host,port,user,secret;
-static char ssid[33];
-static Profiles::Login pendingLogin{};
-static Terminal *remote;
-static VTermAllocatorFunctions *allocator;
-// Durations only. No key codes, credentials or terminal output are retained.
-static uint32_t lastPress,waitingSince,receivedAt;
-static unsigned queueMs,replyMs,paintMs;
-static unsigned dispatchMs,writeMs,waitMs,deliverMs;
-static bool shareRadio;
-static bool waiting,paintPending,measured,fastWifi;
 static void resetTiming(){
   waiting=paintPending=measured=false;
   queueMs=replyMs=paintMs=0;
@@ -117,7 +112,7 @@ static void wakeFromStandby(){
   }
 }
 void wakeKey(){
-  if(page==StandbyPage)wakeFromStandby();
+  if(page==StandbyPage)local(LocalOp::Wake,[]{wakeFromStandby();return true;});
 }
 static void startTutor(){
   Tutor::start();
@@ -125,7 +120,7 @@ static void startTutor(){
   go(TutorPage);
 }
 static void finishTutor(Tutor::Result r){
-  Profiles::saveTutorSeen(true);
+  local(LocalOp::SaveTutor,[]{return Profiles::saveTutorSeen(true);});
   if(r==Tutor::ExitWifi)go(Wireless);
   else go(Home);
 }
@@ -177,10 +172,6 @@ static void notice(const char *s,Page next=Home,bool error=true){
   if(error)Sound::play(Sound::Error);
   message=s;afterNotice=next;go(Notice);
 }
-static void scan(){
-  if(!Net::scan()){Net::off();notice("Wi-Fi scan failed",Wireless);return;}
-  go(Scan);
-}
 static void loadKeyView(){
   Profiles::DeviceKey dk{};
   keyLoaded=Profiles::readKey(dk);
@@ -221,7 +212,7 @@ static void installDeviceKey(){
   if(!remote)return;
   Profiles::DeviceKey dk{};
   if(!Profiles::readKey(dk)){
-    if(!createDeviceKey() || !Profiles::readKey(dk)){
+    if(!local(LocalOp::CreateKey,createDeviceKey) || !Profiles::readKey(dk)){
       hint="Could not create SSH key";Sound::play(Sound::Error);return;
     }
   }
@@ -247,33 +238,36 @@ static void installDeviceKey(){
   Sound::play(Sound::Confirm);
   go(Shell);
 }
-static void connect(){
-  if(!validHost(host.text)){focus=0;hint="Enter a hostname or IPv4 address";Sound::play(Sound::Error);return;}
+static Result connect(){
+  if(session.step!=CT::Session::Step::Idle || Remote::phase()!=Remote::Idle)return {Status::Busy,"SSH busy"};
+  if(!validHost(host.text)){focus=0;hint="Enter a hostname or IPv4 address";return {Status::Invalid,hint};}
   unsigned number=parsePort(port.text);
-  if(!number){focus=1;hint="Port must be 1 to 65535";Sound::play(Sound::Error);return;}
-  if(!user.text[0] || strchr(user.text,' ')){focus=2;hint="Enter a username without spaces";Sound::play(Sound::Error);return;}
-  if(!Profiles::validAlias(alias.text)){focus=3;hint="Alias: letters, digits, - or _ (max 24)";Sound::play(Sound::Error);return;}
+  if(!number){focus=1;hint="Port must be 1 to 65535";return {Status::Invalid,hint};}
+  if(!user.text[0] || strchr(user.text,' ')){focus=2;hint="Enter a username without spaces";return {Status::Invalid,hint};}
+  if(!Profiles::validAlias(alias.text)){focus=3;hint="Alias: letters, digits, - or _ (max 24)";return {Status::Invalid,hint};}
   if(alias.text[0]){
     int existing=Profiles::accountByAlias(alias.text);
     int self=Profiles::account(host.text,number,user.text);
-    if(existing>=0 && existing!=self){focus=3;hint="Alias already used by another account";Sound::play(Sound::Error);return;}
+    if(existing>=0 && existing!=self){focus=3;hint="Alias already used by another account";return {Status::Invalid,hint};}
   }
-  if(useKeyAuth && !Profiles::hasKey()){focus=4;hint="Press K on Accounts to create a key";Sound::play(Sound::Error);return;}
-  if(!Net::online()){notice("F12 > Wi-Fi to connect first",Accounts);return;}
+  if(useKeyAuth && !Profiles::hasKey()){focus=4;hint="Press K on Accounts to create a key";return {Status::Invalid,hint};}
+  if(!Net::online()){notice("F12 > Wi-Fi to connect first",Accounts);return {Status::Denied};}
+  if(ESP.getFreePsram()<256*1024){notice("Not enough SSH memory",Accounts);return {Status::Failed};}
   wifiLatency(true);
-  if(ESP.getFreePsram()<256*1024 || !Remote::start(host.text,number,user.text)){
-    wifiLatency(false);notice("Not enough SSH memory",Accounts);return;
-  }
+  Result r=session.start(host.text,number,user.text,alias.text,useSaved,useKeyAuth,millis());
+  if(r.status!=Status::Pending){wifiLatency(false);notice(r.message,Accounts);return r;}
   Sound::play(Sound::Confirm);
   go(Connecting);
+  return r;
 }
-static void stop(){
+static void stop(Status reason=Status::Cancelled){
   userStopped=true;
   keyCmdOff=keyCmdLen=0;
-  Profiles::wipe(&pendingLogin,sizeof pendingLogin);
-  Remote::cancel();go(Closing);
+  CT::commands.submit(LocalOp::CancelSsh,context(),[&]{return session.cancel(reason,millis());});
+  // Disconnecting must never expose a locked terminal, even on keyboard loss.
+  if(!context().locked)go(Closing);
 }
-bool setPcMode(bool enable){
+static bool switchPcMode(bool enable){
   if(enable==pc)return false;
   // Entry is allowed from Home, Tutor, or PinUnlock after a physical KEY gesture.
   if(enable && ((page!=Home && page!=TutorPage && page!=PinUnlock && page!=PinResetConfirm) ||
@@ -285,11 +279,14 @@ bool setPcMode(bool enable){
     // Never bypass PIN lock when toggling PC keyboard mode; remain locked.
     redraw=true;
   }else{
-    if(page==Scan || page==Joining){Net::off();Net::idle();}
-    if(page==Networks)WiFi.scanDelete();
+    if(page==Scan || page==Joining){wireless.cancel();Net::idle();}
+    if(page==Networks)releaseScan();
     go(Home);
   }
   return true;
+}
+bool setPcMode(bool enable){
+  return local(LocalOp::PcMode,[=]{return switchPcMode(enable);});
 }
 static void back(bool audible=true){
   switch(page){
@@ -298,13 +295,15 @@ static void back(bool audible=true){
     case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:if(audible)Sound::play(Sound::Back);go(Settings);return;
     case PinResetConfirm:if(audible)Sound::play(Sound::Back);go(PinUnlock);return;
     case PinUnlock:return;
-    case StandbyPage:wakeFromStandby();return;
+    case StandbyPage:wakeKey();return;
     case TutorPage:if(audible)Sound::play(Sound::Back);finishTutor(Tutor::ExitHome);return;
     case Reconnect:case ForgetBt:if(audible)Sound::play(Sound::Back);go(Bluetooth);return;
     case SavedWifi:case Network:if(audible)Sound::play(Sound::Back);go(Wireless);return;
     case ForgetWifi:if(audible)Sound::play(Sound::Back);go(SavedWifi);return;
-    case Scan:case Joining:if(audible)Sound::play(Sound::Back);Net::off();go(Wireless);return;
-    case Networks:if(audible)Sound::play(Sound::Back);WiFi.scanDelete();go(Wireless);return;
+    case Scan:case Joining:
+      if(audible)Sound::play(Sound::Back);
+      local(LocalOp::CancelNetwork,[]{wireless.cancel();return true;});go(Wireless);return;
+    case Networks:if(audible)Sound::play(Sound::Back);releaseScan();go(Wireless);return;
     case WifiPass:case Manual:if(audible)Sound::play(Sound::Back);go(Wireless);return;
     case Details:case Address:case KeyInfo:case Disconnected:if(audible)Sound::play(Sound::Back);go(Accounts);return;
     case RegenKey:case ForgetKey:if(audible)Sound::play(Sound::Back);go(KeyInfo);return;
@@ -315,47 +314,61 @@ static void back(bool audible=true){
     default:if(audible)Sound::play(Sound::Back);go(Home);return;
   }
 }
-static void toggleSound(){
-  bool next=!Sound::isEnabled();
-  Sound::setEnabled(next);
-  if(next)Sound::play(Sound::Confirm);
-  if(!Profiles::saveSound(next))hint="Sound setting not saved";
-}
-static void setSound(bool enable){
-  if(Sound::isEnabled()==enable)return;
-  Sound::setEnabled(enable);
-  if(enable)Sound::play(Sound::Confirm);
-  if(!Profiles::saveSound(enable))hint="Sound setting not saved";
-}
 static void openSettings(){
   resume=page;option=0;Sound::play(Sound::Confirm);go(Settings);
 }
+static const char *const normalHelp[]={
+        "NORMAL MODE (All local menus)",
+        "  j / k         Move down / up",
+        "  g / G         Jump to top / bottom",
+        "  l / Enter     Open / confirm / details",
+        "  h / q / Esc   Back / cancel",
+        "  x / d / Del   Delete item (with confirm)",
+        "  /             Filter SSH accounts",
+        "  K (Shift+K)   SSH device key / deploy",
+        "COMMAND MODE (Press : anywhere, F12>: in TTY)",
+      };
+static const char *const scrollHelp[]={
+        "SCROLLBACK MODE (Shift+PgUp or F12 > [)",
+        "  j/k  ^U/^D  ^B/^F  g/G  Scroll history",
+        "  /text  n / N            Search & next",
+        "  q / Esc / Shift+End     Return live",
+        "TEXT INPUT: ^A ^E ^W ^K ^H ^U",
+      };
+static constexpr int normalCount=sizeof normalHelp/sizeof *normalHelp;
+static constexpr int helpVisible=9;
+static int helpCount(){return normalCount+int(CT::commands.count)+int(sizeof scrollHelp/sizeof *scrollHelp);}
 static void openHelp(){
   if(page!=Help)helpReturn=page;
   helpScroll=0;Sound::play(Sound::Confirm);go(Help);
 }
 static void options(){
-  if(option==4){toggleSound();return;}
-  if(option==5){powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);return;}
-  if(option==6){openPinSetup();return;}
-  if(option==7){startTutor();return;}
-  Sound::play(Sound::Confirm);
-  if(option==0){go(remote?Leave:Home);return;}
-  if(option==1){go(Wireless);return;}
-  if(option==2){go(Bluetooth);return;}
-  go(Info);
+  switch(option){
+    case 0:Sound::play(Sound::Confirm);go(remote?Leave:Home);break;
+    case 1:menu("wifi");break;
+    case 2:menu("bt");break;
+    case 3:menu("info");break;
+    case 4:menu("sound","toggle");break;
+    case 5:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
+    case 6:menu("pin");break;
+    case 7:menu("tutor");break;
+  }
 }
 static void setFields(const Profiles::Login &t){
   char number[6];snprintf(number,sizeof number,"%u",t.port);
   host.set(t.host);user.set(t.user);port.set(number);alias.set(t.alias);
   useKeyAuth=t.usesKey();
 }
-static void submitKeyAuth(){
-  Profiles::DeviceKey dk{};
-  if(!Profiles::readKey(dk)){stop();return;}
-  strlcpy(pendingLogin.password,Profiles::Login::KeyMarker,sizeof pendingLogin.password);
-  Remote::authenticateKey(dk.pem);
-  go(Login);
+static void showSessionStep(Result result){
+  if(result.status==Status::Denied || result.status==Status::Failed){
+    keyChanged=result.status==Status::Denied;
+    stop(result.status);
+    return;
+  }
+  canSave=session.canSave;
+  if(session.step==CT::Session::Step::Verify)go(Verify);
+  else if(session.step==CT::Session::Step::Password)go(Password);
+  else if(session.step==CT::Session::Step::Login)go(Login);
 }
 static bool isPlain(uint8_t m){return !(m&0x77);}
 static bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
@@ -397,12 +410,7 @@ static void rebuildAcctMap(){
 static void openAccounts(){
   row=0;acctFiltering=false;searchField.clear();rebuildAcctMap();go(Accounts);
 }
-static void launch(){
-  if(pc && selected==0){hint="Hold KEY to return USB to TTY mode";Sound::play(Sound::Error);return;}
-  Sound::play(Sound::Confirm);
-  if(selected==0)go(Cable);
-  else openAccounts();
-}
+static void launch(){menu(selected==0?"tty":"accounts");}
 static bool enterScrollOn(Page target){
   Terminal *t=target==Cable?localTerm:target==Shell?remote:nullptr;
   if(!t){hint="No active terminal session";Sound::play(Sound::Error);return false;}
@@ -414,60 +422,6 @@ static bool enterScrollOn(Page target){
   Sound::play(Sound::Move);
   return true;
 }
-static bool parseSshSpec(const char *arg,bool &keyFlag,char *aOut,size_t aLen,
-                         char *uOut,size_t uLen,char *hOut,size_t hLen,char *pOut,size_t pLen){
-  keyFlag=false;
-  if(aOut && aLen)aOut[0]=0;
-  while(*arg==' ')++arg;
-  while(*arg=='-'){
-    if(!strncmp(arg,"-k ",3)){keyFlag=true;arg+=3;while(*arg==' ')++arg;}
-    else if(!strncmp(arg,"-a ",3) && aOut && aLen){
-      arg+=3;while(*arg==' ')++arg;
-      const char *sp=strchr(arg,' ');
-      if(!sp)return false;
-      size_t al=size_t(sp-arg);
-      if(!al || al>=aLen)return false;
-      memcpy(aOut,arg,al);aOut[al]=0;
-      if(!Profiles::validAlias(aOut))return false;
-      arg=sp+1;while(*arg==' ')++arg;
-    }else return false;
-  }
-  const char *at=strchr(arg,'@');
-  if(!at || at==arg)return false;
-  size_t ul=size_t(at-arg);
-  if(ul>=uLen)return false;
-  memcpy(uOut,arg,ul);uOut[ul]=0;
-  if(strchr(uOut,' '))return false;
-  const char *hp=at+1;
-  const char *colon=strchr(hp,':');
-  size_t hl=colon?size_t(colon-hp):strlen(hp);
-  if(!hl || hl>=hLen)return false;
-  memcpy(hOut,hp,hl);hOut[hl]=0;
-  if(!validHost(hOut))return false;
-  if(colon){
-    const char *ps=colon+1;
-    if(!parsePort(ps) || strlen(ps)>=pLen)return false;
-    strlcpy(pOut,ps,pLen);
-  }else strlcpy(pOut,"22",pLen);
-  return true;
-}
-static int resolveAccountArg(const char *arg){
-  if(!arg || !*arg)return -1;
-  // 1..16 numeric index
-  bool allDig=true;
-  for(const char *p=arg;*p;++p)if(*p<'0'||*p>'9'){allDig=false;break;}
-  if(allDig){
-    unsigned n=parsePort(arg);
-    if(n>=1 && n<=unsigned(Profiles::ssh.count))return int(n-1);
-    return -1;
-  }
-  int byAlias=Profiles::accountByAlias(arg);
-  if(byAlias>=0)return byAlias;
-  bool kf=false;char u[49]{},h[97]{},p[6]{};
-  if(parseSshSpec(arg,kf,nullptr,0,u,sizeof u,h,sizeof h,p,sizeof p))
-    return Profiles::account(h,parsePort(p),u);
-  return -1;
-}
 static void pushHistory(const char *cmd){
   if(!cmd || !*cmd)return;
   if(cmdHistCount && !strcmp(cmdHist[0],cmd))return;
@@ -476,153 +430,101 @@ static void pushHistory(const char *cmd){
   strlcpy(cmdHist[0],cmd,sizeof cmdHist[0]);
   if(cmdHistCount<8)++cmdHistCount;
 }
-static void execCommand(const char *raw){
-  while(*raw==' ')++raw;
-  if(!*raw)return;
-  char line[65];strlcpy(line,raw,sizeof line);
-  size_t len=strlen(line);
-  while(len && line[len-1]==' ')line[--len]=0;
-  if(!len)return;
-  pushHistory(line);
-  char verb[16]{};
-  const char *sp=strchr(line,' ');
-  size_t vl=sp?size_t(sp-line):len;
-  if(vl>=sizeof verb)vl=sizeof verb-1;
-  memcpy(verb,line,vl);verb[vl]=0;
-  const char *arg=sp?sp+1:"";
-  while(*arg==' ')++arg;
-  if(!strcmp(verb,"help") || !strcmp(verb,"h") || !strcmp(verb,"?")){openHelp();return;}
-  if(!strcmp(verb,"q") || !strcmp(verb,"quit") || !strcmp(verb,"q!")){
-    if(remote && (page==Settings || page==Leave)){Sound::play(Sound::Confirm);stop();}
-    else back();
-    return;
-  }
-  if(!strcmp(verb,"home")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    Sound::play(Sound::Confirm);go(Home);return;
-  }
-  if(!strcmp(verb,"tty")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    if(pc){hint="Hold KEY to return USB to TTY mode";Sound::play(Sound::Error);return;}
-    Sound::play(Sound::Confirm);go(Cable);return;
-  }
-  if(!strcmp(verb,"accounts") || !strcmp(verb,"ls")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    Sound::play(Sound::Confirm);openAccounts();return;
-  }
-  if(!strcmp(verb,"info")){Sound::play(Sound::Confirm);go(Info);return;}
-  if(!strcmp(verb,"key")){
-    if(remote){installDeviceKey();return;}
-    loadKeyView();Sound::play(Sound::Confirm);go(KeyInfo);return;
-  }
-  if(!strcmp(verb,"sound")){
-    if(!*arg || !strcmp(arg,"toggle"))toggleSound();
-    else if(!strcmp(arg,"on"))setSound(true);
-    else if(!strcmp(arg,"off"))setSound(false);
-    else{hint="Usage: :sound [on|off|toggle]";Sound::play(Sound::Error);}
-    return;
-  }
-  if(!strcmp(verb,"scroll")){
-    if(resume==Cable || resume==Shell)enterScrollOn(resume);
-    else{hint="Open TTY or SSH first";Sound::play(Sound::Error);}
-    return;
-  }
-  if(!strcmp(verb,"bt")){
-    if(remote && *arg){hint="End SSH before changing Bluetooth";Sound::play(Sound::Error);return;}
-    if(!*arg){Sound::play(Sound::Confirm);go(Bluetooth);return;}
-    if(!strcmp(arg,"reconnect") && !pc && keyboardReady()){Sound::play(Sound::Confirm);go(Reconnect);return;}
-    if(!strcmp(arg,"forget")){Sound::play(Sound::Confirm);go(ForgetBt);return;}
-    hint="Usage: :bt [reconnect|forget]";Sound::play(Sound::Error);return;
-  }
-  if(!strcmp(verb,"wifi")){
-    if(remote && *arg){hint="End SSH before Wi-Fi changes";Sound::play(Sound::Error);return;}
-    if(!*arg){Sound::play(Sound::Confirm);go(Wireless);return;}
-    if(!strcmp(arg,"scan")){Sound::play(Sound::Confirm);scan();return;}
-    if(!strcmp(arg,"saved")){row=0;Sound::play(Sound::Confirm);go(SavedWifi);return;}
-    if(!strcmp(arg,"on")){Net::idle();Sound::play(Sound::Confirm);return;}
-    if(!strcmp(arg,"off")){Net::off();Sound::play(Sound::Confirm);return;}
-    hint="Usage: :wifi [scan|saved|on|off]";Sound::play(Sound::Error);return;
-  }
-  if(!strcmp(verb,"tutor") || !strcmp(verb,"vimtutor")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    startTutor();return;
-  }
-  if(!strcmp(verb,"clock") || !strcmp(verb,"sleep")){
-    Page ret=(page==Settings)?resume:page;
-    if(ret==StandbyPage || ret==PinUnlock || ret==Splash)ret=Home;
-    Sound::play(Sound::Confirm);
-    enterStandby(ret);return;
-  }
-  if(!strcmp(verb,"lock")){
-    if(!Profiles::hasPin()){hint="Set a PIN first (:pin)";Sound::play(Sound::Error);return;}
-    Page ret=(page==Settings)?resume:page;
-    if(ret==StandbyPage || ret==PinUnlock || ret==Splash)ret=Home;
-    Sound::play(Sound::Confirm);
-    startPinLock(ret);return;
-  }
-  if(!strcmp(verb,"pin")){
-    if(remote){hint="End SSH before changing PIN";Sound::play(Sound::Error);return;}
-    openPinSetup();return;
-  }
-  if(!strcmp(verb,"alias")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    if(!*arg){hint="Usage: :alias <1-16|alias|user@host> [new]";Sound::play(Sound::Error);return;}
-    char target[65]{},newAlias[25]{};
-    const char *sp2=strchr(arg,' ');
-    if(sp2){
-      size_t tl=size_t(sp2-arg);
-      if(tl>=sizeof target)tl=sizeof target-1;
-      memcpy(target,arg,tl);target[tl]=0;
-      const char *na=sp2+1;while(*na==' ')++na;
-      strlcpy(newAlias,na,sizeof newAlias);
-    }else strlcpy(target,arg,sizeof target);
-    int idx=resolveAccountArg(target);
-    if(idx<0){hint="Account not found";Sound::play(Sound::Error);return;}
-    if(!Profiles::validAlias(newAlias)){hint="Alias: letters, digits, - or _ (max 24)";Sound::play(Sound::Error);return;}
-    if(newAlias[0]){
-      int dup=Profiles::accountByAlias(newAlias);
-      if(dup>=0 && dup!=idx){hint="Alias already in use";Sound::play(Sound::Error);return;}
+// Resolve navigation in the UI adapter. The engine and modules know no pages.
+static Result perform(CT::Action action,const char *args){
+  using A=CT::Action;
+  auto display=[](Page target)->Result{Sound::play(Sound::Confirm);go(target);return {};};
+  switch(action){
+    case A::Help:openHelp();return {};
+    case A::Quit:
+      if(remote && (page==Settings || page==Leave)){Sound::play(Sound::Confirm);stop();return session.closing.result;}
+      back();return {};
+    case A::Home:return display(Home);
+    case A::Tty:
+      if(pc)return {Status::Denied,"Hold KEY to return USB to TTY mode"};
+      return display(Cable);
+    case A::Accounts:Sound::play(Sound::Confirm);openAccounts();return {};
+    case A::Info:return display(Info);
+    case A::DeviceKey:
+      if(remote){installDeviceKey();return page==Shell?Result{}:Result{Status::Failed,hint};}
+      loadKeyView();return display(KeyInfo);
+    case A::Scroll:
+      if(resume!=Cable && resume!=Shell)return {Status::Denied,"Open TTY or SSH first"};
+      return enterScrollOn(resume)?Result{}:Result{Status::Failed,hint};
+    case A::Bluetooth:return display(Bluetooth);
+    case A::Reconnect:display(Reconnect);return {Status::Confirm};
+    case A::ForgetBt:display(ForgetBt);return {Status::Confirm};
+    case A::Wireless:return display(Wireless);
+    case A::SavedWifi:row=0;return display(SavedWifi);
+    case A::Scan:{
+      Result r=wireless.scan(millis());
+      if(r.status==Status::Pending)display(Scan);
+      else if(r.status==Status::Failed)notice(r.message,Wireless);
+      return r;
     }
-    Profiles::Login rec{};
-    if(!Profiles::ssh.read(idx,rec)){hint="Could not read account";Sound::play(Sound::Error);return;}
-    strlcpy(rec.alias,newAlias,sizeof rec.alias);
-    if(!Profiles::ssh.put(idx,rec)){hint="Could not save alias";Sound::play(Sound::Error);return;}
-    Sound::play(Sound::Confirm);
-    if(page==Accounts)rebuildAcctMap();
-    hint=newAlias[0]?"Alias updated":"Alias cleared";
-    return;
-  }
-  if(!strcmp(verb,"ssh") || !strcmp(verb,"connect") || !strcmp(verb,"add") || !strcmp(verb,"new")){
-    if(remote){hint="End current SSH first (:q)";Sound::play(Sound::Error);return;}
-    if((!strcmp(verb,"ssh") || !strcmp(verb,"connect")) && *arg && !strchr(arg,'@') && !strchr(arg,' ')){
-      int idx=Profiles::accountByAlias(arg);
-      Profiles::Login t{};
-      if(idx>=0 && Profiles::ssh.read(idx,t)){
-        setFields(t);useSaved=true;connect();return;
+    case A::WifiOn:Net::idle();Sound::play(Sound::Confirm);return {};
+    case A::WifiOff:wireless.cancel();Sound::play(Sound::Confirm);return {};
+    case A::Tutorial:startTutor();return {};
+    case A::Sleep:case A::Lock:{
+      Page ret=page==Settings?resume:page;
+      if(ret==StandbyPage || ret==PinUnlock || ret==Splash)ret=Home;
+      if(action==A::Lock && !Profiles::hasPin())return {Status::Denied,"Set a PIN first (:pin)"};
+      Sound::play(Sound::Confirm);
+      if(action==A::Lock)startPinLock(ret);else enterStandby(ret);
+      return {};
+    }
+    case A::Pin:openPinSetup();return {};
+    case A::AccountsChanged:
+      if(page==Accounts)rebuildAcctMap();
+      Sound::play(Sound::Confirm);return {};
+    case A::EditAccount:case A::Login:{
+      if(action==A::Login && *args && !strchr(args,'@') && !strchr(args,' ')){
+        int idx=Profiles::accountByAlias(args);
+        Profiles::Login t{};
+        if(idx<0 || !Profiles::ssh.read(idx,t))
+          return {Status::Failed,"Alias not found. Use :ssh <alias|user@host>"};
+        setFields(t);useSaved=true;
+      }else{
+        bool kf=false;char a[25]{},u[49]{},h[97]{},p[6]{};
+        if(!CT::parseSshSpec(args,kf,a,sizeof a,u,sizeof u,h,sizeof h,p,sizeof p))
+          return {Status::Invalid,"Usage: :ssh [-k] <alias|user@host[:port]>"};
+        host.set(h);port.set(p);user.set(u);alias.set(a);useKeyAuth=kf;
+        if(action==A::EditAccount){focus=0;return display(Address);}
+        useSaved=Profiles::account(host.text,parsePort(port.text),user.text)>=0;
       }
-      hint="Alias not found. Use :ssh <alias|user@host>";Sound::play(Sound::Error);return;
+      return connect();
     }
-    bool kf=false;char a[25]{},u[49]{},h[97]{},p[6]{};
-    if(!parseSshSpec(arg,kf,a,sizeof a,u,sizeof u,h,sizeof h,p,sizeof p)){
-      hint="Usage: :ssh [-k] <alias|user@host[:port]>";Sound::play(Sound::Error);return;
+    case A::DeleteAccount:{
+      int idx=CT::resolveAccountArg(args);
+      Profiles::Login target{};
+      if(idx<0 || !Profiles::ssh.read(idx,target))return {Status::Failed,"Account not found"};
+      deleteOrder=target.order;row=idx;
+      display(Forget);return {Status::Confirm};
     }
-    host.set(h);port.set(p);user.set(u);alias.set(a);useKeyAuth=kf;
-    if(!strcmp(verb,"add") || !strcmp(verb,"new")){
-      focus=0;Sound::play(Sound::Confirm);go(Address);return;
-    }
-    int idx=Profiles::account(host.text,parsePort(port.text),user.text);
-    useSaved=(idx>=0);
-    connect();
-    return;
   }
-  if(!strcmp(verb,"del") || !strcmp(verb,"rm")){
-    if(remote){hint="End SSH first (:q)";Sound::play(Sound::Error);return;}
-    int idx=resolveAccountArg(arg);
-    if(idx<0){hint="Not found. Use :del <1-16|alias|user@host>";Sound::play(Sound::Error);return;}
-    row=idx;Sound::play(Sound::Confirm);go(Forget);return;
-  }
-  hint="Unknown command. Type :help";Sound::play(Sound::Error);
+  return {Status::Invalid};
 }
+Result execCommand(const char *raw){
+  while(*raw==' ')++raw;
+  if(!*raw)return {};
+  if(strlen(raw)<=64 && !context().locked)pushHistory(raw);
+  return present(CT::commands.parse(raw,context()));
+}
+static void requestLogin(){
+  // Form fields may exceed the 64-byte Vi input buffer. Do not serialize them.
+  present(CT::commands.submit(LocalOp::LoginForm,context(),[]{return connect();}));
+}
+static void requestDelete(int index){
+  char number[12];
+  snprintf(number,sizeof number,"%d",index+1);
+  menu("del",number);
+}
+static void startJoin(const char *name,const char *password){
+  auto r=CT::commands.submit(LocalOp::JoinNetwork,context(),[&]{return wireless.join(name,password,millis());});
+  if(r.status==Status::Pending){Sound::play(Sound::Confirm);go(Joining);}
+  else present(r);
+}
+
 static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
   bool enter=k==40 || k==88;
   scrollBarDirty=true;redraw=true;
@@ -672,7 +574,7 @@ static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter){
   if(page==Accounts){
     if(moveRow(k,m,c,row,acctMapCount+1))return;
     if(c=='/' && !(m&0x55)){acctFiltering=true;Sound::play(Sound::Move);return;}
-    if(c=='K' && !(m&0x55)){loadKeyView();Sound::play(Sound::Confirm);go(KeyInfo);return;} // Shift+K
+    if(c=='K' && !(m&0x55)){menu("key");return;} // Shift+K
     if((isPlain(m) && (k==17 || k==4)) || (enter && row==acctMapCount)){ // n, a
       host.clear();user.clear();alias.clear();port.set("22");useKeyAuth=false;focus=0;Sound::play(Sound::Confirm);go(Address);return;
     }
@@ -680,16 +582,16 @@ static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter){
   int realIdx=currentAccountIdx();
   Profiles::Login t{};
   if(realIdx<0 || !Profiles::ssh.read(realIdx,t))return;
-  if(isDelKey(k,m)){row=realIdx;Sound::play(Sound::Confirm);go(Forget);return;}
+  if(isDelKey(k,m)){requestDelete(realIdx);return;}
   if(page==Accounts && (k==79 || (isPlain(m) && (k==12 || k==15)))){row=realIdx;Sound::play(Sound::Confirm);go(Details);return;} // Right, i, l
   if((isPlain(m) && k==8) || enter){
     setFields(t);focus=0;
-    useSaved=enter;if(enter)connect();else{Sound::play(Sound::Confirm);go(Address);}
+    useSaved=enter;if(enter)requestLogin();else{Sound::play(Sound::Confirm);go(Address);}
   }
 }
 bool key(uint8_t k,uint8_t m,char c){
   if(page==Splash)return true;
-  if(page==StandbyPage){wakeFromStandby();return true;}
+  if(page==StandbyPage){wakeKey();return true;}
   touchActivity();
   if(page==TutorPage){
     redraw=true;
@@ -702,7 +604,7 @@ bool key(uint8_t k,uint8_t m,char c){
     bool enter=k==40 || k==88;
     if(page==PinResetConfirm){
       if(isPlain(m) && k==28){
-        if(Profiles::factoryReset()){
+        if(local(LocalOp::Reset,[]{return Profiles::factoryReset();})){
           pinFails=0;pinLockUntil=0;
           Sound::play(Sound::Confirm);
           notice("All saved data & PIN erased.",Home,false);
@@ -715,7 +617,7 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     if(c=='F' && !(m&0x55)){secret.clear();Sound::play(Sound::Confirm);go(PinResetConfirm);return true;}
     if(enter){
-      if(Profiles::verifyPin(secret.text)){
+      if(local(LocalOp::Unlock,[]{return Profiles::verifyPin(secret.text);})){
         secret.clear();pinFails=0;pinLockUntil=0;
         Sound::play(Sound::Confirm);
         if(unlockTarget==TutorPage)startTutor();
@@ -775,19 +677,26 @@ bool key(uint8_t k,uint8_t m,char c){
     if(k==42 && !cmdField.text[0]){cmdMode=false;cmdHistPos=-1;return true;}
     if(up && cmdHistCount){
       if(cmdHistPos+1<cmdHistCount)++cmdHistPos;
-      cmdField.set(cmdHist[cmdHistPos]);return true;
+      cmdField.set(cmdHist[cmdHistPos]);inputOverflow=false;return true;
     }
     if(down){
-      if(cmdHistPos>0){--cmdHistPos;cmdField.set(cmdHist[cmdHistPos]);}
-      else{cmdHistPos=-1;cmdField.clear();}
+      if(cmdHistPos>0){--cmdHistPos;cmdField.set(cmdHist[cmdHistPos]);inputOverflow=false;}
+      else{cmdHistPos=-1;cmdField.clear();inputOverflow=false;}
       return true;
     }
     if(enter){
       char cmd[65];strlcpy(cmd,cmdField.text,sizeof cmd);
       cmdMode=false;cmdField.clear();cmdHistPos=-1;
-      execCommand(cmd);return true;
+      if(inputOverflow)present({Status::Invalid,"Command too long"});
+      else execCommand(cmd);
+      return true;
+    }
+    if(c>=32 && !(m&0x55) && strlen(cmdField.text)>=64){
+      inputOverflow=true;
+      Sound::play(Sound::Error);
     }
     cmdField.edit(k,m,c,64);
+    if(!*cmdField.text)inputOverflow=false;
     return true;
   }
   bool allowCtrlEdit=(k==4 || k==8 || k==11 || k==14 || k==24 || k==26);
@@ -795,9 +704,9 @@ bool key(uint8_t k,uint8_t m,char c){
   if(k==41){back();return true;}
   // Global Vi command-line mode (:) and help (?) on non-text pages.
   if(!isTextInputPage(page) && page!=Connecting && page!=Login && page!=Closing &&
-     page!=Scan && page!=Joining){
-    if(c==':' && !(m&0x55)){cmdMode=true;cmdField.clear();cmdHistPos=-1;return true;}
-    if(c=='?' && !(m&0x55)){openHelp();return true;}
+     page!=Scan && page!=Joining && page!=Verify){
+    if(c==':' && !(m&0x55)){cmdMode=true;inputOverflow=false;cmdField.clear();cmdHistPos=-1;return true;}
+    if(c=='?' && !(m&0x55)){menu("help");return true;}
   }
   switch(page){
     case Home:
@@ -811,8 +720,8 @@ bool key(uint8_t k,uint8_t m,char c){
       if(c>='1' && c<='8'){option=c-'1';options();}
       else if(enter || (isPlain(m) && k==15) || k==79)options();
       else if(remote && isPlain(m) && k==7){Sound::play(Sound::Confirm);stop();}
-      else if(remote && c=='K' && !(m&0x55))installDeviceKey(); // Shift+K: install device SSH key
-      else if((resume==Cable || resume==Shell) && c=='[' && !(m&0x55))enterScrollOn(resume);
+      else if(remote && c=='K' && !(m&0x55))menu("key"); // Shift+K: install device SSH key
+      else if((resume==Cable || resume==Shell) && c=='[' && !(m&0x55))menu("scroll");
       break;
     case PowerSettings:{
       static constexpr uint8_t timeouts[]={0,3,5,10,15};
@@ -822,16 +731,19 @@ bool key(uint8_t k,uint8_t m,char c){
         if(powerOpt==0){
           int idx=0;for(int i=0;i<5;i++)if(timeouts[i]==idleMin)idx=i;
           int delta=(k==80)?4:1;
-          idleMin=timeouts[(idx+delta)%5];
-          Profiles::saveIdleMinutes(idleMin);
-          Sound::play(Sound::Confirm);
+          if(local(LocalOp::SaveIdle,[&]{
+            idleMin=timeouts[(idx+delta)%5];
+            return Profiles::saveIdleMinutes(idleMin);
+          }))Sound::play(Sound::Confirm);
+          else hint="Timeout not saved";
         }else if(powerOpt==1){
-          stbStyle=(stbStyle==0)?1:0;
-          Profiles::saveStandbyStyle(stbStyle);
-          Sound::play(Sound::Confirm);
+          if(local(LocalOp::SaveStyle,[]{
+            stbStyle=(stbStyle==0)?1:0;
+            return Profiles::saveStandbyStyle(stbStyle);
+          }))Sound::play(Sound::Confirm);
+          else hint="Standby style not saved";
         }else{
-          Sound::play(Sound::Confirm);
-          enterStandby(resume);
+          menu("clock");
         }
       }
       break;
@@ -839,7 +751,7 @@ bool key(uint8_t k,uint8_t m,char c){
     case PinSetup:{
       if(enter){
         if(pinSetupStep==0){
-          if(!Profiles::verifyPin(secret.text)){
+          if(!local(LocalOp::VerifyPin,[]{return Profiles::verifyPin(secret.text);})){
             secret.clear();hint="Current PIN incorrect";Sound::play(Sound::Error);break;
           }
           secret.clear();pinSetupStep=1;Sound::play(Sound::Confirm);break;
@@ -847,7 +759,7 @@ bool key(uint8_t k,uint8_t m,char c){
         if(pinSetupStep==1){
           size_t len=strlen(secret.text);
           if(len==0){
-            if(Profiles::clearPin()){
+            if(local(LocalOp::ClearPin,[]{return Profiles::clearPin();})){
               Sound::play(Sound::Confirm);notice("PIN lock disabled.",Settings,false);
             }else{hint="Could not clear PIN";Sound::play(Sound::Error);}
             break;
@@ -861,7 +773,7 @@ bool key(uint8_t k,uint8_t m,char c){
             secret.clear();Profiles::wipe(pinDraft,sizeof pinDraft);
             pinSetupStep=1;hint="PINs did not match. Try again.";Sound::play(Sound::Error);break;
           }
-          bool ok=Profiles::savePin(pinDraft);
+          bool ok=local(LocalOp::SavePin,[]{return Profiles::savePin(pinDraft);});
           secret.clear();Profiles::wipe(pinDraft,sizeof pinDraft);
           if(ok){Sound::play(Sound::Confirm);notice("PIN lock enabled.",Settings,false);}
           else{hint="Could not save PIN";Sound::play(Sound::Error);}
@@ -877,19 +789,19 @@ bool key(uint8_t k,uint8_t m,char c){
       break;
     case Bluetooth:
       if(isBackKey(k,m)){back();break;}
-      if(isPlain(m) && k==21 && !remote && !pc && keyboardReady()){Sound::play(Sound::Confirm);go(Reconnect);}
-      else if(isPlain(m) && k==9 && !remote){Sound::play(Sound::Confirm);go(ForgetBt);}
+      if(isPlain(m) && k==21 && !remote && !pc && keyboardReady()){menu("bt","reconnect");}
+      else if(isPlain(m) && k==9 && !remote){menu("bt","forget");}
       break;
     case Reconnect:
       if(isPlain(m) && k==28){
-        bool accepted=keyboardReconnect();go(Bluetooth);
+        bool accepted=local(LocalOp::ConfirmReconnect,[]{return keyboardReconnect();});go(Bluetooth);
         if(!accepted){hint="Reconnect unavailable";Sound::play(Sound::Error);}
         else Sound::play(Sound::Confirm);
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case ForgetBt:
       if(isPlain(m) && k==28){
-        bool accepted=keyboardForget();go(Bluetooth);
+        bool accepted=local(LocalOp::ConfirmForget,[]{return keyboardForget();});go(Bluetooth);
         if(!accepted){hint="Forget unavailable";Sound::play(Sound::Error);}
         else Sound::play(Sound::Confirm);
       }else if(k==17 || isBackKey(k,m))back();
@@ -897,38 +809,41 @@ bool key(uint8_t k,uint8_t m,char c){
     case Wireless:
       if(isBackKey(k,m)){back();break;}
       if(remote){hint="End the SSH session before Wi-Fi changes";Sound::play(Sound::Error);break;}
-      if(isPlain(m) && k==7){Net::off();Sound::play(Sound::Confirm);break;}
-      if((isPlain(m) && (k==22 || k==15)) || enter || k==79){Sound::play(Sound::Confirm);scan();}
-      else if(isPlain(m) && k==16){row=0;Sound::play(Sound::Confirm);go(SavedWifi);}
-      else if(isPlain(m) && k==4){Net::idle();Sound::play(Sound::Confirm);}
+      if(isPlain(m) && k==7){menu("wifi","off");break;}
+      if((isPlain(m) && (k==22 || k==15)) || enter || k==79){menu("wifi","scan");}
+      else if(isPlain(m) && k==16){menu("wifi","saved");}
+      else if(isPlain(m) && k==4){menu("wifi","on");}
       break;
     case SavedWifi:{
       if(isBackKey(k,m)){back();break;}
       if(moveRow(k,m,c,row,Profiles::wifi.count))break;
       Profiles::Wifi w{};
       if(!Profiles::wifi.count || !Profiles::wifi.read(row,w))break;
-      if(isDelKey(k,m)){Sound::play(Sound::Confirm);go(ForgetWifi);}
+      if(isDelKey(k,m)){deleteOrder=w.order;Sound::play(Sound::Confirm);go(ForgetWifi);}
       else if(enter || (isPlain(m) && k==15) || k==79){
         strlcpy(ssid,w.name,sizeof ssid);
-        Net::join(w.name,w.password,true);Sound::play(Sound::Confirm);go(Joining);
+        startJoin(w.name,w.password);
       }
       break;
     }
     case ForgetWifi:
       if(isPlain(m) && k==28){
         Profiles::Wifi w{};
-        if(Profiles::wifi.read(row,w) && Profiles::wifi.erase(row)){
+        if(local(LocalOp::ForgetNetwork,[&]{
+          if(!Profiles::wifi.read(row,w) || w.order!=deleteOrder || !Profiles::wifi.erase(row))return false;
           if(!strcmp(w.name,Net::ssid)){Net::off();Net::idle();}
-          Net::next=0;row=0;Sound::play(Sound::Confirm);go(SavedWifi);
+          Net::next=0;return true;
+        })){
+          menu("wifi","saved");
         }else{hint="Could not delete network";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case Networks:
       if(isBackKey(k,m)){back();break;}
       if(moveRow(k,m,c,focus,nets+1))break;
-      if(isPlain(m) && k==21){Sound::play(Sound::Confirm);scan();break;} // r
+      if(isPlain(m) && k==21){menu("wifi","scan");break;} // r
       if((isPlain(m) && k==16) || ((enter || (isPlain(m) && k==15) || k==79) && focus==nets)){
-        WiFi.scanDelete();Sound::play(Sound::Confirm);go(Manual);break;
+        releaseScan();Sound::play(Sound::Confirm);go(Manual);break;
       }
       if(enter || (isPlain(m) && k==15) || k==79){
         auto mode=WiFi.encryptionType(focus);
@@ -938,7 +853,7 @@ bool key(uint8_t k,uint8_t m,char c){
           hint="Use WPA2/WPA3 Personal or open Wi-Fi";Sound::play(Sound::Error);break;
         }
         strlcpy(ssid,WiFi.SSID(focus).c_str(),sizeof ssid);
-        WiFi.scanDelete();
+        releaseScan();
         Sound::play(Sound::Confirm);
         go(ssid[0]?WifiPass:Manual);
       }
@@ -952,7 +867,7 @@ bool key(uint8_t k,uint8_t m,char c){
     case WifiPass:
       if(enter){
         if(protectedAP && strlen(secret.text)<8){hint="Use 8 to 63 characters";Sound::play(Sound::Error);break;}
-        Net::join(ssid,protectedAP?secret.text:"",true);Sound::play(Sound::Confirm);go(Joining);
+        startJoin(ssid,protectedAP?secret.text:"");
       }else if(protectedAP)secret.edit(k,m,c,63);
       break;
     case Network:
@@ -974,12 +889,15 @@ bool key(uint8_t k,uint8_t m,char c){
       chooseAccount(k,m,c,enter);break;
     case Details:
       if(isBackKey(k,m)){back();break;}
-      if(isDelKey(k,m)){Sound::play(Sound::Confirm);go(Forget);}
+      if(isDelKey(k,m))requestDelete(row);
       else if(enter || (isPlain(m) && k==8))chooseAccount(k,m,c,enter);
       break;
     case Forget:
       if(isPlain(m) && k==28){
-        if(Profiles::ssh.erase(row)){host.clear();user.clear();port.set("22");Sound::play(Sound::Confirm);openAccounts();}
+        if(local(LocalOp::DeleteAccount,[]{
+          Profiles::Login target{};
+          return Profiles::ssh.read(row,target) && target.order==deleteOrder && Profiles::ssh.erase(row);
+        })){host.clear();user.clear();port.set("22");Sound::play(Sound::Confirm);openAccounts();}
         else{hint="Could not delete account";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
@@ -987,20 +905,20 @@ bool key(uint8_t k,uint8_t m,char c){
       if(isBackKey(k,m)){back();break;}
       if(k==10 && !(m&0x55)){ // g/G: generate or confirm regenerate
         if(!keyLoaded){
-          if(createDeviceKey())Sound::play(Sound::Confirm);
+          if(local(LocalOp::CreateKey,createDeviceKey))Sound::play(Sound::Confirm);
           else{hint="Could not generate SSH key";Sound::play(Sound::Error);}
         }else{Sound::play(Sound::Confirm);go(RegenKey);}
       }else if(isDelKey(k,m) && keyLoaded){Sound::play(Sound::Confirm);go(ForgetKey);}
       break;
     case RegenKey:
       if(isPlain(m) && k==28){
-        if(createDeviceKey()){Sound::play(Sound::Confirm);go(KeyInfo);}
+        if(local(LocalOp::CreateKey,createDeviceKey)){Sound::play(Sound::Confirm);go(KeyInfo);}
         else{go(KeyInfo);hint="Could not save new SSH key";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case ForgetKey:
       if(isPlain(m) && k==28){
-        if(Profiles::eraseKey()){loadKeyView();Sound::play(Sound::Confirm);go(KeyInfo);}
+        if(local(LocalOp::EraseKey,[]{return Profiles::eraseKey();})){loadKeyView();Sound::play(Sound::Confirm);go(KeyInfo);}
         else{go(KeyInfo);hint="Could not delete SSH key";Sound::play(Sound::Error);}
       }else if(k==17 || isBackKey(k,m))back();
       break;
@@ -1008,40 +926,42 @@ bool key(uint8_t k,uint8_t m,char c){
       Field *fields[]={&host,&port,&user,&alias};
       if(k==43 || up || down){focus=(focus+((up || (k==43 && (m&0x22)))?4:1))%5;Sound::play(Sound::Move);}
       else if(focus==4 && (k==79 || k==80 || k==44 || (isPlain(m) && (k==11 || k==15)))){useKeyAuth=!useKeyAuth;Sound::play(Sound::Move);}
-      else if(enter){if(focus<2){focus++;Sound::play(Sound::Move);}else {useSaved=false;connect();}}
+      else if(enter){if(focus<2){focus++;Sound::play(Sound::Move);}else {useSaved=false;requestLogin();}}
       else if(focus<4)fields[focus]->edit(k,m,c,focus==0?96:focus==1?5:focus==2?48:24);
       break;
     }
     case Verify:
       if(isPlain(m) && k==28){
         Sound::play(Sound::Confirm);
-        if(useKeyAuth)submitKeyAuth();
-        else go(Password);
+        showSessionStep(CT::commands.submit(LocalOp::Authenticate,context(),[]{
+          return session.acceptHost(millis());
+        }));
       }else if(k==17 || isBackKey(k,m))back(); // explicit Y only; Enter must not accept
       break;
     case Password:
       if(enter && secret.text[0]){
-        strlcpy(pendingLogin.password,secret.text,sizeof pendingLogin.password);
-        Remote::authenticate(secret.text);Sound::play(Sound::Confirm);go(Login);
+        Sound::play(Sound::Confirm);
+        showSessionStep(CT::commands.submit(LocalOp::Authenticate,context(),[]{
+          return session.password(secret.text,millis());
+        }));
       }else secret.edit(k,m,c);
       break;
     case Leave:
       if(isPlain(m) && k==7){Sound::play(Sound::Confirm);stop();}
-      else if(isPlain(m) && k==15){wifiLatency(!fastWifi);Sound::play(Sound::Confirm);} // l/L
+      else if(isPlain(m) && k==15){local(LocalOp::SetLatency,[]{wifiLatency(!fastWifi);return true;});Sound::play(Sound::Confirm);} // l/L
       else if(isPlain(m) && k==5){ // b: compare keyboard connection intervals
-        shareRadio=!shareRadio;
-        keyboardShareRadio(shareRadio);resetTiming();Sound::play(Sound::Confirm);
+        local(LocalOp::ShareRadio,[]{shareRadio=!shareRadio;keyboardShareRadio(shareRadio);resetTiming();return true;});Sound::play(Sound::Confirm);
       }
       else if(enter || (isPlain(m) && k==20)){Sound::play(Sound::Back);go(Shell);}
       break;
     case Disconnected:
-      if(enter || (isPlain(m) && k==21)){useSaved=true;connect();} // r or Enter reconnect
+      if(enter || (isPlain(m) && k==21)){useSaved=true;requestLogin();} // r or Enter reconnect
       else if(isBackKey(k,m))back();
       break;
     case Help:{
-      constexpr int maxHelpScroll=14;
+      const int maxHelpScroll=helpCount()-helpVisible;
       if(isBackKey(k,m) || enter){back();break;}
-      if(isPlain(m) && k==23 && !remote){startTutor();break;} // t -> launch Vi tutor
+      if(isPlain(m) && k==23 && !remote){menu("tutor");break;} // t -> launch Vi tutor
       if(down || (isPlain(m) && k==13)){if(helpScroll<maxHelpScroll){++helpScroll;Sound::play(Sound::Move);}}
       else if(up || (isPlain(m) && k==14)){if(helpScroll>0){--helpScroll;Sound::play(Sound::Move);}}
       else if((m&0x11) && k==7){helpScroll=helpScroll+6<maxHelpScroll?helpScroll+6:maxHelpScroll;Sound::play(Sound::Move);}
@@ -1101,43 +1021,12 @@ void keyboardLost(){
   else if(page==WifiPass || page==Manual || page==Reconnect || page==ForgetBt || page==Forget ||
           page==ForgetWifi || page==RegenKey || page==ForgetKey)back(false);
 }
-static void verifyServer(){
-  const char *finger=Remote::fingerprint();
-  const unsigned number=parsePort(port.text);
-  int pinned=Profiles::account(host.text,number,nullptr);
-  Profiles::Login known{};
-  if(pinned>=0 && (!Profiles::ssh.read(pinned,known) || strcmp(known.finger,finger))){
-    keyChanged=true;stop();return;
-  }
-  strlcpy(pendingLogin.host,host.text,sizeof pendingLogin.host);
-  strlcpy(pendingLogin.user,user.text,sizeof pendingLogin.user);
-  strlcpy(pendingLogin.finger,finger,sizeof pendingLogin.finger);
-  strlcpy(pendingLogin.alias,alias.text,sizeof pendingLogin.alias);
-  pendingLogin.port=number;
-  int i=Profiles::account(host.text,number,user.text);
-  canSave=Profiles::ready && !Profiles::damaged && (i>=0 || Profiles::ssh.count<Profiles::ssh.capacity);
-  if(page==Connecting && useSaved && i>=0){
-    if(!Profiles::ssh.read(i,known) || strcmp(known.finger,finger)){
-      keyChanged=true;stop();return;
-    }
-    if(known.usesKey()){submitKeyAuth();return;}
-    strlcpy(pendingLogin.password,known.password,sizeof pendingLogin.password);
-    Remote::authenticate(known.password);go(Login);
-  }else if(pinned<0)go(Verify);
-  else if(useKeyAuth)submitKeyAuth();
-  else go(Password);
-}
-static void online(){
-  if(ESP.getFreePsram()<256*1024){stop();return;}
+void online(){
+  if(ESP.getFreePsram()<256*1024){stop(Status::Failed);return;}
   remote=new(std::nothrow) Terminal;
-  if(!remote){stop();return;}
+  if(!remote){stop(Status::Failed);return;}
   remote->begin(allocator);
-  int i=Profiles::account(host.text,pendingLogin.port,user.text);
-  Profiles::Login old{};
-  saveFailed=!(i==0 && Profiles::ssh.read(0,old) && !strcmp(old.password,pendingLogin.password) &&
-               !strcmp(old.alias,pendingLogin.alias)) &&
-             !Profiles::ssh.put(i,pendingLogin);
-  Profiles::wipe(&pendingLogin,sizeof pendingLogin);
+  saveFailed=!session.connected();
   shareRadio=true;keyboardShareRadio(true);
   userStopped=false;wasOnline=true;
   go(Shell);
@@ -1160,11 +1049,17 @@ void poll(){
   if(idleMin && page!=Splash && page!=StandbyPage && page!=PinUnlock && page!=PinSetup &&
      page!=PinResetConfirm && page!=Connecting && page!=Login && page!=Closing &&
      page!=Scan && page!=Joining){
-    if(millis()-lastActivity>=uint32_t(idleMin)*60000u)enterStandby(page);
+    if(millis()-lastActivity>=uint32_t(idleMin)*60000u)
+      local(LocalOp::Standby,[]{enterStandby(page);return true;});
   }
   bool allowAuto=Remote::phase()==Remote::Idle && page!=Networks && page!=Manual &&
                  page!=WifiPass && page!=Scan;
-  auto event=Net::poll(allowAuto);
+  const auto task=wireless.task;
+  Net::Event event=Net::None;
+  auto updateNetwork=[&]{event=wireless.poll(allowAuto,millis());return true;};
+  if(allowAuto && task==CT::Wireless::Task::Idle && !context().locked)
+    local(LocalOp::AutoNetwork,updateNetwork);
+  else event=wireless.poll(false,millis());
   Clock::poll(Net::online());
   if(Clock::consumeChanged()){
     clockChanged=true;
@@ -1176,35 +1071,37 @@ void poll(){
     if(page!=Splash && view()==Local)redraw=true;
   }
   if(Battery::consumeLowAlert())Sound::play(Sound::Error);
-  if(page==Joining){
-    if(event==Net::Joined)go(Network);
-    else if(event==Net::Failed)notice("Join failed. Check password and signal.",Wireless);
-  }else if(page==Network && event==Net::Lost)go(Wireless);
-  if(page==Scan){
-    int count=WiFi.scanComplete();
-    if(count>=0){
-      nets=count>255?255:count;focus=0;Net::idle();go(Networks);
-    }else if(count==WIFI_SCAN_FAILED || millis()-since>16000){
-      Net::off();notice("Wi-Fi scan timed out",Wireless);
+  if(task!=CT::Wireless::Task::Idle && !wireless.op.active()){
+    if(page==Joining && task==CT::Wireless::Task::Join){
+      if(event==Net::Joined)go(Network);
+      else notice(wireless.op.result.message,Wireless);
+    }else if(page==Scan && task==CT::Wireless::Task::Scan){
+      if(wireless.op.result.ok()){nets=wireless.count;focus=0;go(Networks);}
+      else notice(wireless.op.result.message,Wireless);
     }
-  }
+  }else if(page==Network && event==Net::Lost)go(Wireless);
   auto phase=Remote::phase();
   if(phase==Remote::Finished){
     keyCmdOff=keyCmdLen=0;
     if(shareRadio)keyboardShareRadio(false);
     shareRadio=false;wifiLatency(false);
-    Profiles::wipe(&pendingLogin,sizeof pendingLogin);
     delete remote;remote=nullptr;
-    const char *status=Remote::finish();
+    const char *status=session.finish();
     row=0;resume=Home;
-    if(wasOnline && !userStopped && !keyChanged){
+    if(page==StandbyPage || page==PinUnlock || page==PinResetConfirm){
+      standbyReturn=unlockTarget=Home;
+      afterNotice=helpReturn=Home;
+    }else if(wasOnline && !userStopped && !keyChanged){
       message=status;Sound::play(Sound::Error);go(Disconnected);
     }else{
       notice(keyChanged?"Host key changed. Connection blocked.":status,Accounts);
     }
     wasOnline=false;userStopped=false;keyChanged=false;
-  }else if(page==Connecting && phase==Remote::CheckKey)verifyServer();
-  else if(page==Login && phase==Remote::Online)online();
+  }else if(session.step==CT::Session::Step::Connecting && phase==Remote::CheckKey)
+    showSessionStep(session.checkHost(millis()));
+  else if(session.step==CT::Session::Step::Login && phase==Remote::Online)online();
+  else if(session.step!=CT::Session::Step::Closing && session.login.expired(millis(),30000))
+    stop(Status::Timeout);
   if(remote && phase==Remote::Online)pump();
 }
 static void label(U8G2 *g,int y,const char *s,bool selected=false){
@@ -1620,37 +1517,16 @@ void draw(U8G2 *g){
       label(g,202,"Q / Esc     Return to SSH accounts");
       help="r/Enter Reconnect   q/Esc Accounts";break;
     case Help:{
-      static const char *const lines[]={
-        "NORMAL MODE (All local menus)",
-        "  j / k         Move down / up",
-        "  g / G         Jump to top / bottom",
-        "  l / Enter     Open / confirm / details",
-        "  h / q / Esc   Back / cancel",
-        "  x / d / Del   Delete item (with confirm)",
-        "  /             Filter SSH accounts",
-        "  K (Shift+K)   SSH device key / deploy",
-        "COMMAND MODE (Press : anywhere, F12>: in TTY)",
-        "  :ssh <alias|user@host[:port]>  Connect",
-        "  :add [-k] [-a alias] user@host Prefill",
-        "  :alias <id|alias> [new]        Set alias",
-        "  :del <1-16|alias|user@host>    Delete",
-        "  :clock / :sleep  :lock  :pin   Power/PIN",
-        "  :tutor / :vimtutor             Vi Tutor",
-        "  :wifi [scan|saved|on|off]      Wi-Fi ops",
-        "  :bt [reconnect|forget]         Bluetooth",
-        "  :key :tty :home :ls :info :sound :q",
-        "SCROLLBACK MODE (Shift+PgUp or F12 > [)",
-        "  j/k  ^U/^D  ^B/^F  g/G  Scroll history",
-        "  /text  n / N            Search & next",
-        "  q / Esc / Shift+End     Return live",
-        "TEXT INPUT: ^A ^E ^W ^K ^H ^U",
-      };
-      constexpr int totalLines=int(sizeof(lines)/sizeof(lines[0]));
-      constexpr int visible=9;
-      for(int i=0;i<visible && helpScroll+i<totalLines;i++){
-        const char *ln=lines[helpScroll+i];
-        bool hdr=(ln[0]!=' ');
-        label(g,46+i*22,ln,hdr);
+      for(int i=0;i<helpVisible && helpScroll+i<helpCount();i++){
+        int n=helpScroll+i;
+        const char *ln;
+        char usage[56];
+        if(n<normalCount)ln=normalHelp[n];
+        else if(n<normalCount+int(CT::commands.count)){
+          snprintf(usage,sizeof usage,"  %s",CT::commands.entries[n-normalCount].usage);
+          ln=usage;
+        }else ln=scrollHelp[n-normalCount-CT::commands.count];
+        label(g,46+i*22,ln,ln[0]!=' ');
       }
       help="j/k ^U/^D g/G Scroll   t Tutor   q Close";break;
     }

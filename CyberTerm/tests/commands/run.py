@@ -1,0 +1,87 @@
+"""Run each command in a fresh process. Keep V1.3 compatibility independent of the registry."""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+BASE = {
+    "help": ["h", "?"], "q": ["quit", "q!"], "home": [], "tty": [],
+    "accounts": ["ls"], "info": [], "key": [], "sound": [], "scroll": [],
+    "bt": [], "wifi": [], "tutor": ["vimtutor"], "clock": ["sleep"],
+    "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
+}
+EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
+         "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
+         "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
+         "pin.denied", "lock.unset", "engine.bounds", "engine.collision", "engine.events",
+         "help.last", "env.absent", "engine.overflow", "wifi.timeout", "wifi.failed",
+         "ssh.verify", "ssh.busy"]
+SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
+
+
+def invoke(variant, name):
+    return subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), name],
+                          text=True, capture_output=True, timeout=15)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--case", default="")
+    selected = parser.parse_args().case
+    standard = {word: name for name, aliases in BASE.items() for word in [name, *aliases]}
+    errors = []
+    count = 0
+    primary = set()
+    passed = set()
+    for variant in ("standard", "sensor"):
+        listing = invoke(variant, "--list")
+        if listing.returncode:
+            print(f"FAIL {variant}: invalid registry", listing.stderr)
+            return 1
+        registry = dict(line.split() for line in listing.stdout.splitlines())
+        if variant == "standard":
+            production = registry
+            primary = set(production.values())
+            for name in standard:
+                if registry.get(name) != standard[name]:
+                    errors.append(f"registry {name}: expected {standard.get(name)}, got {registry.get(name)}")
+            # Every new spelling automatically gets a case, which must have
+            # an independent behavioral assertion in the desktop runner.
+            cases = [*production, *EXTRA]
+        else:
+            if registry != {**production, "env": "env"}:
+                errors.append("sensor module altered the base registry or failed to register")
+            cases = SENSOR
+        for name in cases:
+            if selected and name != selected and not name.startswith(selected + "."):
+                continue
+            count += 1
+            try:
+                r = invoke(variant, name)
+            except subprocess.TimeoutExpired:
+                errors.append(f"{name}: timeout")
+                continue
+            if r.returncode:
+                errors.append(f"{name}: {r.stderr.strip() or r.returncode}")
+                continue
+            passed.add(name)
+            if selected:
+                print("PASS", name)
+    if not count:
+        errors.append(f"unknown case: {selected}")
+    if not selected:
+        missing = set(standard) - passed
+        if missing:
+            errors.append("missing or failed V1.3 cases: " + ", ".join(sorted(missing)))
+        untested = production.keys() - passed
+        if untested:
+            errors.append("untested or failing registrations: " + ", ".join(sorted(untested)))
+        print(f"Commands {len(passed & primary)}/{len(primary)}, V1.3 spellings {len(passed & standard.keys())}/{len(standard)}")
+    for error in errors:
+        print("FAIL", error, file=sys.stderr)
+    print(f"Command cases: {len(passed)}/{count} passed")
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

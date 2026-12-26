@@ -1,0 +1,84 @@
+// One process per case. Link the same Launcher and registry as the board.
+#include "LauncherState.h"
+#include "src/services/Operation.h"
+#include "fake_remote.h"
+using namespace Launcher;
+using CT::Status;
+#define CHECK(condition) do {if(!(condition)){ \
+  fprintf(stderr,"%s:%d expected %s; actual page=%d, SSH=%d, WiFi=%d\n", \
+          __FILE__,__LINE__,#condition,int(page),int(Remote::current),int(Net::state)); \
+  exit(1);}}while(false)
+static void saveAccount(const char *name,const char *login="demo"){
+  Profiles::Login account{};
+  strcpy(account.host,"lab.local");
+  strcpy(account.user,login);
+  strcpy(account.alias,name);
+  strcpy(account.password,"test-only");
+  strcpy(account.finger,Remote::fingerprint());
+  account.port=22;
+  CHECK(Profiles::ssh.put(-1,account));
+}
+static void onlineWifi(){
+  WiFi.on=true;
+  Net::set(Net::Online);
+}
+static void run(const std::string &line,Status expected=Status::Ok){
+  auto result=execCommand(line.c_str());
+  if(result.status!=expected){
+    fprintf(stderr,"expected status=%d, actual=%d\n",int(expected),int(result.status));
+    exit(1);
+  }
+}
+#include "test_settings.h"
+#include "test_network.h"
+#include "test_accounts.h"
+#include "test_engine.h"
+
+int main(int argc,char **argv){
+  CHECK(argc==2);
+  std::string name=argv[1];
+  CHECK(CT::commands.valid());
+  if(name=="--list"){
+    for(size_t i=0;i<CT::commands.count;i++){
+      auto &spec=CT::commands.entries[i];
+      printf("%s %s\n",spec.name,spec.name);
+      std::string words=spec.aliases;
+      while(!words.empty()){
+        auto cut=words.find(' ');
+        printf("%s %s\n",words.substr(0,cut).c_str(),spec.name);
+        if(cut==string::npos)break;
+        words.erase(0,cut+1);
+      }
+    }
+    return 0;
+  }
+  Launcher::begin(nullptr);
+  page=Home;
+  if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name))return 0;
+  struct Case {const char *name;Page from,to;};
+  static const Case navigation[]={
+    {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},
+    {"q",Info,Settings},{"quit",Info,Settings},{"q!",Info,Settings},
+    {"home",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Accounts},
+    {"info",Home,Info},{"key",Accounts,KeyInfo},{"bt",Home,Bluetooth},{"wifi",Home,Wireless},
+    {"tutor",Home,TutorPage},{"vimtutor",Home,TutorPage},
+    {"sleep",Settings,StandbyPage},{"clock",Settings,StandbyPage},{"pin",Home,PinSetup}
+  };
+  for(auto &c:navigation)if(c.name==name){
+    page=c.from;
+    run(name);
+    CHECK(page==c.to);
+    return 0;
+  }
+  if(name=="scroll"){
+    Terminal terminal;
+    terminal.begin();
+    attachLocalTerminal(&terminal);
+    resume=Cable;page=Settings;
+    run(name);
+    CHECK(page==Cable && terminal.inScrollMode());
+    return 0;
+  }
+  fprintf(stderr,"no behavior test for %s\n",argv[1]);
+  return 1;
+}

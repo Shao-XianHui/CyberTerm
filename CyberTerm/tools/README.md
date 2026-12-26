@@ -8,7 +8,9 @@
 |---|---|---|
 | `.\cyberterm.ps1 Init` | 准备微雪源码、Arduino CLI、ESP32 工具链及 Python 环境。仅编译加 -BuildOnly，另备 X5 工具加 -WithX5 | Windows 本机下载和解压 |
 | `.\cyberterm.ps1 Doctor` | 检查开发文件、可选存档哈希、Python 依赖、MinGW 和 RNDIS 地址 | 仅本机，不修改网络 |
-| `.\cyberterm.ps1 Test` | 工具保护测试、编译终端核心并运行 HID、ANSI 和中文测试，有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
+| `.\cyberterm.ps1 Test` | 工具、终端核心、逐命令回归与模拟模块增删验证。有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
+| `.\cyberterm.ps1 Test -Case ssh.timeout` | 只筛选命令测试部分。用 `-Case ssh` 运行整组，省略筛选才统计完整覆盖率 | 桌面模拟，无需设备或 SSH 服务器 |
+| `python.exe -B CyberTerm/tools/release.py --check-v14` | 核对 Build 产物与 ELF，检查镜像和静态 RAM 相比 V1.3 的增幅均不超过 5% | 只读检查，不发布 |
 | `.\cyberterm.ps1 SshTest` | 包含 Test，再用模拟的屏和按键驱动固件中的 SSH 客户端与本机测试服务器通信 | Windows x64，首次下载校验 MSYS2 测试库。测试只监听 127.0.0.1 |
 | `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |

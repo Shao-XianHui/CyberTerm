@@ -13,7 +13,12 @@ using std::string;
 using std::mutex;
 using std::deque;
 using std::lock_guard;
+#ifdef CT_FAKE_TIME
+inline unsigned fakeTime=100;
+inline unsigned millis(){return fakeTime;}
+#else
 inline unsigned millis(){return GetTickCount();}
+#endif
 inline uint32_t micros(){return millis()*1000U;}
 using TickType_t=unsigned;
 inline void vTaskDelay(unsigned n){Sleep(n);}
@@ -63,7 +68,8 @@ struct MockWiFi{
  void setAutoReconnect(bool){}
  void setScanTimeout(int){}
  int scanNetworks(bool,bool,bool,int){return -1;}
- int scanComplete(){return 1;}
+ int scanResult=1;
+ int scanComplete(){return scanResult;}
  int encryptionType(int){return WIFI_AUTH_WPA2_PSK;}
  string SSID(int){return "loopback";}
  void setMinSecurity(int){}

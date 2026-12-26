@@ -6,6 +6,7 @@ param(
     [string]$Python,
     [switch]$WithX5,
     [switch]$BuildOnly,
+    [string]$Case,
     [string]$Version,
     [string]$Port
 )
@@ -14,6 +15,7 @@ $oldPath=$env:Path
 $savedTemp=@{}
 Push-Location $PSScriptRoot
 try {
+    if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
     if (($Action -eq 'Release') -ne [bool]$Version) { throw 'Use -Version only with Release, e.g. Release -Version V0.6' }
     if (($Action -eq 'FlashDirect') -ne [bool]$Port) { throw 'Use -Port only with FlashDirect, e.g. FlashDirect -Port COM11' }
@@ -91,7 +93,7 @@ try {
             & wsl.exe -d Ubuntu -- python3 CyberTerm/tests/capture_top.py
             if ($LASTEXITCODE) { throw 'Ubuntu capture failed' }
         }
-        & .\CyberTerm\tests\test.ps1
+        & .\CyberTerm\tests\test.ps1 -Python $Python -Case $Case
         if ($Action -eq 'SshTest') {
             & .\CyberTerm\tests\ssh\test.ps1 -Python $Python
         }

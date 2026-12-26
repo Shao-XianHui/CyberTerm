@@ -11,21 +11,21 @@
 // Waveshare ESP32-S3-RLCD-4.2 battery ADC (ADC1_CH3, 1:3 voltage divider, 3.0V-4.12V).
 namespace Battery {
 static constexpr int LowThreshold = 15;
-static bool inited,present,changed,lowAlert,lowAlerted;
-static int pct=-1,lastReportedPct=-1;
-static unsigned millivolts;
-static uint32_t lastSample;
-static char labelText[8]="";
-static unsigned samples[8];
-static uint8_t sampleCount,sampleIdx;
+inline bool inited,present,changed,lowAlert,lowAlerted;
+inline int pct=-1,lastReportedPct=-1;
+inline unsigned millivolts;
+inline uint32_t lastSample;
+inline char labelText[8]="";
+inline unsigned samples[8];
+inline uint8_t sampleCount,sampleIdx;
 
 #ifdef ARDUINO_ARCH_ESP32
-static adc_oneshot_unit_handle_t unitHandle;
-static adc_cali_handle_t caliHandle;
-static bool caliOk;
+inline adc_oneshot_unit_handle_t unitHandle;
+inline adc_cali_handle_t caliHandle;
+inline bool caliOk;
 #endif
 
-static void updateState(unsigned mv){
+inline void updateState(unsigned mv){
   millivolts=mv;
   // Below 2.5V indicates USB-only power without a connected LiPo battery.
   bool hasBat=(mv>=2500 && mv<=4600);
@@ -52,7 +52,7 @@ static void updateState(unsigned mv){
   }
 }
 
-static unsigned readRawMv(){
+inline unsigned readRawMv(){
 #ifdef ARDUINO_ARCH_ESP32
   if(!unitHandle)return 0;
   int raw=0,mv=0;

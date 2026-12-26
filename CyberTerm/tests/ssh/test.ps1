@@ -22,8 +22,9 @@ try {
     $src='../../../CyberTerm/firmware/CyberTerm'
     $tests='../../../CyberTerm/tests/ssh'
     $objects=Get-ChildItem -LiteralPath "$src/src/vterm" -Filter '*.c' | ForEach-Object { "../CyberTerm-host/$($_.BaseName).o" }
+    $modules = @(Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' | ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) })
     # Relative paths prevent MinGW from misreading non-ASCII folder names.
-    & g++.exe -std=c++17 -O1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Remote.cpp" @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+    & g++.exe -std=c++17 -O1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
     if ($LASTEXITCODE) { throw 'SSH test client compilation failed' }
     & $Python -B -X utf8 "$tests/server.py"
     if ($LASTEXITCODE) { throw 'SSH loopback test failed' }

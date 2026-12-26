@@ -1,3 +1,4 @@
+param([string]$Python='python.exe',[string]$Case)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot\..\..").Path
 $src="$root\CyberTerm\firmware\CyberTerm\src\vterm"
@@ -30,6 +31,7 @@ try {
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & .\console_test.exe
     if ($LASTEXITCODE) { throw 'Test failed' }
+    & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects
 } finally {
     foreach ($key in $savedGccTemp.Keys) {
         [Environment]::SetEnvironmentVariable($key,$savedGccTemp[$key])

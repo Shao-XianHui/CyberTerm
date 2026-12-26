@@ -79,9 +79,18 @@ def build_metrics(image):
     return totals
 
 
+def check_v14_budget(size, ram):
+    """Compare like-for-like with the published V1.3 application, never the ELF size."""
+    for metric, actual, baseline in (("Image", size, 1_935_360), ("Static RAM", ram, 89_368)):
+        limit = baseline * 105 // 100
+        ct.check(0 < actual <= limit, f"{metric}: {actual} B outside V1.4 budget (max {limit} B)")
+
+
 def publish(folder, v, image, program, ram, day):
     doc, last, previous = check_table(folder)
     key = version_key(v)
+    if key == (1, 4, 0):
+        check_v14_budget(len(image), ram)
     ct.check(last is None or key > last, "Choose a newer version. Published files are immutable.")
     entry = row(v, day, image, program, ram, previous)
     updated = doc.replace(END, entry + "\n" + END)
@@ -107,10 +116,18 @@ def publish(folder, v, image, program, ram, day):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--version")
+    mode.add_argument("--check-v14", action="store_true", help="Check a local V1.4 candidate without publishing")
     args = parser.parse_args()
     try:
-        if args.version:
+        if args.check_v14:
+            app = ct.application()
+            program, ram = build_metrics(app)
+            check_v14_budget(len(app), ram)
+            print(f"V1.4 budget OK: image {len(app)} B, program {program} B, static RAM {ram} B")
+            print(f"SHA256 {ct.digest(app)}")
+        elif args.version:
             version_key(args.version)
             app = ct.application()
             publish(OUT, args.version, app, *build_metrics(app), date.today())

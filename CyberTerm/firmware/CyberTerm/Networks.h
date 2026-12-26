@@ -6,11 +6,11 @@
 namespace Net {
 enum State { Off, Idle, Scanning, Joining, Online, Retry };
 enum Event { None, Joined, Failed, Lost };
-static State state=Off;
-static bool changed=true,manual=false,enabled=true,saved=false;
-static int next=0;
-static uint32_t since;
-static char ssid[33]{},pending[64]{};
+inline State state=Off;
+inline bool changed=true,manual=false,enabled=true,saved=false;
+inline int next=0;
+inline uint32_t since;
+inline char ssid[33]{},pending[64]{};
 inline bool online(){return state==Online;}
 inline const char *status(){
   switch(state){

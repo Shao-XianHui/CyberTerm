@@ -2,7 +2,7 @@
 #include "src/vterm/vterm.h"
 static unsigned cellReads;
 #define vterm_screen_get_cell(...) (++cellReads, vterm_screen_get_cell(__VA_ARGS__))
-#include "Launcher.cpp"
+#include "LauncherState.h"
 #undef vterm_screen_get_cell
 #include "SerialKeys.h"
 #include "io_test.h"
@@ -74,7 +74,7 @@ int main(int argc,char **argv){
   Profiles::db.bytes.erase("tut1");
   Launcher::page=Splash;splashShown=false;
   Launcher::begin(nullptr);
-  draw(&screen);assert(screen.text.find("CyberTermV1.3")!=string::npos);
+  draw(&screen);assert(screen.text.find("CyberTermV1.4")!=string::npos);
   tap(30);poll();assert(page==Splash);
   since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
   draw(&screen);assert(screen.text.find("OPERATOR BRIEFING")!=string::npos);
@@ -173,7 +173,11 @@ int main(int argc,char **argv){
   tap(40);assert(page==Accounts);
   tap(12);assert(page==Details);draw(&screen);
   assert(screen.text.find("loopback-only")==string::npos && screen.text.find("127.0.0.1")!=string::npos);
-  tap(40);waitFor(Shell);
+  // Exercise the public Vi entry with the saved account, through real libssh.
+  key(0,0,':');typeText("alias 1 local-fixture");tap(40);
+  assert(Profiles::accountByAlias("local-fixture")==0);
+  key(0,0,':');typeText("ssh local-fixture");tap(40);
+  waitFor(Shell);
   keyboardLost();waitFor(Notice);
   assert(!remote && Remote::phase()==Remote::Idle && !liveBuffers);
   tap(40);tap(40);waitFor(Notice);

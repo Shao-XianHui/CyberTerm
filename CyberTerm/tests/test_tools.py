@@ -11,6 +11,14 @@ import ct
 
 
 class Tools(unittest.TestCase):
+    def test_v14_budget(self):
+        import release
+        release.check_v14_budget(2_032_128, 93_836)
+        with self.assertRaisesRegex(RuntimeError, "Image"):
+            release.check_v14_budget(2_032_129, 89_368)
+        with self.assertRaisesRegex(RuntimeError, "Static RAM"):
+            release.check_v14_budget(1_935_360, 93_837)
+
     def test_offline_plan_has_no_lab_identifiers(self):
         with patch.object(ct, "application", return_value=b"test"), patch("sys.stdout", new_callable=io.StringIO) as output:
             ct.main("plan")

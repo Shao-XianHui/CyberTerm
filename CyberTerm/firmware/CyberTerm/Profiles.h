@@ -139,8 +139,8 @@ struct PinRecord {
   ~PinRecord(){wipe(salt,sizeof salt);wipe(hash,sizeof hash);}
 };
 
-static Preferences db;
-static bool ready,damaged,pinCached;
+inline Preferences db;
+inline bool ready,damaged,pinCached;
 
 template<class T> struct Sealed {
   uint8_t iv[12],tag[16],data[sizeof(T)];
@@ -248,8 +248,8 @@ public:
     load();return true;
   }
 };
-static List<Wifi,6,'w','1'> wifi;
-static List<Login,16,'s','2'> ssh;
+inline List<Wifi,6,'w','1'> wifi;
+inline List<Login,16,'s','2'> ssh;
 
 inline void migrateSshV1(){
   if(!ready)return;

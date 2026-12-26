@@ -11,32 +11,32 @@
 namespace Tutor {
 enum Result { Stay, ExitHome, ExitWifi };
 
-static int stage=0; // 0=Briefing, 1..5=Interactive Trials, 6=Graduation
+inline int stage=0; // 0=Briefing, 1..5=Interactive Trials, 6=Graduation
 // Trial 1: Navigate (j/k -> core-03, G -> bottom, g -> top)
-static int t1Row=0;
-static bool t1HitMid=false,t1HitBot=false,t1HitTop=false;
+inline int t1Row=0;
+inline bool t1HitMid=false,t1HitBot=false,t1HitTop=false;
 // Trial 2: Breach & Retreat (l/Enter -> inspect, h/q -> back)
-static bool t2Opened=false,t2Done=false;
+inline bool t2Opened=false,t2Done=false;
 // Trial 3: Command Deck (:open or :next)
-static bool t3CmdOpen=false,t3Unlocked=false;
-static Field t3Field;
+inline bool t3CmdOpen=false,t3Unlocked=false;
+inline Field t3Field;
 // Trial 4: Surgical Edit (mars-base CORRUPT -> mars-base)
-static Field t4Field;
-static bool t4UsedCtrlW=false,t4Done=false;
+inline Field t4Field;
+inline bool t4UsedCtrlW=false,t4Done=false;
 // Trial 5: Time Travel (scroll & /ALERT search + G snap bottom)
 static constexpr int t5Lines=28;
 static constexpr int t5Vis=6;
-static int t5Top=t5Lines-t5Vis;
-static bool t5Searching=false,t5Found=false,t5Done=false;
-static int t5MatchRow=-1;
-static Field t5Search;
+inline int t5Top=t5Lines-t5Vis;
+inline bool t5Searching=false,t5Found=false,t5Done=false;
+inline int t5MatchRow=-1;
+inline Field t5Search;
 // Shared feedback banner
-static char feedback[60]{};
+inline char feedback[60]{};
 
-static bool isPlain(uint8_t m){return !(m&0x77);}
-static bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
+inline bool isPlain(uint8_t m){return !(m&0x77);}
+inline bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
 
-static const char *t5LogLine(int idx){
+inline const char *t5LogLine(int idx){
   static const char *const logs[t5Lines]={
     "01 [BOOT] RLCD 400x300 ST7305 OK",
     "02 [BOOT] PSRAM 8192 KiB verified",
@@ -70,7 +70,7 @@ static const char *t5LogLine(int idx){
   return (idx>=0 && idx<t5Lines)?logs[idx]:"";
 }
 
-static bool containsNoCase(const char *hay,const char *needle){
+inline bool containsNoCase(const char *hay,const char *needle){
   if(!needle || !*needle)return false;
   size_t nl=strlen(needle);
   for(const char *p=hay;*p;++p){
@@ -91,9 +91,9 @@ inline void start(){
   feedback[0]=0;
 }
 
-static void setFeedback(const char *s){strlcpy(feedback,s,sizeof feedback);}
+inline void setFeedback(const char *s){strlcpy(feedback,s,sizeof feedback);}
 
-static void advanceStage(){
+inline void advanceStage(){
   if(stage<6){
     ++stage;
     feedback[0]=0;
@@ -255,7 +255,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
   return Stay;
 }
 
-static void drawProgress(U8G2 *g,int step,const char *name){
+inline void drawProgress(U8G2 *g,int step,const char *name){
   // Header bar with visual 6-block progress gauge.
   g->drawBox(0,0,400,26);
   g->setDrawColor(0);
@@ -273,7 +273,7 @@ static void drawProgress(U8G2 *g,int step,const char *name){
   g->setDrawColor(1);
 }
 
-static void drawLabel(U8G2 *g,int y,const char *s,bool inv=false){
+inline void drawLabel(U8G2 *g,int y,const char *s,bool inv=false){
   if(inv){g->drawBox(8,y-14,384,19);g->setDrawColor(0);}
   g->setFont(inv?u8g2_font_8x13B_tf:u8g2_font_8x13_tf);
   g->drawStr(16,y,s);

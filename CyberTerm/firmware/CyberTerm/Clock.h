@@ -10,18 +10,18 @@
 // Asynchronous SNTP clock (UTC+8, 24-hour HH:mm). Never writes NVS and never
 // blocks UI, keyboard, Wi-Fi, or SSH. Shows "--:--" until the first valid sync.
 namespace Clock {
-static bool synced=false,started=false,changed=false;
-static int lastMinute=-1;
-static char label[6]="--:--";
-static uint32_t lastRetryAt=0;
+inline bool synced=false,started=false,changed=false;
+inline int lastMinute=-1;
+inline char label[6]="--:--";
+inline uint32_t lastRetryAt=0;
 
 inline const char *text(){return label;}
 inline bool isSynced(){return synced;}
 inline bool consumeChanged(){bool v=changed;changed=false;return v;}
 
 #ifdef ARDUINO_ARCH_ESP32
-static volatile bool syncNotified=false;
-static void onTimeSync(struct timeval *){syncNotified=true;}
+inline volatile bool syncNotified=false;
+inline void onTimeSync(struct timeval *){syncNotified=true;}
 
 inline void configure(){
   if(started)return;
@@ -47,10 +47,10 @@ inline bool currentLocal(struct tm &out){
 }
 #else
 // Host simulation hooks for offline verification (no wall-clock dependency).
-static bool simSynced=false;
-static time_t simEpoch=0;
-static uint32_t simBaseMs=0;
-static unsigned startCalls=0,restartCalls=0;
+inline bool simSynced=false;
+inline time_t simEpoch=0;
+inline uint32_t simBaseMs=0;
+inline unsigned startCalls=0,restartCalls=0;
 inline void simReset(){
   synced=started=changed=simSynced=false;
   lastMinute=-1;strcpy(label,"--:--");
