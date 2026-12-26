@@ -3,11 +3,12 @@
 #include "../command/Engine.h"
 
 namespace CT::Options {
-enum class Key : uint8_t { Summary, Idle, Standby, Sound, WifiMode, BleMode };
+enum class Key : uint8_t { Summary, Idle, Standby, Sound, Language, Hostname, WifiMode, BleMode };
 constexpr int Query=-1;
 struct Change {
   Key key;
   int value=Query;
+  const char *text=nullptr; // Borrowed only during synchronous submission.
 };
 inline constexpr uint8_t minutes[]={0,3,5,10,15};
 
@@ -16,6 +17,7 @@ inline Result parse(const char *arg,Origin source,Change &out){
   struct Entry {const char *word;Change change;};
   static constexpr Entry entries[]={
     {"",{Key::Summary}},{"idle?",{Key::Idle}},{"standby?",{Key::Standby}},
+    {"language?",{Key::Language}},{"hostname?",{Key::Hostname}},
     {"sound?",{Key::Sound}},{"wifimode?",{Key::WifiMode}},{"blemode?",{Key::BleMode}},
     {"idle=0",{Key::Idle,0}},{"idle=3",{Key::Idle,3}},{"idle=5",{Key::Idle,5}},
     {"idle=10",{Key::Idle,10}},{"idle=15",{Key::Idle,15}},
@@ -31,6 +33,18 @@ inline Result parse(const char *arg,Origin source,Change &out){
        (c.key!=Key::Idle && c.key!=Key::Standby && c.key!=Key::Sound)))
       return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
     out=c;
+    return {};
+  }
+  if(!strncmp(arg,"language=",9)){
+    I18n::Language lang;
+    if(!I18n::parse(arg+9,lang))return {Status::Invalid,CT_TEXT(UnsupportedLanguage)};
+    out={Key::Language,int(lang)};
+    return {};
+  }
+  if(!strncmp(arg,"hostname=",9)){
+    if(source==Origin::Script)return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
+    if(!arg[9])return {Status::Invalid,CT_TEXT(DeviceNameRules)};
+    out={Key::Hostname,0,arg+9};
     return {};
   }
   if(!strncmp(arg,"idle",4))return {Status::Invalid,CT_TEXT(HelpIdle)};

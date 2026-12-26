@@ -143,12 +143,13 @@ static Result applyOption(const CT::Options::Change &change,CT::Origin source){
   const bool write=change.value!=CT::Options::Query;
   const bool persist=source!=CT::Origin::Script;
   const auto value=uint8_t(change.value);
-  static char summary[40];
+  static char summary[96];
   auto style=[](){return stbStyle?"blank":"clock";};
   switch(change.key){
     case Key::Summary:
-      snprintf(summary,sizeof summary,"idle=%u standby=%s %s",unsigned(idleMin),style(),
-               Sound::isEnabled()?"sound":"nosound");
+      snprintf(summary,sizeof summary,"idle=%u standby=%s %s language=%s hostname=%s",
+               unsigned(idleMin),style(),Sound::isEnabled()?"sound":"nosound",
+               CT::I18n::locale(CT::I18n::language()),CT::Identity::name());
       break;
     case Key::Idle:
       if(write){

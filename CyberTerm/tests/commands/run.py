@@ -11,7 +11,7 @@ BASE = {
     "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
 }
 EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
-         "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
+         "set.identity", "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
          "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
          "pin.denied", "lock.unset", "engine.bounds", "engine.collision", "engine.events",

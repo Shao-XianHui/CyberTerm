@@ -132,6 +132,10 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
         plan.hasSound = true;
         plan.soundOn = sound ? !strcmp(arg, "on") : change.value != 0;
       } else if (!setting) plan.hasLanguage = true;
+      else if (change.key == Options::Key::Language) {
+        plan.hasLanguage = true;
+        plan.lang = I18n::Language(change.value);
+      }
       else if (change.key == Options::Key::Idle) plan.idle = change.value;
       else if (change.key == Options::Key::Standby) plan.standby = change.value;
     } else if (!strcmp(verb, "ssh")) {

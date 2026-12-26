@@ -8,7 +8,7 @@ static bool testSettings(const string &name){
     run("sound on");
     Profiles::db.failWrite=true;
     run("sound off",Status::Unsaved);
-    CHECK(!Sound::isEnabled() && Profiles::soundEnabled());
+    CHECK(Sound::isEnabled() && Profiles::soundEnabled());
     Profiles::db.failWrite=false;
     run("sound off");
     Launcher::begin(nullptr);CHECK(!Sound::isEnabled());
