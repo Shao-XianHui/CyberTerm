@@ -2,6 +2,7 @@
 #include "LauncherState.h"
 #include "src/services/Operation.h"
 #include "fake_remote.h"
+#include <vector>
 using namespace Launcher;
 using CT::Status;
 #define CHECK(condition) do {if(!(condition)){ \
@@ -49,6 +50,28 @@ int main(int argc,char **argv){
   CHECK(argc==2);
   std::string name=argv[1];
   CHECK(CT::commands.valid());
+  if(name=="--resolve"){
+    // Replace only the handler and policy. Exercise the production resolver
+    // for every spelling without triggering UI, storage or network actions.
+    auto &r=CT::commands;
+    std::vector<CT::CommandSpec> entries(r.entries,r.entries+r.count);
+    for(auto &spec:entries){
+      spec.policy=CT::ScriptAllowed;
+      spec.execute=[](const CT::Request &req,const CT::Context &)->CT::Result{
+        return {Status::Ok,req.name};
+      };
+    }
+    CT::Registry probe{entries.data(),entries.size()};
+    char input[32];
+    while(scanf("%31s",input)==1){
+      for(auto origin:{CT::Origin::Vi,CT::Origin::Shell,CT::Origin::Menu,CT::Origin::Script}){
+        auto result=probe.parse(input,{},origin);
+        printf("%s ",result.ok()?result.message:result.status==Status::Unknown?"-":"!");
+      }
+      puts("");
+    }
+    return 0;
+  }
   if(name=="--list"){
     for(size_t i=0;i<CT::commands.count;i++){
       auto &spec=CT::commands.entries[i];

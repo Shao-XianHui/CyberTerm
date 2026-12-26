@@ -504,7 +504,7 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-Error removePath(const char *relPath,uint32_t expected) {
+Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
@@ -534,6 +534,7 @@ Error removePath(const char *relPath,uint32_t expected) {
     }
     closedir(dir);
     if (hasChild) return Error::NotEmpty;
+    if(checkOnly)return Error::Ok;
     if (rmdir(full) != 0) {
       if (sdmmc_get_status(sCard) != ESP_OK) {
         unmount();
@@ -543,6 +544,7 @@ Error removePath(const char *relPath,uint32_t expected) {
     }
     return Error::Ok;
   }
+  if(checkOnly)return Error::NotDir;
   if (unlink(full) != 0) {
     if (sdmmc_get_status(sCard) != ESP_OK) {
       unmount();
@@ -822,7 +824,7 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-Error removePath(const char *relPath,uint32_t expected) {
+Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
   Error m = ensureMounted();
@@ -830,6 +832,7 @@ Error removePath(const char *relPath,uint32_t expected) {
   if(expected!=generation)return Error::NoCard;
   auto fit = sSim.files.find(norm);
   if (fit != sSim.files.end()) {
+    if(checkOnly)return Error::NotDir;
     sSim.files.erase(fit);
     return Error::Ok;
   }
@@ -844,7 +847,7 @@ Error removePath(const char *relPath,uint32_t expected) {
     if (kv.first.size() > prefix.size() && kv.first.compare(0, prefix.size(), prefix) == 0)
       return Error::NotEmpty;
   }
-  sSim.dirs.erase(dit);
+  if(!checkOnly)sSim.dirs.erase(dit);
   return Error::Ok;
 }
 

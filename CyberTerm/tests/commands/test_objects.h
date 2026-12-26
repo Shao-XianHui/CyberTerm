@@ -71,6 +71,36 @@ static bool testObjects(const string &name){
     onlineWifi();saveAccount("a","a");saveAccount("b","b");
     openFakeSsh("a");openFakeSsh("b");key(69,0,0);run("ps");CHECK(page==Sessions);
     viText("2G50%\r");CHECK(page==Shell && fgSlot==0);
+  }else if(name=="objects.safety"){
+    sdSetupHome();saveAccount("1");run("rm 1",Status::Invalid);
+    run("rm ./1",Status::Confirm);run("clock");wakeKey();viText("y");
+    CHECK(page==Home && Profiles::ssh.count==1);
+    run("ct");viText("10");keyboardLost();viText("dd");CHECK(page==Forget);
+    key(69,0,0);viText("y");CHECK(Profiles::ssh.count==1);
+    run("mkdir team");run("cd team");run("mkdir same");
+    run("mv /1 same");run("rm same",Status::Denied);
+    run("rm ..",Status::Invalid);run("rm /",Status::Invalid);
+    run("sd");run("mkdir -p bad",Status::Invalid);
+    run("mkdir team");run("cd team");run("touch same");
+    run("rm same",Status::Confirm);run("clock");wakeKey();viText("y");
+    CHECK(S::sim().files.count("team/same")==1 && Profiles::ssh.count==1);
+    run("rm same",Status::Confirm);S::sim().inserted=false;fakeTime+=500;poll();
+    CHECK(page==Accounts && S::sim().files.count("team/same"));
+    run("cd /");run("mkdir a12345678901234567890123");
+    string path;
+    for(int i=0;i<4;i++){
+      path+="/a12345678901234567890123";
+      if(i)run("mkdir "+path);
+    }
+    run("cd "+path);CHECK(execCommand("pwd").message==path);
+    CHECK(execCommand(("cd /"+string(128,'/')).c_str()).status!=Status::Ok);
+    CHECK(execCommand("pwd").message==path);
+    S::sim().inserted=true;S::simMkdir("目录");S::simPut("目录/中文.txt","ok");
+    run("sd /目录");U8G2 screen;draw(&screen);
+    CHECK(screen.text.find("SD  /目录")!=string::npos && screen.text.find("中文.txt")!=string::npos);
+    viText("dd");draw(&screen);CHECK(screen.text.find("目录/中文.txt")!=string::npos);
+    viText("n");S::sim().dirs.erase("目录");
+    run("ct");run("sd");CHECK(!*sdDir && *hint);
   }else if(name=="objects.ssh"){
     sdSetupHome();onlineWifi();saveAccount("prod");
     run("mkdir work");run("mv prod work");run("cd work");

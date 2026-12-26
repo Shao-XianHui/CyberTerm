@@ -10,7 +10,7 @@ BASE = {
     "bt": [], "wifi": [], "tutor": ["vimtutor"], "clock": ["sleep"],
     "lock": [], "pin": [], "alias": [], "ssh": ["connect"], "add": ["new"], "del": ["rm"],
 }
-EXTRA = ["backup.compat", "backup.power", "objects.count", "objects.viewer", "objects.sessions", "objects.shell", "objects.ssh", "tree.paths", "tree.capacity", "tree.power", "sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
+EXTRA = ["objects.safety", "backup.compat", "backup.power", "objects.count", "objects.viewer", "objects.sessions", "objects.shell", "objects.ssh", "tree.paths", "tree.capacity", "tree.power", "sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.conflict",
          "set.identity", "set.bounds", "set.menu", "set.script", "set.ssh", "set.pc", "set.storage",
          "del.reorder", "del.cancel", "wifi.cancel", "wifi.join", "bt.confirm",
          "ssh.cancel", "ssh.timeout", "ssh.changed", "ssh.locked", "ssh.offline",
@@ -40,6 +40,24 @@ def invoke(variant, name):
                           text=True, capture_output=True, timeout=15)
 
 
+def check_matrix(registry):
+    matrix = Path(__file__).resolve().parents[3] / "docs/V1.9.3命令兼容矩阵.md"
+    rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
+            if line.startswith("|")][2:]
+    words = [row[0] for row in rows]
+    assert len(words) == len(set(words)) == 179
+    assert set(words) == {word[:n] for word in registry for n in range(1, len(word)+1)}
+    result = subprocess.run([str(Path("commands-standard.exe").resolve()), "--resolve"],
+                            input="\n".join(words), capture_output=True, text=True, check=True)
+    assert len(result.stdout.splitlines()) == len(rows)
+    for row, output in zip(rows, result.stdout.splitlines()):
+        exact, interactive = row[-2:]
+        exact = "-" if exact == "—" else exact
+        interactive = "-" if interactive == "—" else "!" if "/" in interactive else interactive
+        assert output.split() == [interactive, interactive, exact, exact], (row, output)
+    print("PASS 179 spellings x Vi, Shell, Menu and Script resolution")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", default="")
@@ -57,6 +75,7 @@ def main():
         registry = dict(line.split() for line in listing.stdout.splitlines())
         if variant == "standard":
             production = registry
+            check_matrix(registry)
             primary = set(production.values())
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):

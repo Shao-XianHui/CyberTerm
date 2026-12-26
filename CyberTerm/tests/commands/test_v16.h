@@ -28,7 +28,7 @@ static bool testV16(const std::string &name) {
     run(name);
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
-    CHECK(scr.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
+    CHECK(scr.find("CyberTerm " CT_VERSION " Local Shell") != std::string::npos);
     CHECK(scr.find("ct:/>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
@@ -54,7 +54,7 @@ static bool testV16(const std::string &name) {
     // Continuous command execution preserves multi-line output and stays in shell.
     CHECK(execShellLine("version").ok());
     CHECK(page == LocalShellPage);
-    CHECK(shellScreenText().find("V1.9.2 ") != std::string::npos);
+    CHECK(shellScreenText().find(CT_VERSION " ") != std::string::npos);
 
     CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
     CHECK(execShellLine("ls").ok());
@@ -137,11 +137,11 @@ static bool testV16(const std::string &name) {
     feedPc(sk, ":shell\r");
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
-    CHECK(intro.find("CyberTerm V1.9.2 Local Shell") != std::string::npos);
+    CHECK(intro.find("CyberTerm " CT_VERSION " Local Shell") != std::string::npos);
     CHECK(intro.find("ct:/> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
-    CHECK(out.find("V1.9.2 ") != std::string::npos);
+    CHECK(out.find(CT_VERSION " ") != std::string::npos);
     CHECK(out.find("ct:/> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
@@ -227,8 +227,7 @@ static bool testV16(const std::string &name) {
     run("sdrm missing.txt", Status::Failed);
     // Non-empty directory must NOT be deleted.
     auto r = execCommand("sdrm /cyberterm/nonempty");
-    CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
-    key(28, 0, 'y');
+    CHECK(r.status == Status::Failed && page == Home);
     CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/nonempty") == 1);
     CHECK(strstr(hint, "not empty") != nullptr);
     // Empty directory can be deleted.
@@ -348,9 +347,9 @@ static bool testV16(const std::string &name) {
   } else if (name == "engine.abbrev") {
     // Unambiguous prefix resolves directly to the single matching command.
     auto r1 = execCommand("ver");
-    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.9.2 ") == r1.message);
+    CHECK(r1.ok() && r1.message && strstr(r1.message, CT_VERSION " ") == r1.message);
     auto r2 = execCommand("ve");
-    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.9.2 ") == r2.message);
+    CHECK(r2.ok() && r2.message && strstr(r2.message, CT_VERSION " ") == r2.message);
     // Exact match always wins over prefix collisions (e.g. 'h' -> help, not ambiguous with home; 'sd' -> sd, not sdrm).
     page = Home;
     run("h");
@@ -376,7 +375,7 @@ static bool testV16(const std::string &name) {
     page = Home;
     run("shell");
     CHECK(execShellLine("ve").ok());
-    CHECK(shellScreenText().find("V1.9.2 ") != std::string::npos);
+    CHECK(shellScreenText().find(CT_VERSION " ") != std::string::npos);
     CHECK(execShellLine("intro").ok() && page==LocalShellPage);
     CHECK(shellScreenText().find("tutor to practice")!=std::string::npos);
     CHECK(execShellLine("w").status==Status::Unknown);

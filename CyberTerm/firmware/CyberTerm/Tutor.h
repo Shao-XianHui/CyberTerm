@@ -127,6 +127,18 @@ inline Result key(uint8_t k,uint8_t m,char c){
     return Stay;
   }
 
+  if(stage==1){
+    int n=0;
+    auto action=prefix.number(k,m,c,n);
+    using M=Vi::Prefix::Motion;
+    if(action!=M::None){
+      if(action==M::Line || action==M::Percent || action==M::Move){
+        t1Row=Vi::clamp(action==M::Line?n-1:action==M::Move?t1Row+n:(n*5+99)/100-1,5);
+        if(t1Row==2){t1HitMid=true;setFeedback(CT_TEXT(TutorJumpLast));}
+      }else if(action==M::Overflow || action==M::Invalid)setFeedback(CT_TEXT(CountInvalid));
+      return Stay;
+    }
+  }
   if(!t5Searching && (stage==1 || stage==5 || stage==6)){
     auto action=prefix.feed(k,m,c,true,false);
     if(action==Vi::Action::Consumed)return Stay;
@@ -183,7 +195,7 @@ inline Result key(uint8_t k,uint8_t m,char c){
       }
       if(!t2Opened){
         if(k==41){Sound::play(Sound::Back);return ExitHome;}
-        if(k==79 || (isPlain(m) && k==15)){
+        if(enter || k==79 || (isPlain(m) && k==15)){
           t2Opened=true;Sound::play(Sound::Confirm);
           setFeedback(CT_TEXT(TutorReturnList));
         }else if(isPlain(m) && k==20){Sound::play(Sound::Back);return ExitHome;}
@@ -375,13 +387,14 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
         drawLabel(g,170,CT_TEXT(TutorEditAndCancel));
         help=CT_TEXT(TutorEditKeys);
       }else if(t2Opened){
-        drawLabel(g,86,"x5-lab",true);
+        drawLabel(g,86,"CT  /work",true);
+        drawLabel(g,104,"../    x5-lab");
         drawLabel(g,120,CT_TEXT(TutorHost));
         drawLabel(g,144,CT_TEXT(TutorUser));
         drawLabel(g,168,CT_TEXT(TutorPort));
         help=CT_TEXT(TutorDetailKeys);
       }else{
-        drawLabel(g,87,removed?CT_TEXT(TutorNoSavedLogins):"x5-lab       demo@lab.example",true);
+        drawLabel(g,87,!t2Done?"CT  /    work/":removed?CT_TEXT(TutorNoSavedLogins):"x5-lab       demo@lab.example",true);
         drawLabel(g,131,!t2Done?CT_TEXT(TutorOpenDetails):
                     confirming?CT_TEXT(TutorDeletePrompt):
                     removed?CT_TEXT(TutorDeleted):
@@ -447,10 +460,10 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
     case 6:{
       drawLabel(g,48, CT_TEXT(TutorReferenceMove));
       drawLabel(g,70, CT_TEXT(TutorReferenceEdit));
-      drawLabel(g,92, CT_TEXT(TutorReferenceSearch));
-      drawLabel(g,114,CT_TEXT(TutorReferenceMenu));
+      drawLabel(g,92, CT_TEXT(TutorCount));
+      drawLabel(g,114,CT_TEXT(TutorDomains));
       drawLabel(g,136,CT_TEXT(TutorTerminalInput));
-      drawLabel(g,155,CT_TEXT(TutorLocalCommands));
+      drawLabel(g,155,CT_TEXT(TutorAlias));
       g->drawHLine(16,166,368);
       drawLabel(g,186,CT_TEXT(TutorHome),exitRow==0);
       drawLabel(g,207,CT_TEXT(TutorSetUpWiFi),exitRow==1);
@@ -475,7 +488,9 @@ inline void draw(U8G2 *g,const char *inputText,const char *wifiText){
     g->drawBox(18+8*col,279,8,2);
     g->setDrawColor(1);
   }else{
-    if(prefix.pending)help=prefix.pending=='g'?CT_TEXT(TutorFirstPending):CT_TEXT(TutorDeletePending);
+    char digits[8];
+    if(prefix.count){snprintf(digits,sizeof digits,"%u",prefix.count);help=digits;}
+    else if(prefix.pending)help=prefix.pending=='g'?CT_TEXT(TutorFirstPending):CT_TEXT(TutorDeletePending);
     g->drawHLine(10,256,380);
     g->setFont(u8g2_font_6x10_tf);
     CT::Text::draw(g,16,276,help,368);

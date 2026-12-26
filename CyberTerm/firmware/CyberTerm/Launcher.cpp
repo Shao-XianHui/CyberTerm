@@ -280,6 +280,10 @@ static void setStandbyPower(bool slow){
 }
 static void go(Page p);
 static void enterStandby(Page ret){
+  if(ret==Forget)ret=deleteReturn;
+  if(ret==SdDeleteConfirm)ret=sdDeleteReturn;
+  if(ret==BackupSavePage || ret==BackupLoadPage)ret=backupReturn;
+  if(ret==ScriptConfirm){scriptPlan.clear();scriptOp.update(scriptOp.serial,Status::Cancelled);ret=scriptReturn;}
   standbyReturn=ret;
   setStandbyPower(true);
   go(StandbyPage);
@@ -323,6 +327,8 @@ static void emitPcPinPrompt(){
 }
 static void startPinLock(Page target){
   pcFeedback.clear();
+  if(target==Forget)target=deleteReturn;
+  if(target==SdDeleteConfirm)target=sdDeleteReturn;
   unlockTarget=target;
   secret.clear();
   go(PinUnlock);
@@ -611,6 +617,8 @@ static Result connect(){
   if(alias.text[0]){
     int existing=Profiles::accountByAlias(alias.text);
     int self=Profiles::account(host.text,number,user.text);
+    int dir=self<0?ctDir:T::parent(T::leaf(Profiles::ssh.slot(self)));
+    if(T::group(T::resolve(dir,alias.text)))return {Status::Invalid,CT_TEXT(AlreadyExists)};
     if(existing>=0 && existing!=self){focus=0;hint=CT_TEXT(AliasAlreadyUsedByAnotherAccount);return {Status::Invalid,hint};}
   }
   if(useKeyAuth && !Profiles::hasKey()){focus=4;hint=CT_TEXT(CreateDeviceKeyFirst);return {Status::Invalid,hint};}
@@ -632,6 +640,7 @@ static Result connect(){
   sl.meta.port=uint16_t(number);
   if(useKeyAuth)strlcpy(sl.meta.password,Profiles::Login::KeyMarker,sizeof sl.meta.password);
   sl.sess.parent=ctDir;
+  sl.sess.allowUpdate=!anySshActive();
   Result r=sl.sess.start(host.text,number,user.text,alias.text,useSaved,useKeyAuth,millis());
   if(r.status!=Status::Pending){
     if(!anySshActive())wifiLatency(false);
@@ -1008,7 +1017,7 @@ static void printInfoToShell(){
            loopStackSpare(),Remote::stackSpare(),up);
   shellWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(SavedWiFiSsh),
-           Profiles::wifi.count,Profiles::ssh.count,Profiles::ssh.capacity);
+           Profiles::wifi.count,Profiles::ssh.count,Profiles::ssh.capacity,T::groups());
   shellWriteLn(b);
 }
 static void cancelScript(){
@@ -1161,9 +1170,12 @@ static constexpr CT::I18n::TextId normalHelp[]={
         CT::I18n::TextId::HelpPage,
         CT::I18n::TextId::HelpCancel,
         CT::I18n::TextId::HelpCommands,
-        CT::I18n::TextId::HelpPrefixes,
+        CT::I18n::TextId::HelpCount,
+        CT::I18n::TextId::HelpPrefixes,CT::I18n::TextId::HelpCtDomain,
       };
 static constexpr CT::I18n::TextId optionHelp[]={
+        CT::I18n::TextId::HelpDomains,CT::I18n::TextId::HelpScope,CT::I18n::TextId::HelpExit,
+        CT::I18n::TextId::HelpPaths,CT::I18n::TextId::HelpSetName,CT::I18n::TextId::HelpSetLanguage,
         CT::I18n::TextId::HelpIdle,CT::I18n::TextId::HelpStandby,
         CT::I18n::TextId::HelpSoundSet,CT::I18n::TextId::HelpWifiMode,CT::I18n::TextId::HelpBleMode
       };
@@ -1288,6 +1300,10 @@ static Result confirmCt(int id){
 }
 static Result confirmSd(const char *resolved,bool folder,size_t size){
   if(!*resolved || (folder && !strcasecmp(resolved,sdDir)))return O::result(S::Error::InvalidPath);
+  if(folder){
+    auto e=S::removePath(resolved,S::generation,true);
+    if(e!=S::Error::Ok)return O::result(e);
+  }
   strlcpy(sdDeletePath,resolved,sizeof sdDeletePath);
   sdDeleteIsDir=folder;sdDeleteSize=size;sdDeleteReturn=page;
   Sound::play(Sound::Confirm);go(SdDeleteConfirm);
@@ -1297,7 +1313,7 @@ static void leaveSd(){
   shellDomain=Domain::CT;
   prefix.reset();cmdMode=false;cmdField.clear();shellField.clear();inputOverflow=false;
   listingOwner=Home;
-  if(page==SdDeleteConfirm)go(sdDeleteReturn);
+  if(page==SdDeleteConfirm)go(sdDeleteReturn==BackupListPage?backupReturn:sdDeleteReturn);
   if(page==SdBrowser || page==SdViewer)openAccounts();
   hint=CT_TEXT(NoSdCardDetected);
   if(page==LocalShellPage){shellWriteLn(hint);shellPrompt();}
@@ -1370,6 +1386,9 @@ static Result objects(CT::Action action,const char *args){
     }
     return {Status::Ok,reset?CT_TEXT(CwdReset):nullptr};
   }
+  if((action==A::Mkdir && !strncmp(a,"-p ",3)) ||
+     (action==A::Remove && a[0]=='-' && strchr(a,' ')))
+    return {Status::Invalid,CT_TEXT(UsageRm)};
   if(!*a || ((action==A::Remove || action==A::Move || action==A::SdRemove) && O::pseudo(a)))
     return {Status::Invalid,CT_TEXT(UsageRm)};
   if(!sd && action!=A::SdRemove && action!=A::SdTouch){
@@ -1406,6 +1425,12 @@ static Result objects(CT::Action action,const char *args){
       r=O::result(S::makeDir(resolved));
     }else r=O::result(O::trailing(a)?S::Error::NotFile:S::touchFile(resolved));
   }
+  if(r.ok() && action==A::Move && *sdDir){
+    bool dir=false;size_t size;
+    if(S::statPath(sdDir,dir,size)!=S::Error::Ok || !dir){
+      sdDir[0]=0;sdRow=0;r.message=CT_TEXT(CwdReset);
+    }
+  }
   if(r.ok() && page==SdBrowser)loadSdDir(sdDir);
   if(r.ok() && !r.message)r.message=action==A::Mkdir?CT_TEXT(FolderCreated):
                                    action==A::Move?CT_TEXT(Renamed):CT_TEXT(FileCreated);
@@ -1418,7 +1443,13 @@ static Result perform(CT::Action action,const char *args){
   switch(action){
     case A::Help:
       if(shellActive){
-        for(size_t i=0;i<CT::commands.count;++i)shellWriteLn(CT::commands.entries[i].usage);
+        shellWriteLn(sdContext()?CT_TEXT(HelpSdDomain):CT_TEXT(HelpCtDomain));
+        for(size_t i=0;i<CT::commands.count;++i){
+          const auto &cmd=CT::commands.entries[i];
+          if(sdContext() && !strcmp(cmd.name,"add"))continue;
+          if(anySshActive() && (cmd.policy&CT::OfflineOnly))continue;
+          shellWriteLn(cmd.usage);
+        }
         for(auto id:optionHelp)shellWriteLn(CT::I18n::tr(id));
         shellWriteLn(CT_TEXT(ClearExitCtrlCShiftPgup));
         shellPrinted=true;return {};
@@ -1548,10 +1579,12 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::Pin:openPinSetup();return {};
     case A::AccountsChanged:
+      if(page==Accounts)refreshCt();
       Sound::play(Sound::Confirm);return {};
     case A::EditAccount:case A::Login:{
       if(action==A::EditAccount){
         if(sdContext())return {Status::Denied,CT_TEXT(CtOnly)};
+        if(T::damaged)return {Status::Denied,CT_TEXT(TreeDamaged)};
         if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
         if(!*args || (!strchr(args,'@') && Profiles::validAlias(args))){
           addressReturn=page;alias.set(args);user.clear();host.clear();port.set("22");
@@ -1836,7 +1869,7 @@ Result execShellLine(const char *raw){
   return r;
 }
 static void requestLogin(){
-  // Form fields may exceed the 64-byte Vi input buffer. Do not serialize them.
+  // Submit form fields directly, without serializing credentials.
   present(CT::commands.submit(LocalOp::LoginForm,context(),[]{return connect();}));
 }
 static void requestDelete(int index){
@@ -1851,6 +1884,8 @@ static void startJoin(const char *name,const char *password){
 }
 
 static const char *helpLine(int index){
+  if(index==normalCount-1)return helpReturn==SdBrowser || helpReturn==SdViewer?
+      CT_TEXT(HelpSdDomain):CT_TEXT(HelpCtDomain);
   if(index<normalCount)return CT::I18n::tr(normalHelp[index]);
   index-=normalCount;
   if(index<int(CT::commands.count))return CT::commands.entries[index].usage;
@@ -3148,7 +3183,7 @@ static void information(U8G2 *g){
   }
   line(12,b);
   snprintf(b,sizeof b,CT_TEXT(InfoSaved),Profiles::wifi.count,Profiles::ssh.count,
-           Profiles::ssh.capacity,Profiles::ready && Profiles::nameReady && !Profiles::damaged?"":CT_TEXT(NvsError));line(13,b);
+           Profiles::ssh.capacity,T::groups(),Profiles::ready && Profiles::nameReady && !Profiles::damaged && !T::damaged?"":CT_TEXT(NvsError));line(13,b);
 }
 void draw(U8G2 *g){
   ensureList();
@@ -3665,7 +3700,7 @@ void draw(U8G2 *g){
         int idx=first+vi;
         int y=70+vi*22;
         const auto &e=sdEntries[idx];
-        snprintf(buf,sizeof buf,"%-36.36s %4uB",e.name,unsigned(e.size));
+        snprintf(buf,sizeof buf,"%-36.*s %4uB",CT::Text::prefixBytes(e.name,36),e.name,unsigned(e.size));
         label(g,y,buf,idx==backupRow);
       }
       help=CT_TEXT(BackupListKeys);break;
@@ -3720,7 +3755,12 @@ void draw(U8G2 *g){
     }
     default:break;
   }
-  if(*hint && !cmdMode && !searching)label(g,248,hint);
+  if(*hint && !cmdMode && !searching){
+    if(CT::Text::width(g,hint)>368 && !confirmation(page)){
+      g->setDrawColor(0);g->drawBox(0,142,400,112);g->setDrawColor(1);
+      CT::Text::wrapped(g,14,158,hint,368,5);
+    }else label(g,248,hint);
+  }
   if(cmdMode || searching){
     char cline[45];
     unsigned col=searching?searchField.window(cline,false):cmdField.window(cline,false);

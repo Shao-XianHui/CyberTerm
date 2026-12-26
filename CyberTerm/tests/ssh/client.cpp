@@ -476,7 +476,7 @@ int main(int argc,char **argv){
   key(10,0,'G');assert(Tutor::t1HitBot && Tutor::t1Row==4); // G via PC keyboard (m=0, c='G') -> bottom!
   key(10,0,'g');assert(Tutor::t1Row==4);key(10,0,'g');assert(Tutor::t1HitTop && Tutor::t1Row==0);
   tap(40);assert(Tutor::stage==2); // Trial 2 (Breach & Retreat)
-  tap(15);assert(Tutor::t2Opened); // l -> open dossier
+  tap(15);assert(Tutor::t2Opened); // l -> open practice folder
   tap(11);assert(Tutor::t2Done); // h -> retreat
   tap(12);assert(Tutor::editing);tap(41);
   tap(18);assert(Tutor::editing && Tutor::adding);tap(41);
@@ -497,7 +497,7 @@ int main(int argc,char **argv){
   assert(screen.text.find("dd Delete")!=string::npos && screen.text.find("F12")!=string::npos);
   tap(13);assert(Tutor::exitRow==1);tap(14);assert(Tutor::exitRow==0);
   tap(40);assert(page==Home && Profiles::tutorSeen());
-  puts("PASS V1.9.2 Vi tutor: navigation, practice login, command, editing, search and quick reference");
+  puts("PASS Vi tutor: navigation, practice login, command, editing, search and quick reference");
 
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

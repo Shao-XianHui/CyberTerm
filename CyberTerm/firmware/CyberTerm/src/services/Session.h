@@ -13,6 +13,7 @@ struct Session {
   Status stopReason=Status::Cancelled;
   Profiles::Login pending{};
   int parent=0;
+  bool allowUpdate=true;
   bool saved=false,key=false,canSave=false;
 
   bool isIdle() const {return step==Step::Idle && remoteId<0;}
@@ -71,7 +72,7 @@ struct Session {
       return {Status::Denied,CT_TEXT(HostKeyChangedConnectionBlocked)};
     strlcpy(pending.finger,finger,sizeof pending.finger);
     int i=Profiles::account(pending.host,pending.port,pending.user);
-    canSave=Profiles::ready && !Profiles::damaged && (i>=0 || Profiles::ssh.count<Profiles::ssh.capacity);
+    canSave=allowUpdate && !Tree::damaged && Profiles::ready && !Profiles::damaged && (i>=0 || Profiles::ssh.count<Profiles::ssh.capacity);
     if(saved && i>=0){
       if(!Profiles::ssh.read(i,known) || strcmp(known.finger,finger))
         return {Status::Denied,CT_TEXT(HostKeyChangedConnectionBlocked)};
@@ -87,9 +88,9 @@ struct Session {
   bool connected(){
     int i=Profiles::account(pending.host,pending.port,pending.user);
     Profiles::Login old{};
-    bool unchanged=i==0 && Profiles::ssh.read(0,old) && !strcmp(old.password,pending.password)
+    bool unchanged=i>=0 && (i==0 || !allowUpdate) && Profiles::ssh.read(i,old) && !strcmp(old.password,pending.password)
                    && !strcmp(old.alias,pending.alias);
-    bool saveFailed=!unchanged && !Profiles::ssh.put(i,pending,i<0?parent:-1);
+    bool saveFailed=!unchanged && (!canSave || !Profiles::ssh.put(i,pending,i<0?parent:-1));
     step=Step::Live;
     login.update(login.serial,saveFailed?Status::Unsaved:Status::Ok,
                  saveFailed?CT_TEXT(AccountNotSaved):nullptr);
