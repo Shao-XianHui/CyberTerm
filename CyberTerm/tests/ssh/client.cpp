@@ -46,7 +46,7 @@ static void loginForm(){
   tap(40); // dismiss notice
   assert(page==Accounts);tap(8); // edit saved account
   assert(page==Address);
-  tap(40);tap(40);tap(40);
+  tap(40);tap(40);tap(40);tap(40);
 }
 static void submit(const char *password="loopback-only"){
   typeText(password);
@@ -118,7 +118,7 @@ int main(int argc,char **argv){
   tap(76);tap(28);assert(Profiles::wifi.count==1 && Net::online());
   tap(41);tap(41);tap(41);assert(page==Home);
   puts("PASS splash, home, system info, Wi-Fi fallback, reconnect and deletion");
-  assert(setPcMode(true));pcType("2\r");assert(page==Address);pcType("127.0.0.1\r");
+  assert(setPcMode(true));pcType("2\r");assert(page==Address);pcType("\r127.0.0.1\r");
   port.set(argv[1]);tap(40);typeText("demo");tap(40);
   waitFor(Verify);
   assert(!strcmp(Remote::fingerprint(),argv[2]));
@@ -337,7 +337,7 @@ int main(int argc,char **argv){
   Launcher::page=Launcher::Home;selected=0;
   tap(13);assert(selected==1); // j -> down
   tap(14);assert(selected==0); // k -> up
-  tap(10,2);assert(selected==1); // G -> bottom
+  tap(10,2);assert(selected==3); // G -> bottom
   tap(10);assert(selected==0); // g -> top
   key(0,0,'?');assert(page==Help);draw(&screen);
   assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("COMMAND MODE")!=string::npos);

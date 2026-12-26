@@ -6,6 +6,7 @@
 {"shell","sh",":shell / :sh        Local REPL",NoArgs|OfflineOnly,intent<Action::LocalShell>},
 {"accounts","ls",":accounts / :ls     SSH profiles",NoArgs|OfflineOnly,intent<Action::Accounts>},
 {"info","",":info               System info",NoArgs,intent<Action::Info>},
+{"uname","",":uname [-a]         System name",Normal,intent<Action::Uname>},
 {"version","",":version            Build version & git",NoArgs,versionInfo},
 {"key","",":key                View / deploy key",NoArgs,intent<Action::DeviceKey>},
 {"sound","",":sound [on|off|toggle]",ScriptAllowed,sound},

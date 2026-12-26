@@ -22,7 +22,7 @@
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.6";
+inline constexpr char version[]="V1.7";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,

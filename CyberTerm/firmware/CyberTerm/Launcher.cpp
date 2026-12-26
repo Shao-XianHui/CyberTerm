@@ -263,15 +263,15 @@ static void installDeviceKey(){
 }
 static Result connect(){
   if(session.step!=CT::Session::Step::Idle || Remote::phase()!=Remote::Idle)return {Status::Busy,"SSH busy"};
-  if(!validHost(host.text)){focus=0;hint="Enter a hostname or IPv4 address";return {Status::Invalid,hint};}
+  if(!Profiles::validAlias(alias.text)){focus=0;hint="Alias: letters, digits, - or _ (max 24)";return {Status::Invalid,hint};}
+  if(!validHost(host.text)){focus=1;hint="Enter a hostname or IPv4 address";return {Status::Invalid,hint};}
   unsigned number=parsePort(port.text);
-  if(!number){focus=1;hint="Port must be 1 to 65535";return {Status::Invalid,hint};}
-  if(!user.text[0] || strchr(user.text,' ')){focus=2;hint="Enter a username without spaces";return {Status::Invalid,hint};}
-  if(!Profiles::validAlias(alias.text)){focus=3;hint="Alias: letters, digits, - or _ (max 24)";return {Status::Invalid,hint};}
+  if(!number){focus=2;hint="Port must be 1 to 65535";return {Status::Invalid,hint};}
+  if(!user.text[0] || strchr(user.text,' ')){focus=3;hint="Enter a username without spaces";return {Status::Invalid,hint};}
   if(alias.text[0]){
     int existing=Profiles::accountByAlias(alias.text);
     int self=Profiles::account(host.text,number,user.text);
-    if(existing>=0 && existing!=self){focus=3;hint="Alias already used by another account";return {Status::Invalid,hint};}
+    if(existing>=0 && existing!=self){focus=0;hint="Alias already used by another account";return {Status::Invalid,hint};}
   }
   if(useKeyAuth && !Profiles::hasKey()){focus=4;hint="Press K on Accounts to create a key";return {Status::Invalid,hint};}
   if(!Net::online()){notice("F12 > Wi-Fi to connect first",Accounts);return {Status::Denied};}
@@ -580,7 +580,7 @@ static Result openLocalShell(){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
-    shellWrite("CyberTerm V1.6 Local Shell\r\nType 'help' or 'exit'.\r\n");
+    shellWrite("CyberTerm V1.7 Local Shell\r\nType 'help' or 'exit'.\r\n");
   }
   shellPrompt();
   return {};
@@ -881,6 +881,27 @@ static Result perform(CT::Action action,const char *args){
     case A::Info:
       if(shellActive){printInfoToShell();shellPrinted=true;return {};}
       return display(Info);
+    case A::Uname:{
+      if(!*args){
+        if(shellActive){shellWriteLn("CyberTerm");shellPrinted=true;return {};}
+        return {Status::Ok,"CyberTerm"};
+      }
+      if(!strcmp(args,"-a")){
+        const char *verNum=(version[0]=='V' || version[0]=='v')?version+1:version;
+        static char full[48];
+        snprintf(full,sizeof full,"CyberTerm %s.0 xtensa",verNum);
+        if(shellActive){
+          shellWriteLn(full);
+          shellWriteLn("");
+          shellWriteLn("Hello, time traveler.");
+          shellWriteLn("Born in 2026. A soul from 1969.");
+          shellPrinted=true;
+          return {};
+        }
+        return {Status::Ok,full};
+      }
+      return {Status::Invalid,"Usage: :uname [-a]"};
+    }
     case A::DeviceKey:
       if(remote){installDeviceKey();return page==Shell?Result{}:Result{Status::Failed,hint};}
       loadKeyView();return display(KeyInfo);
@@ -1676,11 +1697,11 @@ bool key(uint8_t k,uint8_t m,char c){
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case Address:{
-      Field *fields[]={&host,&port,&user,&alias};
+      Field *fields[]={&alias,&host,&port,&user};
       if(k==43 || up || down){focus=(focus+((up || (k==43 && (m&0x22)))?4:1))%5;Sound::play(Sound::Move);}
       else if(focus==4 && (k==79 || k==80 || k==44 || (isPlain(m) && (k==11 || k==15)))){useKeyAuth=!useKeyAuth;Sound::play(Sound::Move);}
-      else if(enter){if(focus<2){focus++;Sound::play(Sound::Move);}else {useSaved=false;requestLogin();}}
-      else if(focus<4)fields[focus]->edit(k,m,c,focus==0?96:focus==1?5:focus==2?48:24);
+      else if(enter){if(focus<3){focus++;Sound::play(Sound::Move);}else {useSaved=false;requestLogin();}}
+      else if(focus<4)fields[focus]->edit(k,m,c,focus==0?24:focus==1?96:focus==2?5:48);
       break;
     }
     case Verify:
@@ -2365,19 +2386,19 @@ void draw(U8G2 *g){
       label(g,146,"new key is generated and installed.");
       help="Y Delete    N Cancel";break;
     case Address:{
-      field(g,40,"Server  /  hostname or IPv4",host,focus==0);
-      // Compact side-by-side Port + Optional Alias
-      char pLine[45],aLine[45];
-      unsigned pCol=port.window(pLine,false),aCol=alias.window(aLine,false);
+      field(g,40,"Alias (optional, e.g. x5)",alias,focus==0);
+      // Row 2: Server/IP (left) + Port (right)
+      char hLine[45],pLine[45];
+      unsigned hCol=host.window(hLine,false,32),pCol=port.window(pLine,false,9);
       g->setFont(u8g2_font_8x13_tf);
-      g->drawStr(16,87,"Port");
-      g->drawFrame(12,92,92,24);if(focus==1)g->drawFrame(13,93,90,22);
-      g->drawStr(20,108,pLine);if(focus==1)g->drawBox(20+8*pCol,110,8,2);
-      g->drawStr(120,87,"Alias (optional, e.g. x5)");
-      g->drawFrame(116,92,272,24);if(focus==3)g->drawFrame(117,93,270,22);
-      g->drawStr(124,108,aLine);if(focus==3)g->drawBox(124+8*aCol,110,8,2);
-      field(g,136,"Username",user,focus==2);
-      label(g,206,useKeyAuth?"Auth: SSH Key (Ed25519)    < Left/Right >":
+      g->drawStr(16,88,"Server / IP");
+      g->drawFrame(12,93,276,24);if(focus==1)g->drawFrame(13,94,274,22);
+      g->drawStr(20,109,hLine);if(focus==1)g->drawBox(20+8*hCol,111,8,2);
+      g->drawStr(300,88,"Port");
+      g->drawFrame(296,93,92,24);if(focus==2)g->drawFrame(297,94,90,22);
+      g->drawStr(304,109,pLine);if(focus==2)g->drawBox(304+8*pCol,111,8,2);
+      field(g,136,"Username",user,focus==3);
+      label(g,196,useKeyAuth?"Auth: SSH Key (Ed25519)    < Left/Right >":
             "Auth: Password             < Left/Right >",focus==4);
       help="Tab Move   Left/Right Auth   Enter Go   Esc";break;
     }

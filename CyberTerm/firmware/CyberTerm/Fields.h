@@ -44,10 +44,12 @@ struct Field {
     }
   }
   // Produce a single visible window. Never copy secrets into a display buffer.
-  unsigned window(char (&line)[45],bool hide) const{
-    unsigned start=pos>42?pos-42:0;
+  unsigned window(char (&line)[45],bool hide,unsigned width=44) const{
+    if(width>44)width=44;
+    unsigned edge=width>2?width-2:0;
+    unsigned start=pos>edge?pos-edge:0;
     unsigned n=strlen(text)-start;
-    if(n>44)n=44;
+    if(n>width)n=width;
     if(hide)memset(line,'*',n);
     else memcpy(line,text+start,n);
     line[n]=0;

@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include <stdio.h>
 #include <string.h>
 namespace CT {
 static constexpr size_t maxVerb=15,maxLine=64;
@@ -6,6 +7,18 @@ static bool matches(const char *names,const char *name,size_t len){
   while(*names){
     const size_t n=strcspn(names," ");
     if(n==len && !memcmp(name,names,n))return true;
+    names+=n;
+    if(*names)++names;
+  }
+  return false;
+}
+static bool prefixMatches(const char *names,const char *prefix,size_t len,const char *&word,size_t &wlen){
+  while(*names){
+    const size_t n=strcspn(names," ");
+    if(n>=len && !memcmp(names,prefix,len)){
+      word=names;wlen=n;
+      return true;
+    }
     names+=n;
     if(*names)++names;
   }
@@ -39,6 +52,36 @@ bool Registry::valid() const {
 Result Registry::submit(Request request,const Context &ctx) const {
   if(ctx.locked)return {Status::Denied,"Unlock first"};
   const auto *spec=find(request.name);
+  if(!spec && (request.source==Origin::Vi || request.source==Origin::Shell)){
+    const size_t len=strlen(request.name);
+    if(len && len<=maxVerb){
+      static char ambig[64];
+      const CommandSpec *sole=nullptr;
+      size_t hits=0,pos=0;
+      bool truncated=false;
+      for(size_t i=0;i<count;++i){
+        const auto &s=entries[i];
+        const char *word=nullptr;
+        size_t wlen=0;
+        if(!strncmp(s.name,request.name,len)){word=s.name;wlen=strlen(s.name);}
+        else if(!prefixMatches(s.aliases,request.name,len,word,wlen))continue;
+        ++hits;
+        if(hits==1){
+          sole=&s;
+          pos=size_t(snprintf(ambig,sizeof ambig,"Ambiguous: %.*s",int(wlen),word));
+        }else if(!truncated){
+          if(pos+2+wlen<sizeof(ambig)-5){
+            pos+=size_t(snprintf(ambig+pos,sizeof(ambig)-pos,", %.*s",int(wlen),word));
+          }else{
+            snprintf(ambig+pos,sizeof(ambig)-pos,", ...");
+            truncated=true;
+          }
+        }
+      }
+      if(hits==1)spec=sole;
+      else if(hits>1)return {Status::Invalid,ambig};
+    }
+  }
   if(!spec)return {Status::Unknown,"Unknown command. Type :help"};
   if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
     return {Status::Denied,"Command not allowed in script"};

@@ -28,7 +28,7 @@ static bool testV16(const std::string &name) {
     run(name);
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
-    CHECK(scr.find("CyberTerm V1.6 Local Shell") != std::string::npos);
+    CHECK(scr.find("CyberTerm V1.7 Local Shell") != std::string::npos);
     CHECK(scr.find("ct>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
@@ -61,7 +61,7 @@ static bool testV16(const std::string &name) {
     // Continuous command execution preserves multi-line output and stays in shell.
     CHECK(execShellLine("version").ok());
     CHECK(page == LocalShellPage);
-    CHECK(shellScreenText().find("V1.6 ") != std::string::npos);
+    CHECK(shellScreenText().find("V1.7 ") != std::string::npos);
 
     CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
     CHECK(execShellLine("ls").ok());
@@ -118,7 +118,7 @@ static bool testV16(const std::string &name) {
     key(25, 0x02, 'V');
     key(30, 0, '1');
     key(55, 0, '.');
-    key(35, 0, '6');
+    key(36, 0, '7');
     key(40, 0, 0);
     CHECK(!scrollSearching && shellTerm->searchCount() > 0);
     // 'q' exits scrollback back to live shell.
@@ -144,11 +144,11 @@ static bool testV16(const std::string &name) {
     feedPc(sk, ":shell\r");
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
-    CHECK(intro.find("CyberTerm V1.6 Local Shell") != std::string::npos);
+    CHECK(intro.find("CyberTerm V1.7 Local Shell") != std::string::npos);
     CHECK(intro.find("ct> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
-    CHECK(out.find("V1.6 ") != std::string::npos);
+    CHECK(out.find("V1.7 ") != std::string::npos);
     CHECK(out.find("ct> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
@@ -311,6 +311,96 @@ static bool testV16(const std::string &name) {
     for (const char *p = miss; *p; ++p) key(0, 0, *p);
     key(40, 0, 0);
     CHECK(strstr(hint, "not found") != nullptr);
+  } else if (name == "ssh.form.order") {
+    page = Accounts;
+    key(17, 0, 'n'); // New SSH connection -> Address page
+    CHECK(page == Address && focus == 0);
+    // Row 1: Alias (focus 0)
+    for (const char *p = "box1"; *p; ++p) key(0, 0, *p);
+    CHECK(!strcmp(alias.text, "box1"));
+    // Tab -> Row 2: Server (focus 1)
+    key(43, 0, 0);
+    CHECK(focus == 1);
+    for (const char *p = "10.0.0.9"; *p; ++p) key(0, 0, *p);
+    CHECK(!strcmp(host.text, "10.0.0.9"));
+    // Tab -> Row 3 left: Port (focus 2)
+    key(43, 0, 0);
+    CHECK(focus == 2);
+    key(24, 0x01, 0); // Ctrl+U clear default "22"
+    for (const char *p = "2222"; *p; ++p) key(0, 0, *p);
+    CHECK(!strcmp(port.text, "2222"));
+    // Tab -> Row 3 right: Username (focus 3)
+    key(43, 0, 0);
+    CHECK(focus == 3);
+    for (const char *p = "ops"; *p; ++p) key(0, 0, *p);
+    CHECK(!strcmp(user.text, "ops"));
+    // Tab -> Row 4: Auth (focus 4) -> Tab wraps to Alias (focus 0)
+    key(43, 0, 0);
+    CHECK(focus == 4);
+    key(43, 0, 0);
+    CHECK(focus == 0);
+    // Verify drawn order: Alias before Server before Port before Username
+    U8G2 scr;
+    draw(&scr);
+    auto pAlias = scr.text.find("Alias");
+    auto pServer = scr.text.find("Server");
+    auto pPort = scr.text.find("Port");
+    auto pUser = scr.text.find("Username");
+    CHECK(pAlias != std::string::npos && pServer != std::string::npos &&
+          pPort != std::string::npos && pUser != std::string::npos);
+    CHECK(pAlias < pServer && pServer < pPort && pPort < pUser);
+  } else if (name == "engine.abbrev") {
+    // Unambiguous prefix resolves directly to the single matching command.
+    auto r1 = execCommand("ver");
+    CHECK(r1.ok() && r1.message && strstr(r1.message, "V1.7 ") == r1.message);
+    auto r2 = execCommand("ve");
+    CHECK(r2.ok() && r2.message && strstr(r2.message, "V1.7 ") == r2.message);
+    // Exact match always wins over prefix collisions (e.g. 'h' -> help, not ambiguous with home; 'sd' -> sd, not sdrm).
+    page = Home;
+    run("h");
+    CHECK(page == Help);
+    page = Home;
+    run("ho");
+    CHECK(page == Home);
+    run("in");
+    CHECK(page == Info);
+    // Ambiguous prefix returns Status::Invalid and lists candidate commands.
+    auto ambSo = execCommand("so");
+    CHECK(ambSo.status == Status::Invalid && ambSo.message);
+    CHECK(strstr(ambSo.message, "Ambiguous:") != nullptr);
+    CHECK(strstr(ambSo.message, "sound") != nullptr && strstr(ambSo.message, "source") != nullptr);
+    auto ambV = execCommand("v");
+    CHECK(ambV.status == Status::Invalid && ambV.message);
+    CHECK(strstr(ambV.message, "version") != nullptr && strstr(ambV.message, "view") != nullptr &&
+          strstr(ambV.message, "vimtutor") != nullptr);
+    // Works identically in LocalShell REPL.
+    page = Home;
+    run("shell");
+    CHECK(execShellLine("ve").ok());
+    CHECK(shellScreenText().find("V1.7 ") != std::string::npos);
+    auto shAmb = execShellLine("so");
+    CHECK(shAmb.status == Status::Invalid && shAmb.message && strstr(shAmb.message, "sound") != nullptr);
+    // Scripts remain strict exact-match only.
+    sdSetupHome();
+    CT::Storage::simPut("cyberterm/ctrc", "sou on\n");
+    run("source ctrc", Status::Invalid);
+  } else if (name == "uname") {
+    auto r0 = execCommand("uname");
+    CHECK(r0.ok() && r0.message && !strcmp(r0.message, "CyberTerm"));
+    auto r1 = execCommand("uname -a");
+    CHECK(r1.ok() && r1.message && strstr(r1.message, "CyberTerm ") == r1.message &&
+          strstr(r1.message, "xtensa") != nullptr);
+    run("uname -x", Status::Invalid);
+    // Easter egg full multi-line output in LocalShell (including prefix abbreviation 'un -a').
+    page = Home;
+    run("shell");
+    CHECK(execShellLine("uname").ok());
+    CHECK(shellScreenText().find("CyberTerm") != std::string::npos);
+    CHECK(execShellLine("un -a").ok());
+    std::string scr = shellScreenText();
+    CHECK(scr.find("xtensa") != std::string::npos);
+    CHECK(scr.find("Hello, time traveler.") != std::string::npos);
+    CHECK(scr.find("Born in 2026. A soul from 1969.") != std::string::npos);
   } else {
     return false;
   }

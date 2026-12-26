@@ -23,7 +23,8 @@ EXTRA = ["sound.invalid", "sound.storage", "sound.menu", "alias.limit", "alias.c
          "source.ssh.failnote",
          "pc.echo", "pc.async", "pc.isolation",
          "shell.repl", "shell.scroll", "shell.script", "shell.pc",
-         "pc.pin.login", "sdrm.guards", "sd.browser.del", "mv.guards", "view.search"]
+         "pc.pin.login", "sdrm.guards", "sd.browser.del", "mv.guards", "view.search",
+         "ssh.form.order", "engine.abbrev"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
