@@ -4,21 +4,21 @@
 
 **[首次运行与参与开发](CONTRIBUTING.md)** · [V1.9.1 加密版本化配置备份](docs/V1.9.1.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
 
-**开发版 [V1.9.2 统一 Vi 交互](docs/V1.9.2.md)**　当前源码使用 `gg/G` 定位、`i/o` 编辑和新建账号、`dd` 请求删除、`/` 和 `?` 双向搜索。输入 `:intro` 查看介绍，`:tutor` 练习。仅显式登记的单字母命令有效，自动缩写从两个字符开始。以下下载和发布数据仍对应 V1.9.1。
+**正式版 [V1.9.2 统一 Vi 交互](docs/V1.9.2.md)**　当前源码使用 `gg/G` 定位、`i/o` 编辑和新建账号、`dd` 请求删除、`/` 和 `?` 双向搜索。输入 `:intro` 查看介绍，`:tutor` 练习。仅显式登记的单字母命令有效，自动缩写从两个字符开始。
 
-开发版支持[三层设备标识](docs/设备标识.md)。用 `:info` 查看设备名、节点 ID 和硬件 ID，用 `:hostname` 查询名称。按 F12 后按 `i` 即可修改左上角的设备名。设置菜单依次为 1 设备名、2 Wi-Fi、3 蓝牙键盘、4 系统信息、5 更多设置。
+V1.9.2 支持[三层设备标识](docs/设备标识.md)。用 `:info` 查看设备名、节点 ID 和硬件 ID，用 `:hostname` 查询名称。按 F12 后按 `i` 即可修改左上角的设备名。设置菜单依次为 1 设备名、2 Wi-Fi、3 蓝牙键盘、4 系统信息、5 更多设置。
 
-开发版支持[英文和简体中文界面](docs/国际化.md)。按 F12 → 5 → 5 选择语言，或在设备命令模式输入 `:lan zh_CN` 切换到中文，输入 `:lan en_US` 切回英文。选择立即生效，重启后保留。
+同时支持[英文和简体中文界面](docs/国际化.md)。按 F12 → 5 → 5 选择语言，或在设备命令模式输入 `:lan zh_CN` 切换到中文，输入 `:lan en_US` 切回英文。选择立即生效，重启后保留。
 
 用 [`:set` 或 `:se`](docs/DSL能力审查.md) 查看自动待机时间、待机样式和提示音。输入 `:set idle=10` 设置空闲 10 分钟后待机，`:set standby=blank` 选择极简待机，`:set sound?` 只查询提示音。实时 TTY 或 SSH 中先按 F12 回到本地。
 
-当前正式版本为 [V1.9.1](build/README.md)。本版新增基于 SD 卡的加密版本化一键备份与跨板恢复（`:save` / `:backup`、`:load` / `:restore`），采用 AES-256-GCM 认证加密并在快照头记录来源固件版本号与格式版本，支持完整迁移 Wi-Fi、16 槽位 SSH 账号、设备 Ed25519 密钥、PIN 及个人偏好。自动化测试覆盖 39 个主命令、29 种 V1.3 兼容写法与 121 项用例。
+保留 [V1.9.1 的加密备份和跨板恢复](docs/V1.9.1.md)。使用 `:save` 保存配置，`:load` 恢复。备份包含已保存的界面语言，设备名称留在本机。V1.9.2 回归覆盖 43 个主命令、29 种 V1.3 兼容写法和 154 项命令用例。
 
 保留全页面 Vi Mode、BLE 按键连发、1000 行 PSRAM 回看与 `/` 搜索、SSH 保活重连、电量监控、16 槽位 SSH 账号与主机别名（`:ssh <alias>`）、桌面时钟待机（`:clock` / `:sleep`）、PIN 锁屏（`:pin` / `:lock`）和交互式教程（`:tutor` / `:vimtutor`）。
 
 [操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 3 进入本地 Shell（REPL），按 4 或 F12 设置网络、蓝牙、操作音或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
 
-[下载 V1.9.1 黑白屏应用固件](build/CyberTerm-V1.9.1.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
+[下载 V1.9.2 黑白屏应用固件](build/CyberTerm-V1.9.2.bin) · [跨版本资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
 
 **首次从 Git 检出**　使用 Windows x64、PowerShell 7、Git 和 Python 3.12，先在根目录运行 `.\cyberterm.ps1 Init`，然后运行 `.\cyberterm.ps1 Build`。仅编译可用 `Init -BuildOnly`，经 X5 开发可用 `Init -WithX5`。详见 [Windows 初始化、下载与解压目录](skills/cyberterm/references/windows-setup.md)。
 
