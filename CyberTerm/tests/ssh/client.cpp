@@ -58,11 +58,11 @@ static void submit(const char *password="loopback-only"){
 int main(int argc,char **argv){
   assert(argc==3);
   usb.begin();
-  for(int size:{4096,256,0}){
+  for(int size:{2048,256,0}){
     failBufferSize=size;
     failTask=size==0;
-    assert(!Remote::start("127.0.0.1",22,"fixture"));
-    assert(Remote::phase()==Remote::Idle && !liveBuffers);
+    assert(Remote::start("127.0.0.1",22,"fixture")<0);
+    assert(Remote::phase(0)==Remote::Idle && !liveBuffers);
   }
   failTask=false;
   testConsoleRouting();
@@ -83,18 +83,18 @@ int main(int argc,char **argv){
   assert(screen.text.find("Local TTY")!=string::npos && screen.text.find("Remote SSH")!=string::npos);
   assert(setPcMode(true));
   pcType("1");assert(page==Home && !usb.pending());
-  pcType("\x1b[24~\x1b[B\r\n");assert(page==Wireless);
+  pcType("\x1b[24~\r\n");assert(page==Wireless);
   pcType("s");waitFor(Networks);pcType("\r");assert(page==WifiPass);
   pcType("temp\x15" "a1!\x1b[D\x7f");
   assert(!strcmp(secret.text,"a!") && !usb.pending());
   assert(setPcMode(false) && !*secret.text && page==Home);
   puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
-  tap(69);tap(33);assert(page==Info);draw(&screen);
+  tap(69);tap(32);assert(page==Info);draw(&screen);
   assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("Generic BLE KB")!=string::npos);
-  tap(41);tap(32);assert(page==Bluetooth);tap(21);assert(page==Reconnect);
+  tap(41);tap(31);assert(page==Bluetooth);tap(21);assert(page==Reconnect);
   tap(28);assert(page==Bluetooth);tap(9);assert(page==ForgetBt);
   tap(28);assert(page==Bluetooth && btForgot==1);
-  tap(41);tap(31);assert(page==Wireless);
+  tap(41);tap(30);assert(page==Wireless);
   tap(40);waitFor(Networks);tap(40);assert(page==WifiPass);
   typeText("discard");keyboardLost();
   assert(page==Wireless && !secret.text[0]);
@@ -112,7 +112,7 @@ int main(int argc,char **argv){
   poll();poll();assert(Net::online() && !strcmp(Net::ssid,"loopback") && page==Home);
   Profiles::begin();assert(Profiles::network("loopback")==0);
   WiFi.on=false;poll();poll();poll();poll();assert(Net::online());
-  tap(69);tap(31);tap(16);assert(page==SavedWifi);
+  tap(69);tap(30);tap(16);assert(page==SavedWifi);
   tap(81);
   tap(76);tap(17);assert(Profiles::wifi.count==2);
   tap(76);tap(28);assert(Profiles::wifi.count==1 && Net::online());
@@ -121,7 +121,7 @@ int main(int argc,char **argv){
   assert(setPcMode(true));pcType("2\r");assert(page==Address);pcType("\r127.0.0.1\r");
   port.set(argv[1]);tap(40);typeText("demo");tap(40);
   waitFor(Verify);
-  assert(!strcmp(Remote::fingerprint(),argv[2]));
+  assert(!strcmp(Remote::fingerprint(0),argv[2]));
   tap(40);assert(page==Verify);
   tap(28);assert(page==Password);
   submit();waitFor(Shell);
@@ -144,7 +144,7 @@ int main(int argc,char **argv){
   for(const auto &kv:Profiles::db.bytes){
     assert(kv.second.find("loopback-only")==string::npos && kv.second.find("example-test")==string::npos);
   }
-  pcType("\x1b[24~");assert(page==Settings);pcType("1");assert(page==Leave);draw(&screen);
+  pcType("\x1b[24~");assert(page==Settings);pcType("4");assert(page==MoreSettings);pcType("5");assert(page==Leave);draw(&screen);
   assert(screen.text.find("largest 32")!=string::npos);
   assert(screen.text.find("stack minimum")!=std::string::npos);
   assert(screen.text.find("Key to RX")!=std::string::npos);
@@ -179,7 +179,7 @@ int main(int argc,char **argv){
   key(0,0,':');typeText("ssh local-fixture");tap(40);
   waitFor(Shell);
   keyboardLost();waitFor(Notice);
-  assert(!remote && Remote::phase()==Remote::Idle && !liveBuffers);
+  assert(!remote && !Remote::anyActive() && !liveBuffers);
   tap(40);tap(40);waitFor(Notice);
   assert(strstr(message,"Host key changed"));
   assert(!usb.pending());
@@ -255,7 +255,7 @@ int main(int argc,char **argv){
   assert(Profiles::account(record.host,record.port,"account-15")==0);
   puts("PASS 16-slot SSH capacity, host aliases, account isolation, recent order and failed update");
   tap(41);tap(30);assert(view()==Usb);tap(4);assert(usb.pending()==1);
-  tap(69);tap(33);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
+  tap(69);tap(32);tap(41);tap(41);assert(view()==Usb && usb.pending()==1);
   for(int i=0;i<5;i++){
     snprintf(w.name,sizeof w.name,"fixture%d",i);
     assert(Profiles::wifi.put(-1,w));
@@ -299,10 +299,11 @@ int main(int argc,char **argv){
   assert(!Sound::isEnabled() && !Sound::inited);
   Launcher::page=Launcher::Home;
   tap(69);assert(page==Settings);
-  draw(&screen);assert(screen.text.find("5   Sound: Off")!=string::npos);
-  tap(34); // '5' -> enable sound, plays Confirm audition and saves to NVS
+  tap(33);assert(page==MoreSettings);
+  draw(&screen);assert(screen.text.find("1   Sound: Off")!=string::npos);
+  tap(30); // '1' -> enable sound, plays Confirm audition and saves to NVS
   assert(Sound::isEnabled() && Sound::inited && Sound::lastTone==Sound::Confirm && Sound::playCount==1);
-  draw(&screen);assert(screen.text.find("5   Sound: On")!=string::npos);
+  draw(&screen);assert(screen.text.find("1   Sound: On")!=string::npos);
   // Reboot preserves Sound: On.
   Sound::simReset();
   Launcher::begin(nullptr);
@@ -321,9 +322,9 @@ int main(int argc,char **argv){
   tap(4);
   assert(Sound::playCount==beforeTty);
   // Muting immediately stops and clears pending tone; NVS write failure still applies with hint.
-  Launcher::page=Launcher::Settings;
+  Launcher::page=Launcher::MoreSettings;
   Profiles::db.failWrite=true;
-  tap(34);
+  tap(30);
   Profiles::db.failWrite=false;
   assert(!Sound::isEnabled() && Sound::stopCount>=1 && Sound::pendingTone==Sound::None);
   assert(strstr(hint,"not saved"));

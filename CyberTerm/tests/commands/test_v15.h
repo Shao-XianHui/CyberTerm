@@ -420,9 +420,9 @@ static bool testV15(const std::string &name) {
     CHECK(!pcFeedback.pending() && drainPc().empty());
   } else if (name == "version") {
     auto r = execCommand("version");
-    CHECK(r.ok() && r.message && strstr(r.message, "V1.7 ") == r.message);
+    CHECK(r.ok() && r.message && strstr(r.message, "V1.8 ") == r.message);
     CHECK(strstr(r.message, ":") != nullptr); // build time HH:MM:SS
-    CHECK(strstr(hint, "V1.7 ") == hint);
+    CHECK(strstr(hint, "V1.8 ") == hint);
 #if CT_GIT_DIRTY
     CHECK(strstr(r.message, "(dirty)") != nullptr);
 #else
@@ -433,7 +433,7 @@ static bool testV15(const std::string &name) {
     SerialKeys sk;
     feedPc(sk, ":version\r");
     std::string out = drainPc();
-    CHECK(out.find("OK V1.7 ") != std::string::npos);
+    CHECK(out.find("OK V1.8 ") != std::string::npos);
     // Rejects unexpected arguments.
     run("version extra", Status::Invalid);
   } else {

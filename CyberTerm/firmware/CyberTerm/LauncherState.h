@@ -19,16 +19,17 @@
 #include "src/services/Storage.h"
 #include "src/services/Script.h"
 #include "src/services/PcFeedback.h"
+#include "src/services/Session.h"
 
 #include "Networks.h"
 namespace Launcher {
-inline constexpr char version[]="V1.7";
+inline constexpr char version[]="V1.8";
 enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Wireless, Scan, Networks, Manual, WifiPass, Joining, Network,
             SavedWifi, ForgetWifi, Accounts, Details, Forget, KeyInfo, RegenKey, ForgetKey, Address,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
-            SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage };
+            SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home;
 inline Page unlockTarget=Home,standbyReturn=Home;
 inline bool splashShown,useSaved,useKeyAuth,redraw=true,keyChanged,protectedAP,saveFailed,canSave,clockChanged;
@@ -44,7 +45,7 @@ inline int cmdHistCount,cmdHistPos=-1,helpScroll;
 inline Terminal *localTerm;
 inline uint8_t idleMin=5,stbStyle=0;
 inline uint32_t lastActivity=0,pinLockUntil=0;
-inline int pinFails=0,pinSetupStep=0,powerOpt=0;
+inline int pinFails=0,pinSetupStep=0,powerOpt=0,moreOpt=0;
 inline char pinDraft[8]{};
 inline bool standbySlow=false;
 inline int acctMap[16]{};
@@ -56,6 +57,16 @@ inline Field host,port,user,secret;
 inline char ssid[33];
 
 inline Terminal *remote;
+struct SshSlot {
+  CT::Session sess;
+  Terminal *term=nullptr;
+  Profiles::Login meta{};
+  bool userStopped=false;
+  bool disconnected=false;
+  const char *disconnectMsg="";
+};
+inline SshSlot sshSlots[Remote::MaxSessions]{};
+inline int fgSlot=-1,prevSlot=-1,pendingSlot=-1;
 inline VTermAllocatorFunctions *allocator;
 // Durations only. No key codes, credentials or terminal output are retained.
 inline uint32_t lastPress,waitingSince,receivedAt;

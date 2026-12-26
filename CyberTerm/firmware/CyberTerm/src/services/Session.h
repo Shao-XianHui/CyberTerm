@@ -4,19 +4,25 @@
 #include "../../Profiles.h"
 
 namespace CT {
-// This state belongs to the main task. The worker is the only libssh owner.
+// Per-session state owned by the main task. The Remote workers own libssh objects.
 struct Session {
   enum class Step { Idle, Connecting, Verify, Password, Login, Live, Closing };
   Step step=Step::Idle;
+  int remoteId=-1;
   Operation login,closing;
   Status stopReason=Status::Cancelled;
   Profiles::Login pending{};
   bool saved=false,key=false,canSave=false;
 
+  bool isIdle() const {return step==Step::Idle && remoteId<0;}
+  bool isLive() const {return step==Step::Live && remoteId>=0;}
+
   Result start(const char *host,unsigned port,const char *user,const char *alias,
                bool useSaved,bool useKey,uint32_t now){
-    if(step!=Step::Idle || Remote::phase()!=Remote::Idle)return {Status::Busy,"SSH busy"};
-    if(!Remote::start(host,port,user))return {Status::Failed,"Not enough SSH memory"};
+    if(step!=Step::Idle || remoteId>=0)return {Status::Busy,"SSH busy"};
+    int id=Remote::start(host,port,user);
+    if(id<0)return {Status::Failed,"Not enough SSH memory"};
+    remoteId=id;
     strlcpy(pending.host,host,sizeof pending.host);
     strlcpy(pending.user,user,sizeof pending.user);
     strlcpy(pending.alias,alias,sizeof pending.alias);
@@ -35,28 +41,29 @@ struct Session {
     login.update(login.serial,Status::Pending);
   }
   Result password(const char *text,uint32_t now){
-    if(step!=Step::Password || !*text || strlen(text)>=sizeof pending.password)
+    if(step!=Step::Password || remoteId<0 || !*text || strlen(text)>=sizeof pending.password)
       return {Status::Denied};
     strlcpy(pending.password,text,sizeof pending.password);
-    Remote::authenticate(text);
+    Remote::authenticate(remoteId,text);
     authenticating(now);
     return login.result;
   }
   Result acceptHost(uint32_t now){
-    if(step!=Step::Verify)return {Status::Denied};
+    if(step!=Step::Verify || remoteId<0)return {Status::Denied};
     if(key){
       Profiles::DeviceKey dk{};
       if(!Profiles::readKey(dk))return {Status::Failed,"Device key unavailable"};
       strlcpy(pending.password,Profiles::Login::KeyMarker,sizeof pending.password);
-      Remote::authenticateKey(dk.pem);
+      Remote::authenticateKey(remoteId,dk.pem);
       authenticating(now);
     }else prompt(Step::Password);
     return login.result;
   }
   // Use the immutable request snapshot, never editable form fields or page state.
   Result checkHost(uint32_t now){
-    if(step!=Step::Connecting || Remote::phase()!=Remote::CheckKey)return {Status::Denied};
-    const char *finger=Remote::fingerprint();
+    if(step!=Step::Connecting || remoteId<0 || Remote::phase(remoteId)!=Remote::CheckKey)
+      return {Status::Denied};
+    const char *finger=Remote::fingerprint(remoteId);
     int pinned=Profiles::account(pending.host,pending.port,nullptr);
     Profiles::Login known{};
     if(pinned>=0 && (!Profiles::ssh.read(pinned,known) || strcmp(known.finger,finger)))
@@ -90,17 +97,18 @@ struct Session {
   }
   Result cancel(Status reason,uint32_t now){
     if(step==Step::Closing)return closing.result;
-    if(step==Step::Idle && Remote::phase()==Remote::Idle)return {Status::Cancelled};
+    if(step==Step::Idle && remoteId<0)return {Status::Cancelled};
     stopReason=reason;
     step=Step::Closing;
     Profiles::wipe(&pending,sizeof pending);
-    Remote::cancel();
+    if(remoteId>=0)Remote::cancel(remoteId);
     return closing.begin(now);
   }
   const char *finish(){
     // Never free queues or start a replacement worker until Finished.
-    if(Remote::phase()!=Remote::Finished)return "SSH busy";
-    const char *message=Remote::finish();
+    if(remoteId<0 || Remote::phase(remoteId)!=Remote::Finished)return "SSH busy";
+    const char *message=Remote::finish(remoteId);
+    remoteId=-1;
     bool stopped=step==Step::Closing;
     if(stopped && stopReason==Status::Timeout)message="SSH timed out";
     login.update(login.serial,stopped?stopReason:Status::Failed,message);

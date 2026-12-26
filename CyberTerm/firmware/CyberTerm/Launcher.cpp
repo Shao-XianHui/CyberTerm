@@ -9,17 +9,49 @@ namespace Launcher {
 using CT::Status;
 using CT::Result;
 using LocalOp=CT::Local;
-static CT::Session session;
 static CT::Wireless wireless;
 static CT::Operation scriptOp;
+static int onlineCount(){
+  int n=0;
+  for(int i=0;i<Remote::MaxSessions;++i)
+    if(sshSlots[i].sess.isLive() && sshSlots[i].term)++n;
+  return n;
+}
+static bool anySshActive(){
+  for(int i=0;i<Remote::MaxSessions;++i)
+    if(!sshSlots[i].sess.isIdle())return true;
+  return false;
+}
+static void syncFgRemote(){
+  remote=(fgSlot>=0 && fgSlot<Remote::MaxSessions && sshSlots[fgSlot].sess.isLive())
+         ?sshSlots[fgSlot].term:nullptr;
+}
+static int findNextLiveSlot(int from,int dir){
+  for(int step=1;step<=Remote::MaxSessions;++step){
+    int idx=(from+dir*step+Remote::MaxSessions*4)%Remote::MaxSessions;
+    if(sshSlots[idx].sess.isLive() && sshSlots[idx].term)return idx;
+  }
+  return -1;
+}
+const char *sshBarLabel(){
+  static char lbl[20];
+  int total=onlineCount();
+  if(total>1 && fgSlot>=0){
+    snprintf(lbl,sizeof lbl,"SSH%d/%d 50x18",fgSlot+1,total);
+    return lbl;
+  }
+  return "SSH 50x18 F12";
+}
 Result operationResult(uint32_t id){
   if(id){
     if(scriptOp.serial==id){
       if(scriptSshOp)return operationResult(scriptSshOp);
       return scriptOp.result;
     }
-    if(session.login.serial==id)return session.login.result;
-    if(session.closing.serial==id)return session.closing.result;
+    for(int i=0;i<Remote::MaxSessions;++i){
+      if(sshSlots[i].sess.login.serial==id)return sshSlots[i].sess.login.result;
+      if(sshSlots[i].sess.closing.serial==id)return sshSlots[i].sess.closing.result;
+    }
     if(wireless.op.serial==id)return wireless.op.result;
   }
   return {Status::Unknown,"Unknown operation"};
@@ -31,7 +63,7 @@ size_t readPcFeedback(char *buf,size_t avail){
 static CT::Result perform(CT::Action action,const char *args);
 static CT::Context context(){
   return {page==PinUnlock || page==PinResetConfirm || page==StandbyPage,
-          remote!=nullptr,pc,keyboardReady(),perform};
+          anySshActive(),pc,keyboardReady(),perform};
 }
 static Result present(Result r){
   if(r.message)hint=r.message;
@@ -261,8 +293,106 @@ static void installDeviceKey(){
   Sound::play(Sound::Confirm);
   go(Shell);
 }
+static void setFields(const Profiles::Login &t);
+static Result openLocalShell();
+static void shellWrite(const char *s);
+static void shellWriteLn(const char *s);
+static void shellPrompt();
+static Result stopSlot(int idx,Status reason=Status::Cancelled){
+  if(idx<0 || idx>=Remote::MaxSessions || sshSlots[idx].sess.isIdle())return {Status::Cancelled};
+  auto &sl=sshSlots[idx];
+  sl.userStopped=true;
+  if(idx==fgSlot)keyCmdOff=keyCmdLen=0;
+  Result r=CT::commands.submit(LocalOp::CancelSsh,context(),[&]{return sl.sess.cancel(reason,millis());});
+  if((idx==pendingSlot || (idx==fgSlot && (page==Shell || page==Leave || page==Settings))) &&
+     !context().locked)
+    go(Closing);
+  return r;
+}
+static void stop(Status reason=Status::Cancelled){
+  int target=(pendingSlot>=0)?pendingSlot:fgSlot;
+  if(target>=0)stopSlot(target,reason);
+}
+static void stopAll(Status reason=Status::Cancelled){
+  for(int i=0;i<Remote::MaxSessions;++i)
+    if(!sshSlots[i].sess.isIdle())stopSlot(i,reason);
+}
+static bool switchToSlot(int idx){
+  if(idx<0 || idx>=Remote::MaxSessions || !sshSlots[idx].sess.isLive() || !sshSlots[idx].term)
+    return false;
+  if(fgSlot>=0 && fgSlot!=idx && sshSlots[fgSlot].sess.isLive())prevSlot=fgSlot;
+  fgSlot=idx;
+  syncFgRemote();
+  setFields(sshSlots[idx].meta);
+  remote->markAllDirty();
+  scrollBarDirty=true;
+  Sound::play(Sound::Confirm);
+  go(Shell);
+  return true;
+}
+static Result backgroundCurrent(){
+  if(fgSlot<0 || !sshSlots[fgSlot].sess.isLive())
+    return {Status::Denied,"No active SSH session"};
+  int sid=fgSlot+1;
+  prevSlot=fgSlot;
+  Result r=openLocalShell();
+  if(!r.ok())return r;
+  char msg[48];
+  snprintf(msg,sizeof msg,"Session #%d in background",sid);
+  shellWriteLn(msg);
+  shellPrompt();
+  return {};
+}
+static int parseSidArg(const char *args){
+  if(!args || !*args || args[1]!=0)return -1;
+  if(args[0]<'1' || args[0]>char('0'+Remote::MaxSessions))return -1;
+  return args[0]-'1';
+}
+static Result listSessions(bool inlineShell){
+  int shownCount=0;
+  static char summary[64];
+  size_t pos=size_t(snprintf(summary,sizeof summary,"SSH:"));
+  if(inlineShell)shellWriteLn("SID ST  TARGET");
+  for(int i=0;i<Remote::MaxSessions;++i){
+    const auto &sl=sshSlots[i];
+    bool live=sl.sess.isLive() && sl.term;
+    bool busy=!sl.sess.isIdle() && !live;
+    if(!live && !busy && !sl.disconnected)continue;
+    ++shownCount;
+    const char *st=live?(i==fgSlot?"FG":"BG"):(busy?"..":"X ");
+    const char *labelName=sl.meta.alias[0]?sl.meta.alias:sl.meta.host;
+    if(inlineShell){
+      char line[80];
+      if(sl.meta.alias[0])
+        snprintf(line,sizeof line," %d  %s  %-10.10s %.12s@%.16s:%u",
+                 i+1,st,sl.meta.alias,sl.meta.user,sl.meta.host,sl.meta.port);
+      else
+        snprintf(line,sizeof line," %d  %s  %.14s@%.20s:%u",
+                 i+1,st,sl.meta.user,sl.meta.host,sl.meta.port);
+      shellWriteLn(line);
+    }else if(pos+12<sizeof summary){
+      pos+=size_t(snprintf(summary+pos,sizeof summary-pos," #%d%s%.8s",
+                           i+1,(live && i==fgSlot)?"*":(sl.disconnected?"x":""),labelName));
+    }
+  }
+  if(!shownCount){
+    if(inlineShell)shellWriteLn("(no SSH sessions)");
+    return {Status::Ok,"No active SSH sessions"};
+  }
+  return inlineShell?Result{}:Result{Status::Ok,summary};
+}
 static Result connect(){
-  if(session.step!=CT::Session::Step::Idle || Remote::phase()!=Remote::Idle)return {Status::Busy,"SSH busy"};
+  if(pendingSlot>=0)return {Status::Busy,"SSH handshake in progress"};
+  int slotIdx=-1;
+  for(int i=0;i<Remote::MaxSessions;++i){
+    if(sshSlots[i].sess.isIdle() && !sshSlots[i].term && !sshSlots[i].disconnected){slotIdx=i;break;}
+  }
+  if(slotIdx<0){
+    for(int i=0;i<Remote::MaxSessions;++i){
+      if(sshSlots[i].sess.isIdle() && !sshSlots[i].term){slotIdx=i;break;}
+    }
+  }
+  if(slotIdx<0)return {Status::Busy,"Max 4 SSH sessions reached"};
   if(!Profiles::validAlias(alias.text)){focus=0;hint="Alias: letters, digits, - or _ (max 24)";return {Status::Invalid,hint};}
   if(!validHost(host.text)){focus=1;hint="Enter a hostname or IPv4 address";return {Status::Invalid,hint};}
   unsigned number=parsePort(port.text);
@@ -276,25 +406,37 @@ static Result connect(){
   if(useKeyAuth && !Profiles::hasKey()){focus=4;hint="Press K on Accounts to create a key";return {Status::Invalid,hint};}
   if(!Net::online()){notice("F12 > Wi-Fi to connect first",Accounts);return {Status::Denied};}
   if(ESP.getFreePsram()<256*1024){notice("Not enough SSH memory",Accounts);return {Status::Failed};}
+#ifdef ARDUINO_ARCH_ESP32
+  if(onlineCount()>0 && ESP.getFreeHeap()<24*1024){
+    notice("Low SRAM for another SSH session",Accounts);
+    return {Status::Failed,"Low SRAM for another SSH session"};
+  }
+#endif
   wifiLatency(true);
-  Result r=session.start(host.text,number,user.text,alias.text,useSaved,useKeyAuth,millis());
-  if(r.status!=Status::Pending){wifiLatency(false);notice(r.message,Accounts);return r;}
+  auto &sl=sshSlots[slotIdx];
+  sl.userStopped=false;sl.disconnected=false;sl.disconnectMsg="";
+  memset(&sl.meta,0,sizeof sl.meta);
+  strlcpy(sl.meta.host,host.text,sizeof sl.meta.host);
+  strlcpy(sl.meta.user,user.text,sizeof sl.meta.user);
+  strlcpy(sl.meta.alias,alias.text,sizeof sl.meta.alias);
+  sl.meta.port=uint16_t(number);
+  if(useKeyAuth)strlcpy(sl.meta.password,Profiles::Login::KeyMarker,sizeof sl.meta.password);
+  Result r=sl.sess.start(host.text,number,user.text,alias.text,useSaved,useKeyAuth,millis());
+  if(r.status!=Status::Pending){
+    if(!anySshActive())wifiLatency(false);
+    notice(r.message,Accounts);
+    return r;
+  }
+  pendingSlot=slotIdx;
   Sound::play(Sound::Confirm);
   go(Connecting);
   return r;
-}
-static void stop(Status reason=Status::Cancelled){
-  userStopped=true;
-  keyCmdOff=keyCmdLen=0;
-  CT::commands.submit(LocalOp::CancelSsh,context(),[&]{return session.cancel(reason,millis());});
-  // Disconnecting must never expose a locked terminal, even on keyboard loss.
-  if(!context().locked)go(Closing);
 }
 static bool switchPcMode(bool enable){
   if(enable==pc)return false;
   // Entry is allowed from Home, Tutor, or PinUnlock after a physical KEY gesture.
   if(enable && ((page!=Home && page!=TutorPage && page!=PinUnlock && page!=PinResetConfirm) ||
-                Remote::phase()!=Remote::Idle))return false;
+                anySshActive()))return false;
   pc=enable;
   pcFeedback.clear();
   if(scriptPlan.valid){
@@ -303,7 +445,7 @@ static bool switchPcMode(bool enable){
     scriptOp.update(scriptOp.serial,Status::Cancelled,"Cancelled");
   }
   secret.clear();resume=Home;selected=0;row=0;
-  if(Remote::phase()!=Remote::Idle)stop();
+  if(anySshActive())stopAll();
   else if(page==PinUnlock || page==PinResetConfirm){
     // Never bypass PIN lock when toggling PC keyboard mode; remain locked.
     if(pc){
@@ -580,7 +722,7 @@ static Result openLocalShell(){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
-    shellWrite("CyberTerm V1.7 Local Shell\r\nType 'help' or 'exit'.\r\n");
+    shellWrite("CyberTerm V1.8 Local Shell\r\nType 'help' or 'exit'.\r\n");
   }
   shellPrompt();
   return {};
@@ -694,7 +836,7 @@ static void back(bool audible=true){
       if(audible)Sound::play(Sound::Back);
       go(shellReturn);
       return;
-    case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:if(audible)Sound::play(Sound::Back);go(Settings);return;
+    case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:case MoreSettings:if(audible)Sound::play(Sound::Back);go(Settings);return;
     case PinResetConfirm:if(audible)Sound::play(Sound::Back);go(PinUnlock);return;
     case PinUnlock:return;
     case StandbyPage:wakeKey();return;
@@ -746,14 +888,19 @@ static void openHelp(){
 }
 static void options(){
   switch(option){
-    case 0:Sound::play(Sound::Confirm);go(remote?Leave:Home);break;
-    case 1:menu("wifi");break;
-    case 2:menu("bt");break;
-    case 3:menu("info");break;
-    case 4:menu("sound","toggle");break;
-    case 5:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
-    case 6:menu("pin");break;
-    case 7:menu("tutor");break;
+    case 0:menu("wifi");break;
+    case 1:menu("bt");break;
+    case 2:menu("info");break;
+    case 3:moreOpt=0;Sound::play(Sound::Confirm);go(MoreSettings);break;
+  }
+}
+static void moreOptions(){
+  switch(moreOpt){
+    case 0:menu("sound","toggle");break;
+    case 1:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
+    case 2:menu("pin");break;
+    case 3:menu("tutor");break;
+    case 4:if(remote){Sound::play(Sound::Confirm);go(Leave);}break;
   }
 }
 static void setFields(const Profiles::Login &t){
@@ -767,10 +914,12 @@ static void showSessionStep(Result result){
     stop(result.status);
     return;
   }
-  canSave=session.canSave;
-  if(session.step==CT::Session::Step::Verify)go(Verify);
-  else if(session.step==CT::Session::Step::Password)go(Password);
-  else if(session.step==CT::Session::Step::Login)go(Login);
+  if(pendingSlot<0)return;
+  auto &s=sshSlots[pendingSlot].sess;
+  canSave=s.canSave;
+  if(s.step==CT::Session::Step::Verify)go(Verify);
+  else if(s.step==CT::Session::Step::Password)go(Password);
+  else if(s.step==CT::Session::Step::Login)go(Login);
 }
 static bool isPlain(uint8_t m){return !(m&0x77);}
 static bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
@@ -850,7 +999,10 @@ static Result perform(CT::Action action,const char *args){
       }
       openHelp();return {};
     case A::Quit:
-      if(remote && (page==Settings || page==Leave)){Sound::play(Sound::Confirm);stop();return session.closing.result;}
+      if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive() && (page==Settings || page==Leave)){
+        Sound::play(Sound::Confirm);
+        return stopSlot(fgSlot);
+      }
       back();return {};
     case A::Home:return display(Home);
     case A::Tty:
@@ -1143,6 +1295,78 @@ static Result perform(CT::Action action,const char *args){
       Sound::play(Sound::Confirm);
       return {Status::Ok,"Renamed"};
     }
+    case A::SshPs:{
+      Result r=listSessions(shellActive);
+      if(shellActive)shellPrinted=true;
+      return r;
+    }
+    case A::SshFg:{
+      int idx=-1;
+      if(*args){
+        idx=parseSidArg(args);
+        if(idx<0)return {Status::Invalid,"Usage: :fg [1-4]"};
+      }else{
+        if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive())idx=fgSlot;
+        else if(prevSlot>=0 && sshSlots[prevSlot].sess.isLive())idx=prevSlot;
+        else idx=findNextLiveSlot(-1,+1);
+      }
+      if(idx<0 || !switchToSlot(idx))return {Status::Failed,"No active SSH session"};
+      return {};
+    }
+    case A::SshBg:
+      return backgroundCurrent();
+    case A::SshKill:{
+      if(!strcmp(args,"all")){
+        if(!anySshActive())return {Status::Failed,"No active SSH session"};
+        stopAll();
+        return {Status::Ok,"Closing all SSH sessions"};
+      }
+      int idx=-1;
+      if(*args){
+        idx=parseSidArg(args);
+        if(idx<0)return {Status::Invalid,"Usage: :kill [1-4|all]"};
+      }else{
+        idx=(fgSlot>=0 && sshSlots[fgSlot].sess.isLive())?fgSlot:-1;
+      }
+      if(idx<0 || sshSlots[idx].sess.isIdle())return {Status::Failed,"Session not active"};
+      stopSlot(idx);
+      return {Status::Ok,"Closing SSH session"};
+    }
+    case A::SshBuf:{
+      if(!*args){
+        Result r=listSessions(shellActive);
+        if(shellActive)shellPrinted=true;
+        return r;
+      }
+      if(!strcmp(args,"#")){
+        int target=(prevSlot>=0 && prevSlot!=fgSlot && sshSlots[prevSlot].sess.isLive())?prevSlot:
+                   (page!=Shell && fgSlot>=0 && sshSlots[fgSlot].sess.isLive()?fgSlot:-1);
+        if(target<0 || !switchToSlot(target))return {Status::Failed,"No alternate SSH session"};
+        return {};
+      }
+      int idx=parseSidArg(args);
+      if(idx<0)return {Status::Invalid,"Usage: :b [1-4|#]"};
+      if(!switchToSlot(idx))return {Status::Failed,"Session not active"};
+      return {};
+    }
+    case A::SshNext:{
+      int next=findNextLiveSlot(fgSlot>=0?fgSlot:-1,+1);
+      if(next<0)return {Status::Failed,"No active SSH session"};
+      switchToSlot(next);
+      return {};
+    }
+    case A::SshPrev:{
+      int prev=findNextLiveSlot(fgSlot>=0?fgSlot:0,-1);
+      if(prev<0)return {Status::Failed,"No active SSH session"};
+      switchToSlot(prev);
+      return {};
+    }
+    case A::SshAlt:{
+      int target=(prevSlot>=0 && prevSlot!=fgSlot && sshSlots[prevSlot].sess.isLive())?prevSlot:
+                 (page!=Shell && fgSlot>=0 && sshSlots[fgSlot].sess.isLive()?fgSlot:-1);
+      if(target<0 || !switchToSlot(target))return {Status::Failed,"No alternate SSH session"};
+      return {};
+    }
   }
   return {Status::Invalid};
 }
@@ -1367,7 +1591,7 @@ bool key(uint8_t k,uint8_t m,char c){
       if(!waiting || uint32_t(lastPress-waitingSince)>2000000){
         queueMs=uint32_t(micros()-lastPress)/1000;
         waitingSince=lastPress;waiting=true;measured=paintPending=false;
-        Remote::markKey();
+        if(fgSlot>=0)Remote::markKey(sshSlots[fgSlot].sess.remoteId);
       }
     }
     return true;
@@ -1489,14 +1713,23 @@ bool key(uint8_t k,uint8_t m,char c){
       else if(enter || (isPlain(m) && k==15) || k==79)launch();
       break;
     case Settings:
-      if(moveRow(k,m,c,option,8))break;
+      if(moveRow(k,m,c,option,4))break;
       if(isBackKey(k,m)){back();break;}
-      if(c>='1' && c<='8'){option=c-'1';options();}
+      if(c>='1' && c<='4'){option=c-'1';options();}
       else if(enter || (isPlain(m) && k==15) || k==79)options();
-      else if(remote && isPlain(m) && k==7){Sound::play(Sound::Confirm);stop();}
+      else if(remote && isPlain(m) && k==7){Sound::play(Sound::Confirm);stopSlot(fgSlot);}
+      else if(remote && isPlain(m) && k==5){menu("bg");} // b: background SSH (keep online)
       else if(remote && c=='K' && !(m&0x55))menu("key"); // Shift+K: install device SSH key
       else if((resume==Cable || resume==Shell || resume==LocalShellPage) && c=='[' && !(m&0x55))menu("scroll");
       break;
+    case MoreSettings:{
+      int count=remote?5:4;
+      if(moveRow(k,m,c,moreOpt,count))break;
+      if(isBackKey(k,m)){back();break;}
+      if(c>='1' && c<=char('0'+count)){moreOpt=c-'1';moreOptions();}
+      else if(enter || (isPlain(m) && k==15) || k==79)moreOptions();
+      break;
+    }
     case PowerSettings:{
       static constexpr uint8_t timeouts[]={0,3,5,10,15};
       if(isBackKey(k,m)){back();break;}
@@ -1705,18 +1938,18 @@ bool key(uint8_t k,uint8_t m,char c){
       break;
     }
     case Verify:
-      if(isPlain(m) && k==28){
+      if(isPlain(m) && k==28 && pendingSlot>=0){
         Sound::play(Sound::Confirm);
         showSessionStep(CT::commands.submit(LocalOp::Authenticate,context(),[]{
-          return session.acceptHost(millis());
+          return sshSlots[pendingSlot].sess.acceptHost(millis());
         }));
       }else if(k==17 || isBackKey(k,m))back(); // explicit Y only; Enter must not accept
       break;
     case Password:
-      if(enter && secret.text[0]){
+      if(enter && secret.text[0] && pendingSlot>=0){
         Sound::play(Sound::Confirm);
         showSessionStep(CT::commands.submit(LocalOp::Authenticate,context(),[]{
-          return session.password(secret.text,millis());
+          return sshSlots[pendingSlot].sess.password(secret.text,millis());
         }));
       }else secret.edit(k,m,c);
       break;
@@ -1895,30 +2128,34 @@ bool key(uint8_t k,uint8_t m,char c){
   return true;
 }
 
-static void pump(){
+static void pumpSlot(int idx,int maxChunks,bool foreground){
+  if(idx<0 || idx>=Remote::MaxSessions)return;
+  auto &sl=sshSlots[idx];
+  if(!sl.sess.isLive() || !sl.term || sl.sess.remoteId<0)return;
+  int rid=sl.sess.remoteId;
   char bytes[256];
-  if(keyCmdOff<keyCmdLen){
-    size_t room=Remote::writable();
+  if(foreground && keyCmdOff<keyCmdLen){
+    size_t room=Remote::writable(rid);
     if(room){
       size_t rem=keyCmdLen-keyCmdOff;
       size_t n=rem<room?rem:room;
-      keyCmdOff+=Remote::send(keyCmd+keyCmdOff,n);
+      keyCmdOff+=Remote::send(rid,keyCmd+keyCmdOff,n);
       if(keyCmdOff>=keyCmdLen)keyCmdOff=keyCmdLen=0;
     }
   }
   // Prioritize user input over parsing bulk terminal output.
-  if(remote->pending()){
-    size_t room=Remote::writable();
+  if(sl.term->pending()){
+    size_t room=Remote::writable(rid);
     if(room){
-      size_t n=remote->read(bytes,room<sizeof bytes?room:sizeof bytes);
-      Remote::send(bytes,n);
+      size_t n=sl.term->read(bytes,room<sizeof bytes?room:sizeof bytes);
+      Remote::send(rid,bytes,n);
     }
   }
-  for(int i=0;i<8;i++){
-    size_t n=Remote::receive(bytes,sizeof bytes);
+  for(int i=0;i<maxChunks;i++){
+    size_t n=Remote::receive(rid,bytes,sizeof bytes);
     if(!n)break;
     Remote::Sample t;
-    if(waiting && Remote::sample(t)){
+    if(foreground && waiting && Remote::sample(rid,t)){
       waiting=false;
       receivedAt=micros();
       uint32_t elapsed=receivedAt-waitingSince;
@@ -1931,30 +2168,42 @@ static void pump(){
         paintPending=true;
       }
     }
-    remote->receive(bytes,n);
-    if(page==Shell){redraw=true;touchActivity();}
+    sl.term->receive(bytes,n);
+    if(foreground && page==Shell){redraw=true;touchActivity();}
   }
 }
 void keyboardLost(){
-  if(Remote::phase()!=Remote::Idle && page!=Closing)stop();
+  if(anySshActive() && page!=Closing)stopAll();
   else if(page==WifiPass || page==Manual || page==Reconnect || page==ForgetBt || page==Forget ||
           page==ForgetWifi || page==RegenKey || page==ForgetKey || page==ScriptConfirm)back(false);
 }
-void online(){
-  if(ESP.getFreePsram()<256*1024){stop(Status::Failed);return;}
-  remote=new(std::nothrow) Terminal;
-  if(!remote){stop(Status::Failed);return;}
-  remote->begin(allocator);
-  saveFailed=!session.connected();
-  if(scriptSshOp && scriptSshOp==session.login.serial){
-    scriptOp.update(scriptOp.serial,session.login.result.status,session.login.result.message);
+static void onlineSlot(int idx){
+  if(idx<0 || idx>=Remote::MaxSessions)return;
+  auto &sl=sshSlots[idx];
+  if(ESP.getFreePsram()<256*1024){stopSlot(idx,Status::Failed);return;}
+  sl.term=new(std::nothrow) Terminal;
+  if(!sl.term){stopSlot(idx,Status::Failed);return;}
+  sl.term->begin(allocator);
+  saveFailed=!sl.sess.connected();
+  if(scriptSshOp && scriptSshOp==sl.sess.login.serial){
+    scriptOp.update(scriptOp.serial,sl.sess.login.result.status,sl.sess.login.result.message);
     scriptSshOp=0;
   }
   scriptAppliedNote[0]=0;
   if(pc)pcFeedback.poll(operationResult);
   shareRadio=true;keyboardShareRadio(true);
+  if(fgSlot>=0 && fgSlot!=idx && sshSlots[fgSlot].sess.isLive())prevSlot=fgSlot;
+  fgSlot=idx;
+  pendingSlot=-1;
+  syncFgRemote();
+  sl.userStopped=false;sl.disconnected=false;
   userStopped=false;wasOnline=true;
+  scrollBarDirty=true;
   go(Shell);
+}
+void online(){
+  if(pendingSlot>=0)onlineSlot(pendingSlot);
+  else if(ESP.getFreePsram()<256*1024 && !context().locked)go(Closing);
 }
 void poll(){
   if(page==Splash){
@@ -1977,12 +2226,12 @@ void poll(){
     if(millis()-lastActivity>=uint32_t(idleMin)*60000u)
       local(LocalOp::Standby,[]{enterStandby(page);return true;});
   }
-  bool allowAuto=Remote::phase()==Remote::Idle && page!=Networks && page!=Manual &&
+  bool allowAuto=!anySshActive() && page!=Networks && page!=Manual &&
                  page!=WifiPass && page!=Scan;
   const auto task=wireless.task;
   Net::Event event=Net::None;
   auto updateNetwork=[&]{event=wireless.poll(allowAuto,millis());return true;};
-  if(allowAuto && task==CT::Wireless::Task::Idle && !context().locked)
+  if(allowAuto && task==CT::Wireless::Task::Idle)
     local(LocalOp::AutoNetwork,updateNetwork);
   else event=wireless.poll(false,millis());
   Clock::poll(Net::online());
@@ -2005,41 +2254,72 @@ void poll(){
       else notice(wireless.op.result.message,Wireless);
     }
   }else if(page==Network && event==Net::Lost)go(Wireless);
-  auto phase=Remote::phase();
-  if(phase==Remote::Finished){
-    keyCmdOff=keyCmdLen=0;
-    if(shareRadio)keyboardShareRadio(false);
-    shareRadio=false;wifiLatency(false);
-    delete remote;remote=nullptr;
-    const char *status=session.finish();
-    if(scriptSshOp && scriptSshOp==session.login.serial){
-      scriptOp.update(scriptOp.serial,session.login.result.status,session.login.result.message);
-      scriptSshOp=0;
-    }
-    row=0;resume=Home;
-    if(page==StandbyPage || page==PinUnlock || page==PinResetConfirm){
-      standbyReturn=unlockTarget=Home;
-      afterNotice=helpReturn=Home;
-    }else if(wasOnline && !userStopped && !keyChanged){
-      message=status;Sound::play(Sound::Error);go(Disconnected);
-    }else{
-      const char *baseMsg=keyChanged?"Host key changed. Connection blocked.":status;
-      if(scriptAppliedNote[0]){
-        static char failNote[96];
-        snprintf(failNote,sizeof failNote,"%s (%s)",baseMsg?baseMsg:"SSH failed",scriptAppliedNote);
+  for(int i=0;i<Remote::MaxSessions;++i){
+    auto &sl=sshSlots[i];
+    if(sl.sess.isIdle())continue;
+    auto phase=Remote::phase(sl.sess.remoteId);
+    if(phase==Remote::Finished){
+      bool wasLive=(sl.term!=nullptr);
+      bool wasFg=(i==fgSlot);
+      bool wasPend=(i==pendingSlot);
+      bool stopped=sl.userStopped;
+      delete sl.term;sl.term=nullptr;
+      const char *status=sl.sess.finish();
+      if(scriptSshOp && scriptSshOp==sl.sess.login.serial){
+        scriptOp.update(scriptOp.serial,sl.sess.login.result.status,sl.sess.login.result.message);
+        scriptSshOp=0;
+      }
+      if(wasPend)pendingSlot=-1;
+      if(wasFg){fgSlot=-1;keyCmdOff=keyCmdLen=0;syncFgRemote();}
+      if(prevSlot==i)prevSlot=-1;
+      if(!anySshActive()){
+        if(shareRadio)keyboardShareRadio(false);
+        shareRadio=false;wifiLatency(false);
+      }
+      bool fgVisible=wasPend || (wasFg && (page==Shell || page==Leave || page==Closing ||
+                     page==Settings || page==PinUnlock || page==PinResetConfirm || page==StandbyPage));
+      if(fgVisible){
+        row=0;resume=Home;
+        if(page==StandbyPage || page==PinUnlock || page==PinResetConfirm){
+          standbyReturn=unlockTarget=Home;
+          afterNotice=helpReturn=Home;
+        }else if(wasLive && !stopped && !keyChanged){
+          setFields(sl.meta);
+          message=status;Sound::play(Sound::Error);go(Disconnected);
+        }else if(stopped && onlineCount()>0){
+          int alt=(prevSlot>=0 && sshSlots[prevSlot].sess.isLive())?prevSlot:findNextLiveSlot(-1,+1);
+          if(alt>=0)switchToSlot(alt);
+          else notice(status,Accounts);
+        }else{
+          const char *baseMsg=keyChanged?"Host key changed. Connection blocked.":status;
+          if(scriptAppliedNote[0]){
+            static char failNote[96];
+            snprintf(failNote,sizeof failNote,"%s (%s)",baseMsg?baseMsg:"SSH failed",scriptAppliedNote);
+            scriptAppliedNote[0]=0;
+            notice(failNote,Accounts);
+          }else notice(baseMsg,Accounts);
+        }
         scriptAppliedNote[0]=0;
-        notice(failNote,Accounts);
-      }else notice(baseMsg,Accounts);
+        wasOnline=(onlineCount()>0);userStopped=false;keyChanged=false;
+      }else{
+        // Background session ended: record status without disturbing foreground.
+        if(!stopped){sl.disconnected=true;sl.disconnectMsg=status;}
+        scrollBarDirty=true;
+      }
+      sl.userStopped=false;
+    }else if(sl.sess.step==CT::Session::Step::Connecting && phase==Remote::CheckKey){
+      showSessionStep(sl.sess.checkHost(millis()));
+    }else if(sl.sess.step==CT::Session::Step::Login && phase==Remote::Online){
+      onlineSlot(i);
+    }else if(sl.sess.step!=CT::Session::Step::Live && sl.sess.step!=CT::Session::Step::Closing &&
+             sl.sess.login.expired(millis(),30000)){
+      stopSlot(i,Status::Timeout);
+    }else if(sl.sess.isLive() && phase==Remote::Online && sl.term){
+      if(i==fgSlot)pumpSlot(i,16,true);
+      else pumpSlot(i,2,false); // throttle background sessions to protect foreground responsiveness
     }
-    scriptAppliedNote[0]=0;
-    wasOnline=false;userStopped=false;keyChanged=false;
-  }else if(session.step==CT::Session::Step::Connecting && phase==Remote::CheckKey)
-    showSessionStep(session.checkHost(millis()));
-  else if(session.step==CT::Session::Step::Login && phase==Remote::Online)online();
-  else if(session.step!=CT::Session::Step::Closing && session.login.expired(millis(),30000))
-    stop(Status::Timeout);
+  }
   if(pc)pcFeedback.poll(operationResult);
-  if(remote && phase==Remote::Online)pump();
 }
 static void label(U8G2 *g,int y,const char *s,bool selected=false){
   if(selected){g->drawBox(8,y-15,384,21);g->setDrawColor(0);}
@@ -2109,7 +2389,7 @@ void draw(U8G2 *g){
   g->clearBuffer();g->setDrawColor(1);
   if(page==Splash){splash(g);return;}
   if(page==StandbyPage){
-    Standby::draw(g,stbStyle,Profiles::hasPin(),remote!=nullptr,wifiStatus(),inputStatus(),version);
+    Standby::draw(g,stbStyle,Profiles::hasPin(),anySshActive(),wifiStatus(),inputStatus(),version);
     return;
   }
   if(page==TutorPage){
@@ -2118,9 +2398,9 @@ void draw(U8G2 *g){
   }
   lastStats=millis();
   g->drawBox(0,0,400,26);g->setDrawColor(0);
-  g->setFont(u8g2_font_8x13B_tf);g->drawStr(12,18,"CyberTerm");g->drawStr(112,18,version);
+  g->setFont(u8g2_font_8x13B_tf);g->drawStr(12,18,"CyberTerm");
   const char *title=page==Home?"TERMINAL":page==Info?"SYSTEM INFO":
-    page==Settings?"SETTINGS":page==PowerSettings?"POWER":
+    page==Settings?"SETTINGS":page==MoreSettings?"MORE":page==PowerSettings?"POWER":
     page==PinUnlock || page==PinSetup || page==PinResetConfirm?"SECURITY":
     page==Bluetooth || page==Reconnect || page==ForgetBt?"BLUETOOTH":
     page>=Wireless && page<=ForgetWifi?"WI-FI":page==Notice?"STATUS":
@@ -2162,22 +2442,27 @@ void draw(U8G2 *g){
       help="j/k 1-4  l/Enter Open  : Cmd  ? Help";break;
     }
     case Settings:{
-      label(g,44,remote?"1   SSH diagnostics":"1   Terminal home",option==0);
-      label(g,66,"2   Wi-Fi",option==1);
-      label(g,88,"3   Bluetooth keyboard",option==2);
-      label(g,110,"4   System information",option==3);
-      label(g,132,Sound::isEnabled()?"5   Sound: On":"5   Sound: Off",option==4);
-      if(idleMin)snprintf(buf,sizeof buf,"6   Power: %um / %s",idleMin,stbStyle?"Blank":"Clock");
-      else snprintf(buf,sizeof buf,"6   Power: Off / %s",stbStyle?"Blank":"Clock");
-      label(g,154,buf,option==5);
-      label(g,176,Profiles::hasPin()?"7   PIN lock: Enabled":"7   PIN lock: Off",option==6);
-      label(g,198,"8   Interactive Vi tutor (:tutor)",option==7);
-      if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,222,"[   Scrollback (1000 lines, Vim)");
+      label(g,56,"1   Wi-Fi",option==0);
+      label(g,90,"2   Bluetooth keyboard",option==1);
+      label(g,124,"3   System information",option==2);
+      label(g,158,"4   More settings >",option==3);
+      if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,204,"[   Scrollback (1000 lines, Vim)");
       if(remote){
-        label(g,242,"K Install key  D Disconnect");
+        snprintf(buf,sizeof buf,"B Bg  K Install key  D Disc (%d/%d)",onlineCount(),Remote::MaxSessions);
+        label(g,232,buf);
         if(saveFailed)hint="Account not saved. Check storage.";
       }
-      help="j/k 1-8  [ Scroll  : Cmd  q/F12 Back";break;
+      help="j/k 1-4  [ Scroll  : Cmd  q/Esc Back";break;
+    }
+    case MoreSettings:{
+      label(g,56,Sound::isEnabled()?"1   Sound: On":"1   Sound: Off",moreOpt==0);
+      if(idleMin)snprintf(buf,sizeof buf,"2   Power: %um / %s",idleMin,stbStyle?"Blank":"Clock");
+      else snprintf(buf,sizeof buf,"2   Power: Off / %s",stbStyle?"Blank":"Clock");
+      label(g,90,buf,moreOpt==1);
+      label(g,124,Profiles::hasPin()?"3   PIN lock: Enabled":"3   PIN lock: Off",moreOpt==2);
+      label(g,158,"4   Interactive Vi tutor (:tutor)",moreOpt==3);
+      if(remote)label(g,192,"5   SSH diagnostics",moreOpt==4);
+      help="j/k 1-4  l/Enter Open  h/q/Esc Back";break;
     }
     case PowerSettings:{
       label(g,48,"Standby & power saving");
@@ -2408,7 +2693,8 @@ void draw(U8G2 *g){
       snprintf(buf,sizeof buf,"%.37s:%u",host.text,parsePort(port.text));
       label(g,87,buf);
       label(g,121,"SHA256");
-      label(g,146,Remote::fingerprint()+7,true);
+      label(g,146,(pendingSlot>=0 && sshSlots[pendingSlot].sess.remoteId>=0)?
+                  Remote::fingerprint(sshSlots[pendingSlot].sess.remoteId)+7:"",true);
       label(g,188,"Compare with the server administrator.");
       label(g,214,"Saved with a successful login.");
       help="Y Trust this key    Esc Reject";break;
@@ -2438,7 +2724,8 @@ void draw(U8G2 *g){
         snprintf(buf,sizeof buf,"RX to display write %u ms",paintMs);
         label(g,150,buf);
       }else label(g,103,"Type one key at the prompt, then F12.");
-      snprintf(buf,sizeof buf,"Login PTY request %u ms   BLE %s",Remote::ptyMs(),shareRadio?"shared":"fast");
+      snprintf(buf,sizeof buf,"Login PTY request %u ms   BLE %s",
+               fgSlot>=0?Remote::ptyMs(sshSlots[fgSlot].sess.remoteId):0u,shareRadio?"shared":"fast");
       label(g,169,buf);
       snprintf(buf,sizeof buf,"Free heap %u KiB   PSRAM %u KiB",
                unsigned(ESP.getFreeHeap()/1024),unsigned(ESP.getFreePsram()/1024));

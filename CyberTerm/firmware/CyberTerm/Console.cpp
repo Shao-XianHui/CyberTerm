@@ -40,18 +40,19 @@ static void drawCell(int row,int col,uint32_t cell){
 }
 static void render(){
   static Launcher::View last=Launcher::Local;
+  static Terminal *lastTerm=nullptr;
   auto view=Launcher::view();
   if(view==Launcher::Local){
     Launcher::draw(g);
-    last=view;dirty=barDirty=false;lastFrame=millis();return;
+    last=view;lastTerm=nullptr;dirty=barDirty=false;lastFrame=millis();return;
   }
   static int previousCursor=-1;
-  bool full=view!=last;
+  Terminal &active=view==Launcher::Usb?term:Launcher::shell();
+  bool full=(view!=last) || (&active!=lastTerm);
   if(full){
     memset(shown,0xff,Terminal::rows*sizeof(DisplayRow));g->clearBuffer();
-    barDirty=true;last=view;
+    barDirty=true;last=view;lastTerm=&active;
   }
-  Terminal &active=view==Launcher::Usb?term:Launcher::shell();
   bool scrolling=active.inScrollMode();
   int cursor=scrolling?-1:active.cursor();
   // Physical X is reversed relative to logical Y with U8G2_R1.
@@ -86,7 +87,7 @@ static void render(){
     if(scrolling && Launcher::scrollBarText(sbuf,sizeof sbuf)){
       g->drawStr(3,10,sbuf);
     }else{
-      g->drawStr(3,10,view==Launcher::Ssh?"SSH 50x18 F12":
+      g->drawStr(3,10,view==Launcher::Ssh?Launcher::sshBarLabel():
                 (view==Launcher::LocalShell?"SH  50x18 F12":
                 (haveHost?"TTY 50x18 F12":"TTY wait F12")));
       g->drawStr(92,10,Launcher::inputStatus());

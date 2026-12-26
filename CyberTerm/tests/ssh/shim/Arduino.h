@@ -26,9 +26,9 @@ inline void vTaskDelay(unsigned n){Sleep(n);}
 #define pdPASS 1
 inline bool failTask=false;
 inline int failBufferSize=0,liveBuffers=0;
-inline int xTaskCreate(void(*fn)(void*),const char*,int,void*,int,void*){
+inline int xTaskCreate(void(*fn)(void*),const char*,int,void*arg,int,void*){
  if(failTask)return 0;
- std::thread(fn,nullptr).detach();return 1;
+ std::thread(fn,arg).detach();return 1;
 }
 inline void vTaskDelete(void*){}
 inline size_t strlcpy(char *dest,const char *src,size_t len){snprintf(dest,len,"%s",src);return strlen(src);}

@@ -4,6 +4,7 @@
 #include <libssh/libssh.h>
 #include <freertos/stream_buffer.h>
 #include <atomic>
+#include <mutex>
 #ifdef ARDUINO_ARCH_ESP32
 #include <lwip/sockets.h>
 #endif
@@ -11,56 +12,101 @@
 #include "Terminal.h"
 
 namespace Remote {
-static std::atomic<Phase> state{Idle};
+struct Slot {
+  std::atomic<Phase> state{Idle};
+  std::atomic<bool> stop{false},submitted{false},useKey{false};
+  char host[97]{},user[49]{},finger[56]{};
+  unsigned port=22;
+  StreamBufferHandle_t rx=nullptr,tx=nullptr;
+  ssh_session sess=nullptr;
+  ssh_channel ch=nullptr;
+  uint32_t queued=0;
+  std::atomic<uint32_t> marker{UINT32_MAX},completed{0},writeStart{0},writeEnd{0},firstRx{0};
+  unsigned ptyTime=0;
+  const char *result="SSH closed";
+  uint32_t waitStart=0,lastIo=0,lastPing=0,written=0,tag=0,started=0,accepted=0;
+  uint8_t out[128]{};
+  size_t outOff=0,outLen=0;
+  bool pending=false;
+  bool hasLibRef=false;
+};
+
+static Slot slots[MaxSessions];
+// Only one handshake runs at a time, so credentials need not be duplicated 4x.
+static char authPass[97]{},authKeyPem[512]{};
 static std::atomic<unsigned> spare{0};
-static std::atomic<bool> stop{false},submitted{false},useKey{false};
 static std::atomic<uint32_t> keepaliveMs{25000};
-static char host[97],user[49],password[97],keyPem[512],finger[56];
-static unsigned port;
-static StreamBufferHandle_t rx,tx;
-// Tag one outgoing byte by stream offset, never by its value. The worker
-// publishes one sample before enqueuing the first subsequent channel data.
-static uint32_t queued;
-static std::atomic<uint32_t> marker,completed,writeStart,writeEnd,firstRx;
-static unsigned ptyTime;
-unsigned ptyMs(){return ptyTime;}
-void markKey(){marker=queued;completed=queued-1;}
-bool sample(Sample &out){
-  if(completed!=marker.load())return false;
-  out={writeStart.load(),writeEnd.load(),firstRx.load()};
-  return true;
-}
-static const char *result;
+static std::mutex sLibMutex,sWorkerMutex;
+static int sLibRefs=0;
+static bool sWorkerRunning=false;
+
 static void wipe(void *p,size_t size){
   volatile uint8_t *b=(volatile uint8_t*)p;
   while(size--)*b++=0;
 }
-Phase phase(){return state.load();}
-unsigned stackSpare(){return spare.load();}
+static bool validId(int id){return id>=0 && id<MaxSessions;}
+
+static bool acquireLibssh(){
+  std::lock_guard<std::mutex> lk(sLibMutex);
+  if(sLibRefs==0 && ssh_init()!=SSH_OK)return false;
+  ++sLibRefs;
+  return true;
+}
+static void releaseLibssh(){
+  std::lock_guard<std::mutex> lk(sLibMutex);
+  if(sLibRefs>0 && --sLibRefs==0)ssh_finalize();
+}
+
 static void sampleStack(){
 #ifdef ARDUINO_ARCH_ESP32
-  // ESP-IDF reports bytes. Only inspect our own live task.
-  spare=uxTaskGetStackHighWaterMark(nullptr);
+  unsigned cur=unsigned(uxTaskGetStackHighWaterMark(nullptr));
+  unsigned prev=spare.load();
+  if(!prev || cur<prev)spare.store(cur);
 #endif
 }
-const char *fingerprint(){return finger;}
-void cancel(){stop=true;}
+
+Phase phase(int id){return validId(id)?slots[id].state.load():Idle;}
+bool anyActive(){
+  for(int i=0;i<MaxSessions;++i)if(slots[i].state.load()!=Idle)return true;
+  return false;
+}
+unsigned stackSpare(){return spare.load();}
+unsigned ptyMs(int id){return validId(id)?slots[id].ptyTime:0;}
+void markKey(int id){
+  if(!validId(id))return;
+  slots[id].marker=slots[id].queued;
+  slots[id].completed=slots[id].queued-1;
+}
+bool sample(int id,Sample &out){
+  if(!validId(id))return false;
+  auto &sl=slots[id];
+  if(sl.completed!=sl.marker.load())return false;
+  out={sl.writeStart.load(),sl.writeEnd.load(),sl.firstRx.load()};
+  return true;
+}
+const char *fingerprint(int id){return validId(id)?slots[id].finger:"";}
+void cancel(int id){if(validId(id))slots[id].stop=true;}
 void setKeepaliveMs(uint32_t ms){keepaliveMs=ms;}
-void authenticate(const char *secret){
-  if(state!=CheckKey || submitted || stop)return;
-  useKey=false;
-  strlcpy(password,secret,sizeof password);
-  submitted=true;
+
+void authenticate(int id,const char *secret){
+  if(!validId(id))return;
+  auto &sl=slots[id];
+  if(sl.state!=CheckKey || sl.submitted || sl.stop)return;
+  sl.useKey=false;
+  strlcpy(authPass,secret,sizeof authPass);
+  sl.submitted=true;
 }
-void authenticateKey(const char *pem){
-  if(state!=CheckKey || submitted || stop)return;
-  useKey=true;
-  strlcpy(keyPem,pem,sizeof keyPem);
-  submitted=true;
+void authenticateKey(int id,const char *pem){
+  if(!validId(id))return;
+  auto &sl=slots[id];
+  if(sl.state!=CheckKey || sl.submitted || sl.stop)return;
+  sl.useKey=true;
+  strlcpy(authKeyPem,pem,sizeof authKeyPem);
+  sl.submitted=true;
 }
+
 bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut,size_t fingerLen){
-  bool active=state.load()!=Idle;
-  if(!active && ssh_init()!=SSH_OK)return false;
+  if(!acquireLibssh())return false;
   bool ok=false;
   ssh_key priv=nullptr,pubkey=nullptr;
   char *privB64=nullptr,*pubB64=nullptr,*fpText=nullptr;
@@ -88,18 +134,26 @@ bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut
   if(hash)ssh_clean_pubkey_hash(&hash);
   if(pubkey)ssh_key_free(pubkey);
   if(priv)ssh_key_free(priv);
-  if(!active)ssh_finalize();
+  releaseLibssh();
   return ok;
 }
-size_t receive(void *data,size_t len){return xStreamBufferReceive(rx,data,len,0);}
-size_t writable(){return xStreamBufferSpacesAvailable(tx);}
-size_t send(const void *data,size_t len){
-  size_t n=xStreamBufferSend(tx,data,len,0);
-  queued+=n;
+
+size_t receive(int id,void *data,size_t len){
+  if(!validId(id) || !slots[id].rx)return 0;
+  return xStreamBufferReceive(slots[id].rx,data,len,0);
+}
+size_t writable(int id){
+  if(!validId(id) || !slots[id].tx)return 0;
+  return xStreamBufferSpacesAvailable(slots[id].tx);
+}
+size_t send(int id,const void *data,size_t len){
+  if(!validId(id) || !slots[id].tx)return 0;
+  size_t n=xStreamBufferSend(slots[id].tx,data,len,0);
+  slots[id].queued+=n;
   return n;
 }
 
-static bool identify(ssh_session s){
+static bool identify(Slot &sl,ssh_session s){
   ssh_key key=nullptr;
   unsigned char *hash=nullptr;
   size_t len=0;
@@ -111,12 +165,90 @@ static bool identify(ssh_session s){
   ssh_clean_pubkey_hash(&hash);
   if(!text)return false;
   bool valid=strlen(text)==50 && !strncmp(text,"SHA256:",7);
-  if(valid)strlcpy(finger,text,sizeof finger);
+  if(valid)strlcpy(sl.finger,text,sizeof sl.finger);
   ssh_string_free_char(text);
   return valid;
 }
 
-static const char *pump(ssh_session s,ssh_channel ch){
+static void closeSlotSession(Slot &sl,const char *reason){
+  if(sl.sess)ssh_set_blocking(sl.sess,0);
+  if(sl.ch){ssh_channel_free(sl.ch);sl.ch=nullptr;}
+  if(sl.sess){ssh_disconnect(sl.sess);ssh_free(sl.sess);sl.sess=nullptr;}
+  wipe(sl.out,sizeof sl.out);
+  sl.outOff=sl.outLen=0;
+  sl.result=reason;
+  if(sl.hasLibRef){sl.hasLibRef=false;releaseLibssh();}
+  sl.state=Finished;
+}
+
+static void beginConnect(Slot &sl){
+  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
+  if(!acquireLibssh()){closeSlotSession(sl,"SSH initialization failed");return;}
+  sl.hasLibRef=true;
+  ssh_session s=ssh_new();
+  if(!s){closeSlotSession(sl,"SSH initialization failed");return;}
+  sl.sess=s;
+  long timeout=12;
+  int noDelay=1;
+  bool config=false;
+  if(ssh_options_set(s,SSH_OPTIONS_PROCESS_CONFIG,&config)!=SSH_OK ||
+     ssh_options_set(s,SSH_OPTIONS_HOST,sl.host)!=SSH_OK ||
+     ssh_options_set(s,SSH_OPTIONS_PORT,&sl.port)!=SSH_OK ||
+     ssh_options_set(s,SSH_OPTIONS_USER,sl.user)!=SSH_OK ||
+     ssh_options_set(s,SSH_OPTIONS_NODELAY,&noDelay)!=SSH_OK ||
+     ssh_options_set(s,SSH_OPTIONS_TIMEOUT,&timeout)!=SSH_OK){
+    closeSlotSession(sl,"Invalid SSH settings");
+    return;
+  }
+  if(ssh_connect(s)!=SSH_OK || sl.stop){
+    closeSlotSession(sl,sl.stop?"SSH cancelled":"SSH connect failed");
+    return;
+  }
+  if(!identify(sl,s)){
+    closeSlotSession(sl,"Host key unavailable");
+    return;
+  }
+  sl.waitStart=millis();
+  sl.state=CheckKey;
+}
+
+static void finishAuth(Slot &sl){
+  if(sl.stop){wipe(authPass,sizeof authPass);wipe(authKeyPem,sizeof authKeyPem);closeSlotSession(sl,"SSH cancelled");return;}
+  sl.state=SigningIn;
+  ssh_session s=sl.sess;
+  int auth=SSH_AUTH_ERROR;
+  if(sl.useKey){
+    ssh_key priv=nullptr;
+    int rc=ssh_pki_import_privkey_base64(authKeyPem,nullptr,nullptr,nullptr,&priv);
+    wipe(authKeyPem,sizeof authKeyPem);
+    if(rc==SSH_OK && priv)auth=ssh_userauth_publickey(s,nullptr,priv);
+    if(priv)ssh_key_free(priv);
+    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,"SSH key authentication failed");return;}
+  }else{
+    auth=ssh_userauth_password(s,nullptr,authPass);
+    wipe(authPass,sizeof authPass);
+    if(auth!=SSH_AUTH_SUCCESS){closeSlotSession(sl,"SSH authentication failed");return;}
+  }
+  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
+  ssh_channel ch=ssh_channel_new(s);
+  if(!ch || ssh_channel_open_session(ch)!=SSH_OK){
+    if(ch)ssh_channel_free(ch);
+    closeSlotSession(sl,"SSH shell unavailable");
+    return;
+  }
+  sl.ch=ch;
+  uint32_t before=micros();
+  if(ssh_channel_request_pty_size(ch,"xterm",Terminal::cols,Terminal::rows)!=SSH_OK){
+    closeSlotSession(sl,"SSH PTY unavailable");
+    return;
+  }
+  sl.ptyTime=uint32_t(micros()-before)/1000;
+  if(ssh_channel_request_shell(ch)!=SSH_OK){
+    closeSlotSession(sl,"SSH shell unavailable");
+    return;
+  }
+  if(sl.stop){closeSlotSession(sl,"SSH cancelled");return;}
+
   ssh_set_blocking(s,0);
 #ifdef SOL_SOCKET
   {
@@ -133,160 +265,196 @@ static const char *pump(ssh_session s,ssh_channel ch){
     }
   }
 #endif
-  uint8_t out[128]={},in[512];
-  size_t offset=0,count=0;
-  uint32_t sampled=millis(),lastIo=sampled,lastPing=sampled;
-  uint32_t written=0,tag=0,started=0,accepted=0;
-  bool pending=false;
+  sl.outOff=sl.outLen=0;
+  sl.lastIo=sl.lastPing=millis();
+  sl.written=0;sl.pending=false;
+  sl.state=Online;
+}
+
+// Single shared worker task (one 24 KiB stack total for 1..4 sessions).
+static void sshWorker(void*){
+  uint8_t in[512];
+  uint32_t sampled=millis();
   sampleStack();
-  while(!stop && WiFi.isConnected() && ssh_is_connected(s)){
+  while(true){
     uint32_t now=millis();
     if(now-sampled>=3000){sampleStack();sampled=now;}
     uint32_t ka=keepaliveMs.load();
-    if(ka && now-lastIo>=ka && now-lastPing>=ka){
-      lastPing=now;
-      if(ssh_send_ignore(s,"")!=SSH_OK || !ssh_is_connected(s))
-        return "SSH keepalive failed";
-    }
+    bool anyWork=false;
     bool progress=false;
-    if(!count){
-      offset=0;
-      count=xStreamBufferReceive(tx,out,sizeof out,0);
-    }
-    if(count){
-      uint32_t begin=micros();
-      int n=ssh_channel_write(ch,out+offset,count);
-      if(n>0){
-        uint32_t current=marker.load();
-        if(uint32_t(current-written)<uint32_t(n)){
-          tag=current;started=begin;accepted=micros();pending=true;
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    int maxFd=-1;
+    bool anyWaitSelect=false;
+
+    for(int i=0;i<MaxSessions;++i){
+      Slot &sl=slots[i];
+      Phase st=sl.state.load();
+      if(st==Idle || st==Finished)continue;
+      anyWork=true;
+
+      if(st==Connecting){
+        beginConnect(sl);
+        progress=true;
+        continue;
+      }
+      if(st==CheckKey){
+        if(sl.stop){closeSlotSession(sl,"SSH cancelled");progress=true;}
+        else if(!WiFi.isConnected()){closeSlotSession(sl,"Wi-Fi disconnected");progress=true;}
+        else if(now-sl.waitStart>=120000){closeSlotSession(sl,"SSH login timed out");progress=true;}
+        else if(sl.submitted){finishAuth(sl);progress=true;}
+        continue;
+      }
+      if(st!=Online)continue;
+
+      if(sl.stop || !WiFi.isConnected() || !sl.sess || !sl.ch || !ssh_is_connected(sl.sess)){
+        closeSlotSession(sl,sl.stop?"SSH closed":"Connection lost");
+        progress=true;
+        continue;
+      }
+      if(ka && now-sl.lastIo>=ka && now-sl.lastPing>=ka){
+        sl.lastPing=now;
+        if(ssh_send_ignore(sl.sess,"")!=SSH_OK || !ssh_is_connected(sl.sess)){
+          closeSlotSession(sl,"SSH keepalive failed");
+          progress=true;
+          continue;
         }
-        written+=n;
-        wipe(out+offset,n);
-        offset+=n;count-=n;progress=true;lastIo=millis();
-      }else if(n!=SSH_AGAIN && n!=0)return "SSH write failed";
-    }
-    for(int stream=0;stream<2;stream++){
-      size_t room=xStreamBufferSpacesAvailable(rx);
-      if(!room)break;
-      int n=ssh_channel_read_nonblocking(ch,in,room<sizeof in?room:sizeof in,stream);
-      if(n==SSH_ERROR)return "SSH read failed";
-      if(n>0){
-        if(pending){
-          firstRx=micros();writeStart=started;writeEnd=accepted;
-          completed=tag;pending=false;
+      }
+      if(!sl.outLen && sl.tx){
+        sl.outOff=0;
+        sl.outLen=xStreamBufferReceive(sl.tx,sl.out,sizeof sl.out,0);
+      }
+      if(sl.outLen){
+        uint32_t begin=micros();
+        int n=ssh_channel_write(sl.ch,sl.out+sl.outOff,sl.outLen);
+        if(n>0){
+          uint32_t current=sl.marker.load();
+          if(uint32_t(current-sl.written)<uint32_t(n)){
+            sl.tag=current;sl.started=begin;sl.accepted=micros();sl.pending=true;
+          }
+          sl.written+=n;
+          wipe(sl.out+sl.outOff,n);
+          sl.outOff+=n;sl.outLen-=n;
+          progress=true;sl.lastIo=millis();
+        }else if(n!=SSH_AGAIN && n!=0){
+          closeSlotSession(sl,"SSH write failed");
+          progress=true;
+          continue;
         }
-        if(xStreamBufferSend(rx,in,n,0)!=size_t(n))return "SSH buffer error";
-        progress=true;lastIo=millis();
+      }
+      bool slotFailed=false;
+      for(int stream=0;stream<2;++stream){
+        size_t room=sl.rx?xStreamBufferSpacesAvailable(sl.rx):0;
+        if(!room)break;
+        int n=ssh_channel_read_nonblocking(sl.ch,in,room<sizeof in?room:sizeof in,stream);
+        if(n==SSH_ERROR){
+          closeSlotSession(sl,"SSH read failed");
+          slotFailed=true;progress=true;
+          break;
+        }
+        if(n>0){
+          if(sl.pending){
+            sl.firstRx=micros();sl.writeStart=sl.started;sl.writeEnd=sl.accepted;
+            sl.completed=sl.tag;sl.pending=false;
+          }
+          if(xStreamBufferSend(sl.rx,in,n,0)!=size_t(n)){
+            closeSlotSession(sl,"SSH buffer error");
+            slotFailed=true;progress=true;
+            break;
+          }
+          progress=true;sl.lastIo=millis();
+        }
+      }
+      if(slotFailed)continue;
+      if(ssh_channel_is_eof(sl.ch) || ssh_channel_is_closed(sl.ch)){
+        closeSlotSession(sl,"SSH session ended");
+        progress=true;
+        continue;
+      }
+      if(sl.pending && uint32_t(micros()-sl.accepted)>2000000)sl.pending=false;
+      if(!sl.outLen && sl.rx && xStreamBufferSpacesAvailable(sl.rx)){
+        auto fd=ssh_get_fd(sl.sess);
+        if(fd!=SSH_INVALID_SOCKET){
+          FD_SET(fd,&rfds);
+          if(int(fd)>maxFd)maxFd=int(fd);
+          anyWaitSelect=true;
+        }
       }
     }
-    if(ssh_channel_is_eof(ch)||ssh_channel_is_closed(ch))return "SSH session ended";
-    // During an interactive round trip let the socket wake us directly.
-    // Bound the wait so more keystrokes can still be sent before the reply.
-    if(pending && uint32_t(micros()-accepted)>2000000)pending=false;
-    if(pending && !count && xStreamBufferSpacesAvailable(rx)){
-      auto fd=ssh_get_fd(s);
-      if(fd==SSH_INVALID_SOCKET)return "SSH socket closed";
-      fd_set fds;
-      FD_ZERO(&fds);FD_SET(fd,&fds);
-      timeval timeout{0,2000};
-      if(select(int(fd)+1,&fds,nullptr,nullptr,&timeout)<0)return "SSH socket failed";
-    }else if(!progress && !count){
-      offset=0;
-      count=xStreamBufferReceive(tx,out,sizeof out,pdMS_TO_TICKS(10));
-    }else vTaskDelay(1);
-  }
-  return stop?"SSH closed":"Connection lost";
-}
 
-static const char *connectShell(ssh_session s,ssh_channel &ch){
-  long timeout=12;
-  int noDelay=1;
-  bool config=false;
-  if(ssh_options_set(s,SSH_OPTIONS_PROCESS_CONFIG,&config)!=SSH_OK ||
-     ssh_options_set(s,SSH_OPTIONS_HOST,host)!=SSH_OK ||
-     ssh_options_set(s,SSH_OPTIONS_PORT,&port)!=SSH_OK ||
-     ssh_options_set(s,SSH_OPTIONS_USER,user)!=SSH_OK ||
-     ssh_options_set(s,SSH_OPTIONS_NODELAY,&noDelay)!=SSH_OK ||
-     ssh_options_set(s,SSH_OPTIONS_TIMEOUT,&timeout)!=SSH_OK)
-    return "Invalid SSH settings";
-  if(ssh_connect(s)!=SSH_OK || stop)return "SSH connect failed";
-  if(!identify(s))return "Host key unavailable";
-  state=CheckKey;
-  uint32_t start=millis();
-  while(!submitted && !stop){
-    if(!WiFi.isConnected())return "Wi-Fi disconnected";
-    if(millis()-start>=120000)return "SSH login timed out";
-    vTaskDelay(pdMS_TO_TICKS(20));
-  }
-  if(stop)return "SSH cancelled";
-  state=SigningIn;
-  int auth=SSH_AUTH_ERROR;
-  if(useKey){
-    ssh_key priv=nullptr;
-    int rc=ssh_pki_import_privkey_base64(keyPem,nullptr,nullptr,nullptr,&priv);
-    wipe(keyPem,sizeof keyPem);
-    if(rc==SSH_OK && priv)auth=ssh_userauth_publickey(s,nullptr,priv);
-    if(priv)ssh_key_free(priv);
-    if(auth!=SSH_AUTH_SUCCESS)return "SSH key authentication failed";
-  }else{
-    auth=ssh_userauth_password(s,nullptr,password);
-    wipe(password,sizeof password);
-    if(auth!=SSH_AUTH_SUCCESS)return "SSH authentication failed";
-  }
-  if(stop)return "SSH cancelled";
-  ch=ssh_channel_new(s);
-  if(!ch || ssh_channel_open_session(ch)!=SSH_OK)return "SSH shell unavailable";
-  uint32_t before=micros();
-  if(ssh_channel_request_pty_size(ch,"xterm",Terminal::cols,Terminal::rows)!=SSH_OK)
-    return "SSH PTY unavailable";
-  ptyTime=uint32_t(micros()-before)/1000;
-  if(ssh_channel_request_shell(ch)!=SSH_OK)return "SSH shell unavailable";
-  if(stop)return "SSH cancelled";
-  state=Online;
-  return pump(s,ch);
-}
-
-static void worker(void*){
-  result="SSH initialization failed";
-  if(ssh_init()==SSH_OK){
-    ssh_session s=ssh_new();
-    if(s){
-      ssh_channel ch=nullptr;
-      result=connectShell(s,ch);
-      ssh_set_blocking(s,0);
-      if(ch)ssh_channel_free(ch);
-      ssh_disconnect(s);
-      ssh_free(s);
+    if(!anyWork){
+      std::lock_guard<std::mutex> lk(sWorkerMutex);
+      bool recheck=false;
+      for(int i=0;i<MaxSessions;++i){
+        Phase st=slots[i].state.load();
+        if(st!=Idle && st!=Finished){recheck=true;break;}
+      }
+      if(!recheck){
+        sWorkerRunning=false;
+        break;
+      }
+      continue;
     }
-    ssh_finalize();
+
+    if(!progress && anyWaitSelect && maxFd>=0){
+      timeval tv{0,4000};
+      select(maxFd+1,&rfds,nullptr,nullptr,&tv);
+    }else if(!progress){
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }else{
+      vTaskDelay(1);
+    }
   }
-  state=Finished;
   vTaskDelete(nullptr);
 }
-static void releaseBuffers(){
-  if(tx)vStreamBufferDelete(tx);
-  if(rx)vStreamBufferDelete(rx);
-  tx=rx=nullptr;
-}
-bool start(const char *name,unsigned number,const char *login){
-  if(state!=Idle)return false;
-  strlcpy(host,name,sizeof host);strlcpy(user,login,sizeof user);port=number;
-  stop=false;submitted=false;useKey=false;spare=0;
-  queued=0;marker=UINT32_MAX;completed=0;
-  rx=xStreamBufferCreate(4096,1);
-  tx=xStreamBufferCreate(256,1);
-  state=Connecting;
-  if(rx && tx && xTaskCreate(worker,"ssh",24*1024,nullptr,1,nullptr)==pdPASS)return true;
-  releaseBuffers();state=Idle;
+
+static bool ensureWorker(){
+  std::lock_guard<std::mutex> lk(sWorkerMutex);
+  if(sWorkerRunning)return true;
+  if(xTaskCreate(sshWorker,"ssh",24*1024,nullptr,1,nullptr)==pdPASS){
+    sWorkerRunning=true;
+    return true;
+  }
   return false;
 }
-const char *finish(){
-  if(state!=Finished)return "SSH busy";
-  wipe(password,sizeof password);
-  wipe(keyPem,sizeof keyPem);
-  releaseBuffers();
-  state=Idle;
-  return result;
+
+static void releaseBuffers(Slot &sl){
+  if(sl.tx)vStreamBufferDelete(sl.tx);
+  if(sl.rx)vStreamBufferDelete(sl.rx);
+  sl.tx=sl.rx=nullptr;
+}
+
+int start(const char *name,unsigned number,const char *login){
+  int id=-1;
+  for(int i=0;i<MaxSessions;++i){
+    if(slots[i].state.load()==Idle){id=i;break;}
+  }
+  if(id<0)return -1;
+  Slot &sl=slots[id];
+  strlcpy(sl.host,name,sizeof sl.host);
+  strlcpy(sl.user,login,sizeof sl.user);
+  sl.port=number;
+  sl.stop=false;sl.submitted=false;sl.useKey=false;
+  sl.queued=0;sl.marker=UINT32_MAX;sl.completed=0;sl.ptyTime=0;
+  sl.sess=nullptr;sl.ch=nullptr;sl.hasLibRef=false;
+  sl.rx=xStreamBufferCreate(2048,1);
+  sl.tx=xStreamBufferCreate(256,1);
+  sl.state=Connecting;
+  if(sl.rx && sl.tx && ensureWorker())return id;
+  releaseBuffers(sl);
+  sl.state=Idle;
+  return -1;
+}
+
+const char *finish(int id){
+  if(!validId(id))return "SSH closed";
+  Slot &sl=slots[id];
+  if(sl.state.load()!=Finished)return "SSH busy";
+  wipe(authPass,sizeof authPass);
+  wipe(authKeyPem,sizeof authKeyPem);
+  releaseBuffers(sl);
+  const char *r=sl.result;
+  sl.state=Idle;
+  return r;
 }
 }

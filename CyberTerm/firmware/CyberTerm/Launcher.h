@@ -17,6 +17,7 @@ size_t readPcFeedback(char *buf,size_t avail);
 bool inStandby();
 void wakeKey();
 const char *inputStatus();
+const char *sshBarLabel();
 bool scrollBarText(char *buf,size_t len);
 void poll();
 void frameSent();

@@ -70,7 +70,7 @@ static bool testNetwork(const string &name){
     if(name=="ssh.busy"){
       key(69,0,0);
       run("wifi off",Status::Busy);CHECK(Net::online());
-      run("ssh lab",Status::Busy);CHECK(Remote::starts==1);
+      run("pin",Status::Busy);
       run("bt forget",Status::Busy);CHECK(page==Settings);
     }
     if(name=="ssh.locked"){

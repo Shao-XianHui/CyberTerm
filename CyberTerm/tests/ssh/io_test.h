@@ -105,7 +105,7 @@ static void testConsoleRouting(){
   assert(Launcher::page==Launcher::Home);
   level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
   assert(Launcher::pcMode());
-  Serial.in="1\x1b[6n\x1b[24~4";
+  Serial.in="1\x1b[6n\x1b[24~3";
   pollConsole();
   assert(Serial.out.empty() && Launcher::page==Launcher::Info);
   Serial.attached=false;pollConsole();Sleep(270);pollConsole();
