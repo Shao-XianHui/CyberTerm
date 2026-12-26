@@ -101,6 +101,36 @@ static bool testObjects(const string &name){
     viText("dd");draw(&screen);CHECK(screen.text.find("目录/中文.txt")!=string::npos);
     viText("n");S::sim().dirs.erase("目录");
     run("ct");run("sd");CHECK(!*sdDir && *hint);
+  }else if(name=="objects.repeat"){
+    run("sd",Status::Failed);run("mkdir team");run("mkdir team/servers");
+    for(auto s:{"one","two","three","four"})saveAccount(s,s);
+    run("mv one team/servers");onlineWifi();
+    int i=0;Terminal *tabs[4]{};
+    for(auto s:{"/team/servers/one","two","three","four"}){
+      CHECK(openFakeSsh(s)==i);
+      tabs[i]=sshSlots[i].term;++i;
+    }
+    key(69,0,0);run("ct");sdSetupHome();S::simPut("cyberterm/demo","hello");
+    const auto saved=Profiles::db.bytes;
+    int count=liveBuffers,starts=Remote::starts;
+    for(int round=0;round<100;round++){
+      viText("ggll");CHECK(ctDir==2);
+      viText("hh");CHECK(ctDir==0 && row==0);
+      run("sd ~");viText("l");CHECK(page==SdViewer);viText("q");run("ct");
+      CHECK(page==Accounts && !ctDir && !shellTerm);
+      CHECK(Profiles::db.bytes==saved && liveBuffers==count && Remote::starts==starts);
+      for(int j=0;j<4;j++)CHECK(sshSlots[j].term==tabs[j] && sshSlots[j].sess.isLive());
+    }
+    run("b 1");CHECK(fgSlot==0);checkLiveKeys(*remote);
+  }else if(name=="objects.pc"){
+    CHECK(setPcMode(true));SerialKeys sk;
+    feedPc(sk,":shell\rmkdir team\rcd team\rpwd\r");
+    CHECK(page==LocalShellPage && ctDir==1 && drainPc().find("ct:/team> ")!=string::npos);
+    feedPc(sk,"exit\r:ct\r10dd");
+    CHECK(page==Accounts && T::groups()==1);
+    feedPc(sk,"hdd");CHECK(page==Forget);
+    CHECK(setPcMode(false));viText("y");CHECK(T::groups()==1);
+    run("tutor");viText("\r3G");CHECK(Tutor::t1HitMid && Tutor::t1Row==2);
   }else if(name=="objects.ssh"){
     sdSetupHome();onlineWifi();saveAccount("prod");
     run("mkdir work");run("mv prod work");run("cd work");

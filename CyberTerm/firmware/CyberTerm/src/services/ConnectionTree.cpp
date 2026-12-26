@@ -85,6 +85,10 @@ bool decode(const uint8_t *in,Layout &out){
 // A single authenticated intent holds both bindings. The atomic s2x write
 // commits a login change. Never reuse an empty slot with a stale intent.
 struct Record {uint8_t data[Encoded+Limit*4+6];};
+// Only the foreground task loads or commits the tree. Share the two
+// transaction buffers across reads and writes, off the loopTask stack.
+static Record pending;
+static Profiles::Sealed<Record> sealed;
 static constexpr char Key[]="tree1";
 static void write32(uint8_t *p,uint32_t n){
   for(int i=0;i<4;i++)p[i]=uint8_t(n>>(8*i));
@@ -96,18 +100,18 @@ static uint32_t read32(const uint8_t *p){
 }
 static bool store(const Layout &l,int slot=-1,uint32_t next=0,int dest=0){
   if(!Profiles::ready || Profiles::damaged || damaged)return false;
-  Record r{};
+  auto &r=pending;
   encode(l,r.data);
   auto p=r.data+Encoded;
   for(auto order:catalog.orders){write32(p,order);p+=4;}
   p[0]=uint8_t(slot+1);p[1]=dest;write32(p+2,next);
-  Profiles::Sealed<Record> blob{};
+  auto &blob=sealed;
   return blob.crypt(Key,r,true) && Profiles::db.putBytes(Key,&blob,sizeof blob)==sizeof blob;
 }
 static bool recover(){
   if(!Profiles::db.isKey(Key))return valid(layout,catalog);
-  Profiles::Sealed<Record> blob{};
-  Record r{};
+  auto &blob=sealed;
+  auto &r=pending;
   if(Profiles::db.getBytes(Key,&blob,sizeof blob)!=sizeof blob ||
      !blob.crypt(Key,r,false) || !decode(r.data,layout))return false;
   auto orders=r.data+Encoded;

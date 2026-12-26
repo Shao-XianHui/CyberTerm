@@ -204,6 +204,8 @@ Error ensureMounted() {
   if (sCard) {
     if (sdmmc_get_status(sCard) != ESP_OK) {
       unmount();
+      // Invalidate selections before a later request mounts another card.
+      return Error::NoCard;
     }
   }
   if (!sCard) {
