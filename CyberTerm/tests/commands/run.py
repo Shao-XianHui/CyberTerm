@@ -48,7 +48,7 @@ def check_matrix(variant="standard"):
     rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
             if line.startswith("|")][2:]
     words = [row[0] for row in rows]
-    assert len(words) == len(set(words)) == 206
+    assert len(words) == len(set(words)) == 210
     result = subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), "--resolve"],
                             input="\n".join(words), capture_output=True, text=True, check=True)
     assert len(result.stdout.splitlines()) == len(rows)
@@ -58,7 +58,7 @@ def check_matrix(variant="standard"):
         interactive = "-" if interactive == "—" else "!" if "/" in interactive else interactive
         assert output.split() == [interactive, interactive, exact, exact], (variant, row, output)
     if variant == "standard":
-        print("PASS 206 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
+        print("PASS 210 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
 
 
 def main():
@@ -84,7 +84,7 @@ def main():
             audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
             audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
                        if line.startswith("|")][2:]
-            assert len(audited) == len(set(audited)) == 56
+            assert len(audited) == len(set(audited)) == 57
             assert set(audited) == primary | {"scp"}
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):

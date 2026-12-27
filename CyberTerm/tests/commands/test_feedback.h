@@ -206,6 +206,7 @@ static bool testFeedback(const string &name){
       expected=string(CT_TEXT(ConfirmDeleteOnDevice))+"\r\n";
     }else if(cmd=="source"){args=" run.ct";target=ScriptConfirm;part=CT_TEXT(ConfirmOnDevice);}
     else if(cmd=="history"){args=" -c";target=HistoryConfirm;part=CT_TEXT(ConfirmOnDevice);}
+    else if(cmd=="reboot"){target=RebootConfirm;part=CT_TEXT(ConfirmOnDevice);}
     else if(cmd=="save" || cmd=="load"){
       args=" test.ctbak";target=cmd=="save"?BackupSavePage:BackupLoadPage;
       part=CT_TEXT(EnterBackupPassphraseOnDevice);

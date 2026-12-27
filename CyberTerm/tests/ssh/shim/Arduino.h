@@ -93,4 +93,5 @@ inline struct FakeESP{
  unsigned getMaxAllocHeap(){return maxAllocHeap;} unsigned getFreeHeap(){return freeHeap;} unsigned getMinFreeHeap(){return 64000;} unsigned freePsram=8000000; unsigned getFreePsram(){return freePsram;}
  unsigned getFlashChipSize(){return 16<<20;} unsigned getCpuFreqMHz(){return 240;}
  unsigned getPsramSize(){return 8<<20;} unsigned getSketchSize(){return 1700000;}
+ unsigned restarts=0; void restart(){++restarts;}
 } ESP;

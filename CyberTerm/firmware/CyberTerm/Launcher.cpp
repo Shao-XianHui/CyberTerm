@@ -300,12 +300,13 @@ static void setStandbyPower(bool slow){
 #endif
 }
 static CT::History::Target historyTarget{};
-static Page historyReturn=Home;
+static Page historyReturn=Home,rebootReturn=Home;
 static void go(Page p);
 static void enterStandby(Page ret){
   if(ret==Forget)ret=deleteReturn;
   if(ret==SdDeleteConfirm)ret=sdDeleteReturn;
   if(ret==HistoryConfirm)ret=historyReturn;
+  if(ret==RebootConfirm)ret=rebootReturn;
   if(ret==BackupSavePage || ret==BackupLoadPage)ret=backupReturn;
   if(ret==ScriptConfirm){scriptPlan.clear();scriptOp.update(scriptOp.serial,Status::Cancelled);ret=scriptReturn;}
   standbyReturn=ret;
@@ -354,6 +355,7 @@ static void startPinLock(Page target){
   if(target==Forget)target=deleteReturn;
   if(target==SdDeleteConfirm)target=sdDeleteReturn;
   if(target==HistoryConfirm)target=historyReturn;
+  if(target==RebootConfirm)target=rebootReturn;
   unlockTarget=target;
   secret.clear();
   go(PinUnlock);
@@ -728,8 +730,19 @@ static bool switchPcMode(bool enable,PcOutput output){
   }else{
     if(page==Scan || page==Joining){wireless.cancel();Net::idle();}
     if(page==Networks)releaseScan();
-    go(Home);
+    go(page==TutorPage?TutorPage:Home);
   }
+  return true;
+}
+bool canAutoSwitchInput(){
+  if(page==Splash || page==Cable || page==Connecting || page==Login || page==Closing ||
+     anySshActive() || editor || fileTask)return false;
+#if CT_FEATURE_PING
+  if(CT::Ping::active())return false;
+#endif
+#if CT_FEATURE_SCP
+  if(CT::Scp::active() || scpAwaitConfirm)return false;
+#endif
   return true;
 }
 bool setPcMode(bool enable,PcOutput output){
@@ -1014,7 +1027,7 @@ static Result openLocalShell(bool promptNow){
   if(!ensureShellTerm())return {Status::Failed,CT_TEXT(OutOfMemory)};
   if(page!=LocalShellPage){
     Page ret=(page==Settings)?resume:page;
-    if(ret==Splash || ret==PinUnlock || ret==StandbyPage || ret==SdDeleteConfirm || ret==ScriptConfirm || ret==HistoryConfirm)ret=Home;
+    if(ret==Splash || ret==PinUnlock || ret==StandbyPage || ret==SdDeleteConfirm || ret==ScriptConfirm || ret==HistoryConfirm || ret==RebootConfirm)ret=Home;
     shellReturn=ret;shellDomain=Domain::CT;
   }
   shellField.clear();shellHistPos=-1;inputOverflow=false;
@@ -1149,6 +1162,12 @@ static void back(bool audible=true){
       if(audible)Sound::play(Sound::Back);
       go(historyReturn);
       if(historyReturn==LocalShellPage){shellWriteLn(CT_TEXT(Cancelled));shellPrompt();}
+      else if(pc)pcFeedback.emitStatus({Status::Cancelled,CT_TEXT(Cancelled)});
+      return;
+    case RebootConfirm:
+      if(audible)Sound::play(Sound::Back);
+      go(rebootReturn);
+      if(rebootReturn==LocalShellPage){shellWriteLn(CT_TEXT(Cancelled));shellPrompt();}
       else if(pc)pcFeedback.emitStatus({Status::Cancelled,CT_TEXT(Cancelled)});
       return;
     case LocalShellPage:
@@ -2168,6 +2187,20 @@ static Result perform(CT::Action action,const char *args){
       go(HistoryConfirm);
       return {Status::Confirm,CT_TEXT(ConfirmOnDevice)};
     }
+    case A::Reboot:{
+      if(anySshActive() || editor || fileTask
+#if CT_FEATURE_PING
+         || CT::Ping::active()
+#endif
+#if CT_FEATURE_SCP
+         || CT::Scp::active() || scpAwaitConfirm
+#endif
+      )return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+      rebootReturn=page==RebootConfirm?rebootReturn:page;
+      Sound::play(Sound::Confirm);
+      go(RebootConfirm);
+      return {Status::Confirm,CT_TEXT(ConfirmOnDevice)};
+    }
   }
   return {Status::Invalid};
 }
@@ -2227,7 +2260,7 @@ Result execShellLine(const char *raw){
     }else if(pcFeedback.protocol() && !shellPrinted && r.ok()){
       pcFeedback.emitStatus(r);
     }
-  }else if(pc && pcFeedback.protocol() && page==HistoryConfirm){
+  }else if(pc && pcFeedback.protocol() && (page==HistoryConfirm || page==RebootConfirm)){
     pcFeedback.emitStatus(r);
   }else if(pc && !pcFeedback.protocol() && !r.ok() && page!=Forget && page!=SdDeleteConfirm){
     // Script confirmation returns to the shell with its own completion/cancel text.
@@ -2440,7 +2473,7 @@ static bool isTextInputPage(Page p){
 static bool confirmation(Page p){
   switch(p){
     case Reconnect:case ForgetBt:case ForgetWifi:case Forget:case RegenKey:case ForgetKey:
-    case Verify:case ScriptConfirm:case SdDeleteConfirm:case SessionConfirm:case HistoryConfirm:return true;
+    case Verify:case ScriptConfirm:case SdDeleteConfirm:case SessionConfirm:case HistoryConfirm:case RebootConfirm:return true;
     default:return false;
   }
 }
@@ -3153,6 +3186,33 @@ bool key(uint8_t k,uint8_t m,char c){
         }
       }else if(isBackKey(k,m) || c=='n' || c=='N')back();
       break;
+    case RebootConfirm:
+      if(isPlain(m) && c=='y'){
+        Result r=CT::commands.submit(LocalOp::Reboot,context(),[]{
+          if(anySshActive())return Result{Status::Busy,CT_TEXT(EndSshFirstQ)};
+          CT::Storage::unmount();
+#ifdef ARDUINO_ARCH_ESP32
+          if(pc && pcFeedback.protocol())Serial.print("OK\r\n");
+          WiFi.disconnect(true);
+          WiFi.mode(WIFI_OFF);
+          Serial.flush();
+          delay(50);
+#endif
+          ESP.restart();
+          return Result{};
+        });
+        Page ret=rebootReturn;
+        go(ret);
+        if(r.ok()){
+          if(pc)pcFeedback.emitStatus({});
+        }else{
+          Sound::play(Sound::Error);
+          const char *msg=(r.message && *r.message)?r.message:CT_TEXT(Failed);
+          if(ret==LocalShellPage){shellWrite("ERR: ");shellWriteLn(msg);shellPrompt();}
+          else{hint=msg;if(pc)pcFeedback.emitStatus(r);}
+        }
+      }else if(isBackKey(k,m) || c=='n' || c=='N')back();
+      break;
     case Intro:
     case VersionPage:
       if(isBackKey(k,m) || enter)back();
@@ -3443,7 +3503,7 @@ void keyboardLost(){
   prefix.reset();Tutor::prefix.reset();searching=scrollSearching=false;searchField.clear();
   redraw=scrollBarDirty=true;
   if(page==TutorPage)Tutor::confirming=false;
-  if(page==SdDeleteConfirm || page==SessionConfirm || page==HistoryConfirm || page==PinResetConfirm ||
+  if(page==SdDeleteConfirm || page==SessionConfirm || page==HistoryConfirm || page==RebootConfirm || page==PinResetConfirm ||
      page==BackupSavePage || page==BackupLoadPage)back(false);
   if(anySshActive() && page!=Closing)stopAll();
   else if(page==WifiPass || page==Manual || page==Reconnect || page==ForgetBt || page==Forget ||
@@ -3798,7 +3858,7 @@ void draw(U8G2 *g){
     page==PinUnlock || page==PinSetup || page==PinResetConfirm?CT_TEXT(Security):
     page==Bluetooth || page==Reconnect || page==ForgetBt?CT_TEXT(Bluetooth):
     page>=Wireless && page<=ForgetWifi?CT_TEXT(WiFi):page==Notice?CT_TEXT(Status):
-    page==Intro?CT_TEXT(Intro):page==VersionPage?CT_TEXT(VersionTitle):page==SessionConfirm || page==HistoryConfirm?CT_TEXT(Confirm):page==Help?CT_TEXT(ViHelp):page==Disconnected?CT_TEXT(Offline):
+    page==Intro?CT_TEXT(Intro):page==VersionPage?CT_TEXT(VersionTitle):page==SessionConfirm || page==HistoryConfirm || page==RebootConfirm?CT_TEXT(Confirm):page==Help?CT_TEXT(ViHelp):page==Disconnected?CT_TEXT(Offline):
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?CT_TEXT(SdCard):
     page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?CT_TEXT(Backup):
     page>=KeyInfo && page<=ForgetKey?CT_TEXT(SshKey):"SSH";
@@ -3863,6 +3923,10 @@ void draw(U8G2 *g){
       label(g,54,CT_TEXT(ClearCommandHistory),true);
       label(g,100,historyTarget.serial?CT_TEXT(ClearHistoryScopeCard):CT_TEXT(ClearHistoryScopeRam));
       label(g,140,CT_TEXT(ThisCannotBeUndone));
+      help=CT_TEXT(ConfirmKeys);break;
+    case RebootConfirm:
+      label(g,54,CT_TEXT(RebootDevicePrompt),true);
+      label(g,100,CT_TEXT(RebootDeviceDetail));
       help=CT_TEXT(ConfirmKeys);break;
     case Home:{
       label(g,44,CT_TEXT(SelectATerminal));

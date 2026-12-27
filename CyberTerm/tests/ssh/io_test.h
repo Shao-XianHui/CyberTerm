@@ -4,6 +4,7 @@
 // Drive the actual console loop with an in-memory COM port and physical KEY.
 constexpr int INPUT_PULLUP=1,LOW=0;
 static int level=1;
+static bool fakeBleReady=true;
 static int digitalRead(int pin){assert(pin==18);return level;}
 static void pinMode(int,int){}
 static void delay(int){}
@@ -125,5 +126,30 @@ static void testConsoleRouting(){
   assert(!Launcher::pcMode() && !Launcher::pcFeedback.protocol());
   Serial.attached=true;Serial.in="\x1b[5;1H\x1b[6n";pollConsole();
   assert(Serial.out=="\x1b[5;1R");
-  puts("PASS Local TTY / PC exclusivity, physical KEY, unplug and restored USB DSR");
+  Serial.out.clear();
+  // Auto-adaptation: no BLE + USB -> auto PC human mode; BLE connects -> auto BLE mode.
+  fakeBleReady=false;
+  Serial.attached=false;pollConsole();Sleep(270);pollConsole();
+  Serial.attached=true;pollConsole();
+  assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
+  // Active ed/SSH defers auto-switching to BLE until back to idle local UI.
+  Launcher::execCommand("shell");
+  CT::Storage::simReset();CT::Storage::sim().inserted=true;
+  Launcher::execShellLine("sd");
+  Launcher::execShellLine("touch auto_ed");
+  Launcher::execShellLine("ed auto_ed");
+  fakeBleReady=true;pollConsole();
+  assert(Launcher::pcMode()); // deferred while editing
+  for(char c:"Q\r")if(c)Launcher::key(c=='\r'?40:0,0,c=='\r'?0:c);
+  pollConsole();
+  assert(!Launcher::pcMode()); // switched to BLE once idle
+  CT::Storage::simReset();
+  // BLE disconnects while USB plugged -> auto back to PC human mode; KEY 1s overrides to TTY.
+  fakeBleReady=false;pollConsole();
+  assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
+  level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
+  assert(!Launcher::pcMode());
+  pollConsole();assert(!Launcher::pcMode()); // manual TTY override holds while no BLE
+  fakeBleReady=true;pollConsole();
+  puts("PASS Local TTY / PC exclusivity, auto-adapt BLE/PC, physical KEY, unplug and restored USB DSR");
 }

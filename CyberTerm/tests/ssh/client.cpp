@@ -12,7 +12,7 @@ const char *keyboardName(){return "Generic BLE KB";}
 uint32_t keyboardReportAt(){return micros();}
 static bool shared;
 static unsigned btForgot;
-bool keyboardReady(){return true;}
+bool keyboardReady(){return fakeBleReady;}
 bool keyboardReconnect(){return true;}
 bool keyboardForget(){++btForgot;return true;}
 void keyboardShareRadio(bool share){shared=share;}

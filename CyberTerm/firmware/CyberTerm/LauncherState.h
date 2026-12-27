@@ -33,7 +33,7 @@ enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
-            BackupSavePage, BackupListPage, BackupLoadPage, Intro, VersionPage, SessionConfirm, HistoryConfirm, LanguagePage, Sessions, GroupName };
+            BackupSavePage, BackupListPage, BackupLoadPage, Intro, VersionPage, SessionConfirm, HistoryConfirm, RebootConfirm, LanguagePage, Sessions, GroupName };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home,versionReturn=Home;
 inline const char *versionHeader="";
 inline Page unlockTarget=Home,standbyReturn=Home;

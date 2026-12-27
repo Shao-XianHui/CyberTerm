@@ -27,7 +27,7 @@ enum class Action : uint8_t {
   CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
   Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
-  BackupSave, BackupLoad, Hostname, History
+  BackupSave, BackupLoad, Hostname, History, Reboot
 };
 namespace Options { struct Change; }
 struct Context {
@@ -78,7 +78,7 @@ enum class Local : uint8_t {
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
   LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
-  BackupSave, BackupLoad, ClearHistory
+  BackupSave, BackupLoad, ClearHistory, Reboot
 };
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {

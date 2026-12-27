@@ -37,6 +37,7 @@
 {"wifi","",CT::I18n::TextId::UsageWifi,Normal,wifi},
 {"tutor","vimtutor",CT::I18n::TextId::UsageTutor,NoArgs|OfflineOnly,intent<Action::Tutorial>},
 {"clock","sleep",CT::I18n::TextId::UsageClock,NoArgs,intent<Action::Sleep>},
+{"reboot","",CT::I18n::TextId::UsageReboot,NoArgs|OfflineOnly,intent<Action::Reboot>},
 {"lock","",CT::I18n::TextId::UsageLock,NoArgs,intent<Action::Lock>},
 {"pin","",CT::I18n::TextId::UsagePin,NoArgs|OfflineOnly,intent<Action::Pin>},
 {"alias","",CT::I18n::TextId::UsageAlias,OfflineOnly,renameAccount},

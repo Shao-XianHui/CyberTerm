@@ -12,6 +12,7 @@ bool statusChanged();
 void keyboardLost();
 bool key(uint8_t usage,uint8_t mods,char printable);
 bool pcMode();
+bool canAutoSwitchInput();
 enum class PcOutput : uint8_t { Human, Protocol };
 bool setPcMode(bool enable,PcOutput output=PcOutput::Human);
 size_t readPcFeedback(char *buf,size_t avail);

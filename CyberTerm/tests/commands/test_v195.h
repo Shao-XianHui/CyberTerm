@@ -618,6 +618,48 @@ static bool testV195(const string &name){
     S::sim().files["cyberterm/.history"]=img;
     H::begin(fakeTime);fakeTime+=H::ProbeDelay;poll();
     CHECK(H::count()==1 && !strcmp(H::at(0),"pwd") && Remote::starts==startsBefore);
+  }else if(name=="reboot"){
+    namespace H=CT::History;
+    // Verify Chinese Wi-Fi translation uses "无线网络".
+    run("language zh_CN");
+    CHECK(!strcmp(CT_TEXT(WiFi),"无线网络") && !strcmp(CT_TEXT(SettingsWifi),"2   无线网络") &&
+          !strcmp(CT_TEXT(WiFiOnline),"无线网络已连接"));
+    run("language en_US");
+    // Arguments rejected; script rejected; locked rejected; active SSH rejected.
+    CHECK(execCommand("reboot now").status==Status::Invalid && !ESP.restarts);
+    sdSetupHome();
+    S::simPut("cyberterm/rb.ct","reboot\n");
+    CHECK(execCommand("source /cyberterm/rb.ct").status==Status::Invalid && !ESP.restarts);
+    CHECK(Profiles::savePin("4821"));
+    run("lock");CHECK(page==PinUnlock && execCommand("reboot").status==Status::Denied);
+    viText("4821\r");CHECK(page==Home);
+    onlineWifi();saveAccount("lab");openFakeSsh("lab");key(69,0,0);
+    CHECK(execCommand("reboot").status==Status::Busy && !ESP.restarts);
+    finishFakeSsh(0);page=Home;
+    // Ambiguous 're' rejected; 'reb' resolves uniquely to reboot.
+    CHECK(execCommand("re").status==Status::Invalid);
+    CHECK(execCommand("reb").status==Status::Confirm && page==RebootConfirm);
+    U8G2 screen;draw(&screen);
+    CHECK(screen.text.find("Reboot device now?")!=string::npos);
+    // Enter, n, Esc cancel without restarting.
+    key(40,0,0);CHECK(page==Home && !ESP.restarts);
+    CHECK(execCommand("reboot").status==Status::Confirm && page==RebootConfirm);
+    viText("n");CHECK(page==Home && !ESP.restarts);
+    // Confirm with y unmounts SD, calls ESP.restart(), and does not enter command history.
+    CHECK(S::ensureMounted()==S::Error::Ok && S::isMounted());
+    CHECK(execCommand("reboot").status==Status::Confirm && page==RebootConfirm);
+    viText("y");
+    CHECK(ESP.restarts==1 && !S::isMounted() && page==Home);
+    for(int i=0;i<H::count();++i)CHECK(!strstr(H::at(i),"reboot") && strcmp(H::at(i),"reb")!=0);
+    // PC Protocol mode emits CONFIRM then OK on y.
+    SerialKeys keys;
+    CHECK(setPcMode(true,PcOutput::Protocol));
+    feedPc(keys,"4821\r");drainPc();
+    feedPc(keys,":shell\rreboot\r");
+    string out=drainPc();
+    CHECK(page==RebootConfirm && out.find("CONFIRM on device\r\n")!=string::npos);
+    feedPc(keys,"y");out=drainPc();
+    CHECK(ESP.restarts==2 && out.find("OK\r\n")!=string::npos);
   }else return false;
   return true;
 }

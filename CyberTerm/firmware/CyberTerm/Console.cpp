@@ -147,13 +147,21 @@ static bool usbAttached(){
 }
 static void pollUserKey(){
   static uint32_t pressedAt,unpluggedAt;
-  static bool down,handled,offline,entering;
+  static bool down,handled,offline,entering,manualTty,manualPc,prevBle;
   uint32_t now=millis();
   bool plugged=usbAttached();
-  if(!plugged && Launcher::pcMode()){
-    if(!offline){offline=true;unpluggedAt=now;}
-    if(now-unpluggedAt>=250)switchInput(false);
+  bool ble=keyboardReady();
+  if(!plugged){
+    if(Launcher::pcMode()){
+      if(!offline){offline=true;unpluggedAt=now;}
+      if(now-unpluggedAt>=250){switchInput(false);manualTty=manualPc=false;}
+    }else{
+      offline=false;
+      manualTty=manualPc=false;
+    }
   }else offline=false;
+  if(ble && !prevBle){manualTty=false;manualPc=false;}
+  prevBle=ble;
   if(digitalRead(userKey)==LOW){
     if(!down){down=true;handled=false;pressedAt=now;entering=!Launcher::pcMode() && plugged;}
     // Select the format before entering PC mode, including the first PIN prompt.
@@ -161,18 +169,32 @@ static void pollUserKey(){
     if(!plugged)entering=false;
     if(!handled && Launcher::pcMode() && now-pressedAt>=1000){
       handled=true;
+      manualTty=true;manualPc=false;
       switchInput(false);
     }else if(!handled && entering && now-pressedAt>=3000){
       handled=true;
+      manualTty=false;manualPc=true;
       switchInput(true,Launcher::PcOutput::Protocol);
     }
   }else if(down){
     down=false;
     if(!handled && entering && plugged && now-pressedAt>=1000){
-      switchInput(true,now-pressedAt>=3000?Launcher::PcOutput::Protocol:Launcher::PcOutput::Human);
+      bool proto=now-pressedAt>=3000;
+      manualTty=false;manualPc=true;
+      switchInput(true,proto?Launcher::PcOutput::Protocol:Launcher::PcOutput::Human);
     }else if(!handled && now-pressedAt>=35 && now-pressedAt<1000){
       if(Launcher::inStandby())Launcher::wakeKey();
       else if(Launcher::pcMode())Launcher::key(69,0,0);
+    }
+  }
+  // Auto-adapt between PC human keyboard and BLE keyboard when idle.
+  // Defer switching away from an active SSH session, ed editor, or Local TTY.
+  if(!down && Launcher::canAutoSwitchInput()){
+    if(!ble && plugged && !manualTty && !Launcher::pcMode()){
+      manualPc=false;
+      switchInput(true,Launcher::PcOutput::Human);
+    }else if(ble && Launcher::pcMode() && !manualPc){
+      switchInput(false);
     }
   }
 }

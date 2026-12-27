@@ -75,7 +75,7 @@ static bool eligible(const char *line){
   const CommandSpec *spec=nullptr;
   if(!commands.resolve({word,"",Origin::Shell},spec).ok())return false;
   const char *name=spec->name;
-  if(!strcmp(name,"history") || !strcmp(name,"pin") || !strcmp(name,"key") ||
+  if(!strcmp(name,"history") || !strcmp(name,"reboot") || !strcmp(name,"pin") || !strcmp(name,"key") ||
      !strcmp(name,"ssh-keygen") || !strcmp(name,"save") || !strcmp(name,"load") ||
      !strcmp(name,"add"))return false;
   if(!line[n])return true;
