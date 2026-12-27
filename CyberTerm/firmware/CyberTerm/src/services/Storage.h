@@ -1,4 +1,5 @@
 #pragma once
+#include "../config/FeaturesConfig.h"
 #include <stddef.h>
 #include <stdint.h>
 #ifndef ARDUINO_ARCH_ESP32
@@ -40,6 +41,16 @@ Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
 Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
 Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead);
 Error writeAll(const char *relPath, const uint8_t *data, size_t len);
+#if CT_FEATURE_SCP
+struct WriteStream {
+  void *impl = nullptr;
+  uint32_t expectedGen = 0;
+  char path[MaxPath]{};
+};
+Error openWrite(const char *relPath, WriteStream &out);
+Error writeChunk(WriteStream &s, const uint8_t *data, size_t len);
+Error closeWrite(WriteStream &s, bool commit);
+#endif
 Error makeDir(const char *relPath);
 Error touchFile(const char *relPath);
 Error removePath(const char *relPath,uint32_t expected=generation,bool checkOnly=false);

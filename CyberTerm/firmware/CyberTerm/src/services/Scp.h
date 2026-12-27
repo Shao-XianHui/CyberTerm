@@ -1,0 +1,76 @@
+#pragma once
+#include "../config/FeaturesConfig.h"
+#include "../command/Engine.h"
+#include "Storage.h"
+#include "../../Profiles.h"
+#include <stddef.h>
+#include <stdint.h>
+
+#if CT_FEATURE_SCP
+
+namespace CT::Scp {
+static constexpr size_t ChunkSize = 4096;
+static constexpr size_t MaxRemotePath = 192;
+static constexpr uint32_t IoTimeoutMs = 15000;
+static constexpr size_t MinFreeHeap = 64 * 1024;
+static constexpr size_t MinMaxAlloc = 32 * 1024;
+
+enum class Direction : uint8_t { Upload, Download };
+enum class State : uint8_t { Idle, Running, Cancelling, Finished };
+enum class Outcome : uint8_t {
+  Ok, NeedOverwrite, Cancelled, Denied, Failed, Timeout, NoCard, HostKeyMismatch
+};
+
+struct Spec {
+  Direction dir = Direction::Upload;
+  int accountIndex = -1;
+  char localPath[Storage::MaxPath]{};
+  char remotePath[MaxRemotePath]{};
+  char remoteLabel[129]{};
+};
+
+struct Progress {
+  uint64_t done = 0;
+  uint64_t total = 0;
+  uint32_t elapsedMs = 0;
+  bool hasTotal = false;
+  bool changed = false;
+};
+
+struct Summary {
+  Outcome outcome = Outcome::Failed;
+  uint64_t bytes = 0;
+  uint32_t elapsedMs = 0;
+  const char *message = nullptr;
+  char cleanupNote[96]{};
+};
+
+Result parseArgs(const char *args, const char *sdDir, int ctDir, Spec &out);
+State state();
+bool active();
+Result start(const Spec &spec, bool overwriteConfirmed, bool wifiOnline,
+             int activeSshCount, size_t freeHeap, size_t maxAlloc);
+void cancel();
+bool pollProgress(Progress &out);
+bool finish(Summary &out);
+
+#if !defined(ARDUINO_ARCH_ESP32) && !defined(CT_REAL_LIBSSH)
+struct SimConfig {
+  bool remoteExists = false;
+  bool remoteIsDir = false;
+  bool supportPosixRename = true;
+  bool failTransfer = false;
+  bool hostKeyMismatch = false;
+  std::string remoteContent;
+  std::string lastUploaded;
+  std::string lastRemotePath;
+  unsigned activeWorkers = 0;
+  unsigned totalRuns = 0;
+};
+SimConfig &sim();
+void simReset();
+void simStep();
+#endif
+} // namespace CT::Scp
+
+#endif // CT_FEATURE_SCP

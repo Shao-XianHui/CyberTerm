@@ -9,6 +9,13 @@
 
 #include "src/services/Session.h"
 #include "src/services/Wireless.h"
+#include "src/config/FeatureTable.h"
+#if CT_FEATURE_PING
+#include "src/services/Ping.h"
+#endif
+#if CT_FEATURE_SCP
+#include "src/services/Scp.h"
+#endif
 
 namespace Launcher {
 using CT::Status;
@@ -21,7 +28,12 @@ static int wifiOpt,btOpt,diagOpt;
 static int infoScroll;
 static int languageOpt;
 static bool editingName;
-static Page introReturn=Home,addressReturn=Accounts,deleteReturn=Accounts;
+static Page introReturn=Home,addressReturn=Accounts,deleteReturn=Accounts,regenReturn=KeyInfo;
+#if CT_FEATURE_SCP
+static CT::Scp::Spec scpPendingSpec{};
+static bool scpAwaitConfirm=false;
+static uint32_t scpConfirmGen=0;
+#endif
 static int previousRow;
 struct Search {
   char text[33]{};
@@ -535,7 +547,8 @@ static Result askSession(int target,bool deploy=false){
 }
 static void finishSessionRequest(bool accept){
   const auto &req=sessionRequest;
-  bool valid=!req.deploy || (req.target==fgSlot && remote);
+  bool valid=!req.deploy || (req.target>=0 && req.target<Remote::MaxSessions &&
+                             sshSlots[req.target].sess.isLive() && sshSlots[req.target].term);
   for(int i=0;i<Remote::MaxSessions;i++){
     if(req.target>=0 && i!=req.target)continue;
     auto &s=sshSlots[i].sess;
@@ -547,6 +560,9 @@ static void finishSessionRequest(bool accept){
   const char *status=CT_TEXT(Cancelled);
   if(accept && !valid)status=CT_TEXT(SessionChangedTryAgain);
   else if(accept && req.deploy){
+    if(req.target!=fgSlot){
+      prevSlot=fgSlot;fgSlot=req.target;syncFgRemote();
+    }
     setFields(sshSlots[fgSlot].meta);
     installDeviceKey();
     if(page==Shell)return;
@@ -1143,13 +1159,19 @@ static void back(bool audible=true){
     case Sessions:go(sessionReturn);return;
     case GroupName:go(Accounts);return;
     case Details:case KeyInfo:case Disconnected:if(audible)Sound::play(Sound::Back);go(Accounts);return;
-    case RegenKey:case ForgetKey:if(audible)Sound::play(Sound::Back);go(KeyInfo);return;
+    case RegenKey:
+      if(audible)Sound::play(Sound::Back);
+      go(regenReturn);
+      if(page==LocalShellPage){shellWriteLn(CT_TEXT(Cancelled));shellPrompt();}
+      return;
+    case ForgetKey:if(audible)Sound::play(Sound::Back);go(KeyInfo);return;
     case Forget:
       if(audible)Sound::play(Sound::Back);
       row=previousRow;go(deleteReturn);
       if(page==LocalShellPage){shellWriteLn(CT_TEXT(Cancelled));shellPrompt();}
       return;
     case Intro:go(introReturn);return;
+    case VersionPage:go(versionReturn);return;
     case Help:if(audible)Sound::play(Sound::Back);go(helpReturn);return;
     case Notice:if(audible)Sound::play(Sound::Back);go(afterNotice);return;
     case Connecting:case Verify:case Password:case Login:if(audible)Sound::play(Sound::Back);stop();return;
@@ -1189,7 +1211,21 @@ static constexpr CT::I18n::TextId scrollHelp[]={
 static constexpr int normalCount=sizeof normalHelp/sizeof *normalHelp;
 static constexpr int helpVisible=9;
 static constexpr int optionCount=sizeof optionHelp/sizeof *optionHelp;
-static int helpCount(){return normalCount+int(CT::commands.count)+optionCount+int(sizeof scrollHelp/sizeof *scrollHelp);}
+static int builtCommandCount(){
+  int n=0;
+  for(size_t i=0;i<CT::commands.count;++i)
+    if(!(CT::commands.entries[i].policy&CT::NotBuilt))++n;
+  return n;
+}
+static const char *builtCommandUsage(int index){
+  int seen=0;
+  for(size_t i=0;i<CT::commands.count;++i){
+    if(CT::commands.entries[i].policy&CT::NotBuilt)continue;
+    if(seen++==index)return CT::commands.entries[i].usage;
+  }
+  return "";
+}
+static int helpCount(){return normalCount+builtCommandCount()+optionCount+int(sizeof scrollHelp/sizeof *scrollHelp);}
 static void openHelp(){
   if(page!=Help && !(page==Intro && introReturn==Help))helpReturn=page;
   helpMatch=-1;helpSearch={};helpScroll=0;Sound::play(Sound::Confirm);go(Help);
@@ -1527,9 +1563,125 @@ static Result perform(CT::Action action,const char *args){
       }
       return {Status::Invalid,CT_TEXT(UsageUnameA)};
     }
+    case A::Version:{
+      versionHeader=args;
+      if(shellActive){
+        shellWriteLn(args);
+        shellWriteLn("");
+        shellWriteLn("Features included (+) or not (-):");
+        char rowBuf[48];
+        for(size_t r=0;r<CT::Features::rowCount;++r){
+          CT::Features::formatRow(r,rowBuf,sizeof rowBuf);
+          shellWriteLn(rowBuf);
+        }
+        shellPrinted=true;
+        return {Status::Ok,args};
+      }
+      if(page!=VersionPage && !(page==Help && helpReturn==VersionPage))versionReturn=page;
+      go(VersionPage);
+      return {Status::Ok,args};
+    }
     case A::DeviceKey:
       if(remote)return askSession(fgSlot,true);
       loadKeyView();return display(KeyInfo);
+    case A::SshKeygen:{
+      loadKeyView();
+      if(!keyLoaded){
+        if(!local(LocalOp::CreateKey,createDeviceKey))
+          return {Status::Failed,CT_TEXT(CouldNotGenerateSshKey)};
+        Sound::play(Sound::Confirm);
+        if(shellActive){
+          shellWriteLn(CT_TEXT(KeyGenerated));
+          shellWriteLn(keyFinger);
+          shellPrinted=true;
+          return {Status::Ok,CT_TEXT(KeyGenerated)};
+        }
+        display(KeyInfo);
+        return {Status::Ok,CT_TEXT(KeyGenerated)};
+      }
+      regenReturn=page;
+      Sound::play(Sound::Confirm);
+      go(RegenKey);
+      return {Status::Confirm};
+    }
+    case A::SshCopyId:{
+      if(!*args || strchr(args,' ') || strchr(args,'@') || strchr(args,':'))
+        return {Status::Invalid,CT_TEXT(UsageSshCopyId)};
+      if(!Profiles::hasKey())
+        return {Status::Failed,CT_TEXT(NoDeviceKeyRunKeygen)};
+      O::Path target;
+      if(!O::parse(args,target))return {Status::Invalid,CT_TEXT(UsageSshCopyId)};
+      int idx=strchr(target,'/')?T::accountIndex(T::resolve(ctDir,target)):Profiles::accountByAlias(target);
+      Profiles::Login t{};
+      if(idx<0 || !Profiles::ssh.read(idx,t))
+        return {Status::Failed,CT_TEXT(UnknownAlias)};
+      int liveSlot=-1;
+      for(int i=0;i<Remote::MaxSessions;++i){
+        if(sshSlots[i].sess.isLive() && sshSlots[i].term &&
+           !strcmp(sshSlots[i].meta.host,t.host) &&
+           sshSlots[i].meta.port==t.port &&
+           !strcmp(sshSlots[i].meta.user,t.user)){
+          liveSlot=i;
+          break;
+        }
+      }
+      if(liveSlot<0)return {Status::Denied,CT_TEXT(ConnectTargetSshFirst)};
+      return askSession(liveSlot,true);
+    }
+#if CT_FEATURE_PING
+    case A::Ping:{
+      CT::Ping::Request req{};
+      Result parsed=CT::Ping::parseArgs(args,req);
+      if(!parsed.ok())return parsed;
+      Result started=CT::Ping::start(req,Net::online());
+      if(started.status!=Status::Pending)return started;
+      if(!shellActive){
+        Result sr=openLocalShell();
+        if(!sr.ok()){CT::Ping::cancel();return sr;}
+      }
+      char hdr[96];
+      snprintf(hdr,sizeof hdr,"PING %s (%s): %u packets",req.host,CT::Ping::targetIp(),unsigned(req.count));
+      shellWriteLn(hdr);
+      shellWriteLn(CT_TEXT(PingPressCtrlC));
+      shellPrinted=true;
+      return started;
+    }
+#endif
+#if CT_FEATURE_SCP
+    case A::Scp:{
+      if(!sdContext())return {Status::Denied,CT_TEXT(ScpSdOnly)};
+      CT::Scp::Spec spec{};
+      Result parsed=CT::Scp::parseArgs(args,sdDir,ctDir,spec);
+      if(!parsed.ok())return parsed;
+      int activeSsh=0;
+      for(int i=0;i<Remote::MaxSessions;++i)if(!sshSlots[i].sess.isIdle())++activeSsh;
+      Result started=CT::Scp::start(spec,false,Net::online(),activeSsh,
+                                    ESP.getFreeHeap(),ESP.getMaxAllocHeap());
+      if(started.status==Status::Confirm){
+        scpPendingSpec=spec;scpAwaitConfirm=true;scpConfirmGen=S::generation;
+        if(!shellActive){
+          Result sr=openLocalShell();
+          if(!sr.ok()){scpAwaitConfirm=false;return sr;}
+        }
+        shellWriteLn(CT_TEXT(ScpOverwritePrompt));
+        shellPrinted=true;
+        return started;
+      }
+      if(started.status!=Status::Pending)return started;
+      scpPendingSpec=spec;
+      if(!shellActive){
+        Result sr=openLocalShell();
+        if(!sr.ok()){CT::Scp::cancel();return sr;}
+      }
+      char hdr[96];
+      snprintf(hdr,sizeof hdr,"SCP %s %s",
+               spec.dir==CT::Scp::Direction::Upload?"UP":"DOWN",spec.localPath);
+      shellWriteLn(hdr);
+      shellWriteLn(CT_TEXT(PingPressCtrlC));
+      shellPrinted=true;
+      return started;
+    }
+#endif
     case A::Scroll:{
       Page target=(page==LocalShellPage)?LocalShellPage:resume;
       if(target!=Cable && target!=Shell && target!=LocalShellPage)
@@ -1860,7 +2012,7 @@ Result execShellLine(const char *raw){
       shellWrite("ERR: ");
       shellWriteLn((r.message && *r.message)?r.message:CT_TEXT(Failed));
       Sound::play(Sound::Error);
-    }else if(r.message && *r.message){
+    }else if(r.message && *r.message && !shellPrinted){
       shellWriteLn(r.message);
     }else if(r.ok() && !shellPrinted){
       shellWriteLn("OK");
@@ -1888,8 +2040,9 @@ static const char *helpLine(int index){
       CT_TEXT(HelpSdDomain):CT_TEXT(HelpCtDomain);
   if(index<normalCount)return CT::I18n::tr(normalHelp[index]);
   index-=normalCount;
-  if(index<int(CT::commands.count))return CT::commands.entries[index].usage;
-  index-=int(CT::commands.count);
+  const int cmdN=builtCommandCount();
+  if(index<cmdN)return builtCommandUsage(index);
+  index-=cmdN;
   if(index<optionCount)return CT::I18n::tr(optionHelp[index]);
   return CT::I18n::tr(scrollHelp[index-optionCount]);
 }
@@ -2275,6 +2428,52 @@ bool key(uint8_t k,uint8_t m,char c){
     return true;
   }
   if(page==LocalShellPage){
+#if CT_FEATURE_PING
+    if(CT::Ping::active()){
+      if(((m&0x11) && k==6) || k==41){ // Ctrl+C or Esc cancels active ping
+        CT::Ping::cancel();
+        shellWrite("^C\r\n");
+        Sound::play(Sound::Back);
+      }
+      return true;
+    }
+#endif
+#if CT_FEATURE_SCP
+    if(scpAwaitConfirm){
+      if(isPlain(m) && c=='y'){
+        scpAwaitConfirm=false;
+        if(context().locked || !Net::online() || S::generation!=scpConfirmGen){
+          shellWriteLn(CT_TEXT(ScpCancelled));
+          shellPrompt();
+          return true;
+        }
+        int activeSsh=0;
+        for(int i=0;i<Remote::MaxSessions;++i)if(!sshSlots[i].sess.isIdle())++activeSsh;
+        Result r=CT::Scp::start(scpPendingSpec,true,Net::online(),activeSsh,
+                                ESP.getFreeHeap(),ESP.getMaxAllocHeap());
+        if(r.status==Status::Pending){
+          shellWriteLn(CT_TEXT(PingPressCtrlC));
+        }else{
+          shellWrite("ERR: ");
+          shellWriteLn(r.message?r.message:CT_TEXT(ScpFailed));
+          shellPrompt();
+        }
+      }else if(k==41 || ((m&0x11) && k==6) || c=='n' || c=='N'){
+        scpAwaitConfirm=false;
+        shellWriteLn(CT_TEXT(ScpCancelled));
+        shellPrompt();
+      }
+      return true;
+    }
+    if(CT::Scp::active()){
+      if(((m&0x11) && k==6) || k==41){
+        CT::Scp::cancel();
+        shellWrite("^C\r\n");
+        Sound::play(Sound::Back);
+      }
+      return true;
+    }
+#endif
     if(shellTerm && shellTerm->inScrollMode())return handleScrollKey(shellTerm,k,m,c);
     if(k==75 && isShiftOnly(m) && shellTerm && !shellTerm->inAltScreen() && shellTerm->enterScroll(9)){
       prefix.reset();scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
@@ -2325,7 +2524,14 @@ bool key(uint8_t k,uint8_t m,char c){
       if(pc)pcFeedback.echoSubmit();
       if(overflow)shellWriteLn(CT_TEXT(CommandTooLong));
       else execShellLine(line);
-      if(page==LocalShellPage)shellPrompt();
+      bool fgBusy=false;
+#if CT_FEATURE_PING
+      fgBusy|=CT::Ping::active();
+#endif
+#if CT_FEATURE_SCP
+      fgBusy|=CT::Scp::active() || scpAwaitConfirm;
+#endif
+      if(page==LocalShellPage && !fgBusy)shellPrompt();
       return true;
     }
     if(c>=32 && !(m&0x55) && strlen(shellField.text)>=CT::CommandLimit)inputOverflow=true;
@@ -2617,13 +2823,29 @@ bool key(uint8_t k,uint8_t m,char c){
         if(!keyLoaded){
           if(local(LocalOp::CreateKey,createDeviceKey))Sound::play(Sound::Confirm);
           else{hint=CT_TEXT(CouldNotGenerateSshKey);Sound::play(Sound::Error);}
-        }else{Sound::play(Sound::Confirm);go(RegenKey);}
+        }else{regenReturn=KeyInfo;Sound::play(Sound::Confirm);go(RegenKey);}
       }else if(deleting && keyLoaded){Sound::play(Sound::Confirm);go(ForgetKey);}
       break;
     case RegenKey:
       if(isPlain(m) && k==28){
-        if(local(LocalOp::CreateKey,createDeviceKey)){Sound::play(Sound::Confirm);go(KeyInfo);}
-        else{go(KeyInfo);hint=CT_TEXT(CouldNotSaveNewSshKey);Sound::play(Sound::Error);}
+        Page ret=regenReturn;
+        if(local(LocalOp::CreateKey,createDeviceKey)){
+          Sound::play(Sound::Confirm);
+          if(ret==LocalShellPage){
+            go(LocalShellPage);
+            shellWriteLn(CT_TEXT(KeyGenerated));
+            shellWriteLn(keyFinger);
+            shellPrompt();
+          }else go(KeyInfo);
+        }else{
+          loadKeyView();
+          Sound::play(Sound::Error);
+          if(ret==LocalShellPage){
+            go(LocalShellPage);
+            shellWrite("ERR: ");shellWriteLn(CT_TEXT(CouldNotSaveNewSshKey));
+            shellPrompt();
+          }else{go(KeyInfo);hint=CT_TEXT(CouldNotSaveNewSshKey);}
+        }
       }else if(k==17 || isBackKey(k,m))back();
       break;
     case ForgetKey:
@@ -2661,6 +2883,7 @@ bool key(uint8_t k,uint8_t m,char c){
       else if(isBackKey(k,m) || c=='n' || c=='N')back();
       break;
     case Intro:
+    case VersionPage:
       if(isBackKey(k,m) || enter)back();
       break;
     case Leave:
@@ -3027,6 +3250,83 @@ void poll(){
     clockChanged=true;
     if(page!=Splash && view()==Local)redraw=true;
   }
+#if CT_FEATURE_PING
+  if(CT::Ping::active() && (!Net::online() || context().locked))CT::Ping::cancel();
+  {
+    CT::Ping::Event ev{};
+    while(CT::Ping::popEvent(ev)){
+      char line[96];
+      if(ev.type==CT::Ping::Event::Type::Reply){
+        snprintf(line,sizeof line,"%u bytes from %s: seq=%u ttl=%u time=%u ms",
+                 unsigned(ev.bytes),CT::Ping::targetIp(),unsigned(ev.seq),
+                 unsigned(ev.ttl),unsigned(ev.rttMs));
+        shellWriteLn(line);
+      }else if(ev.type==CT::Ping::Event::Type::Timeout){
+        snprintf(line,sizeof line,"Request timeout for seq=%u",unsigned(ev.seq));
+        shellWriteLn(line);
+      }else if(ev.type==CT::Ping::Event::Type::Done){
+        CT::Ping::Summary sum{};
+        CT::Ping::finish(sum);
+        unsigned loss=sum.sent?unsigned(((sum.sent-sum.received)*100u)/sum.sent):0u;
+        snprintf(line,sizeof line,"--- %s ping statistics ---",sum.host);
+        shellWriteLn(line);
+        snprintf(line,sizeof line,"%u sent, %u received, %u%% loss",
+                 unsigned(sum.sent),unsigned(sum.received),loss);
+        shellWriteLn(line);
+        if(sum.received){
+          unsigned avg=unsigned(sum.sumRtt/sum.received);
+          snprintf(line,sizeof line,"rtt min/avg/max = %u/%u/%u ms",
+                   unsigned(sum.minRtt),avg,unsigned(sum.maxRtt));
+          shellWriteLn(line);
+        }
+        if(sum.cancelled)shellWriteLn(CT_TEXT(PingCancelled));
+        if(page==LocalShellPage)shellPrompt();
+      }
+      redraw=true;
+    }
+  }
+#endif
+#if CT_FEATURE_SCP
+  if(scpAwaitConfirm && (context().locked || !Net::online() || S::generation!=scpConfirmGen)){
+    scpAwaitConfirm=false;
+    if(page==LocalShellPage){shellWriteLn(CT_TEXT(ScpCancelled));shellPrompt();}
+  }
+  if(CT::Scp::active() && (!Net::online() || context().locked))CT::Scp::cancel();
+  {
+    CT::Scp::Progress prog{};
+    if(CT::Scp::pollProgress(prog)){
+      char line[80];
+      if(prog.hasTotal && prog.total>0){
+        unsigned pct=unsigned((prog.done*100u)/prog.total);
+        snprintf(line,sizeof line,"SCP: %u/%u B (%u%%)",
+                 unsigned(prog.done),unsigned(prog.total),pct);
+      }else{
+        snprintf(line,sizeof line,"SCP: %u B",unsigned(prog.done));
+      }
+      shellWriteLn(line);
+      redraw=true;
+    }
+    CT::Scp::Summary sum{};
+    if(CT::Scp::finish(sum)){
+      if(sum.outcome==CT::Scp::Outcome::NeedOverwrite){
+        scpAwaitConfirm=true;scpConfirmGen=S::generation;
+        shellWriteLn(CT_TEXT(ScpOverwritePrompt));
+      }else if(sum.outcome==CT::Scp::Outcome::Ok){
+        char line[80];
+        snprintf(line,sizeof line,"SCP OK: %u B (%u ms)",
+                 unsigned(sum.bytes),unsigned(sum.elapsedMs));
+        shellWriteLn(line);
+        if(page==LocalShellPage)shellPrompt();
+      }else{
+        shellWrite("ERR: ");
+        shellWriteLn(sum.message?sum.message:CT_TEXT(ScpFailed));
+        if(sum.cleanupNote[0])shellWriteLn(sum.cleanupNote);
+        if(page==LocalShellPage)shellPrompt();
+      }
+      redraw=true;
+    }
+  }
+#endif
   Battery::poll();
   if(Battery::consumeChanged()){
     batteryChanged=true;
@@ -3206,7 +3506,7 @@ void draw(U8G2 *g){
     page==PinUnlock || page==PinSetup || page==PinResetConfirm?CT_TEXT(Security):
     page==Bluetooth || page==Reconnect || page==ForgetBt?CT_TEXT(Bluetooth):
     page>=Wireless && page<=ForgetWifi?CT_TEXT(WiFi):page==Notice?CT_TEXT(Status):
-    page==Intro?CT_TEXT(Intro):page==SessionConfirm?CT_TEXT(Confirm):page==Help?CT_TEXT(ViHelp):page==Disconnected?CT_TEXT(Offline):
+    page==Intro?CT_TEXT(Intro):page==VersionPage?CT_TEXT(VersionTitle):page==SessionConfirm?CT_TEXT(Confirm):page==Help?CT_TEXT(ViHelp):page==Disconnected?CT_TEXT(Offline):
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?CT_TEXT(SdCard):
     page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?CT_TEXT(Backup):
     page>=KeyInfo && page<=ForgetKey?CT_TEXT(SshKey):"SSH";
@@ -3243,6 +3543,17 @@ void draw(U8G2 *g){
       label(g,206,CT_TEXT(IntroReference));
       help=CT_TEXT(IntroKeys);
       break;
+    case VersionPage:{
+      label(g,52,versionHeader && *versionHeader?versionHeader:CT_VERSION,true);
+      label(g,82,"Features included (+) or not (-):");
+      char rowBuf[48];
+      for(size_t r=0;r<CT::Features::rowCount;++r){
+        CT::Features::formatRow(r,rowBuf,sizeof rowBuf);
+        label(g,108+int(r)*22,rowBuf);
+      }
+      help=CT_TEXT(IntroKeys);
+      break;
+    }
     case SessionConfirm:{
       const auto &req=sessionRequest;
       label(g,54,req.deploy?CT_TEXT(DeployDeviceKeyToSshSession):

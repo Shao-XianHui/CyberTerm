@@ -47,6 +47,18 @@
 {"b#","",CT::I18n::TextId::UsageAlternate,NoArgs,intent<Action::SshAlt>},
 {"add","new",CT::I18n::TextId::UsageAdd,Normal,intent<Action::EditAccount>},
 {"del","",CT::I18n::TextId::UsageDel,OfflineOnly,deleteAccount},
+{"ssh-keygen","",CT::I18n::TextId::UsageSshKeygen,NoArgs,intent<Action::SshKeygen>},
+{"ssh-copy-id","",CT::I18n::TextId::UsageSshCopyId,Normal,intent<Action::SshCopyId>},
+#if CT_FEATURE_PING
+{"ping","",CT::I18n::TextId::UsagePing,Normal,intent<Action::Ping>},
+#else
+{"ping","",CT::I18n::TextId::Count,NotBuilt,nullptr},
+#endif
+#if CT_FEATURE_SCP
+{"scp","",CT::I18n::TextId::UsageScp,Normal,intent<Action::Scp>},
+#else
+{"scp","",CT::I18n::TextId::Count,NotBuilt,nullptr},
+#endif
 #ifdef CT_TEST_ENV
 #include "Environment.inc"
 #endif
