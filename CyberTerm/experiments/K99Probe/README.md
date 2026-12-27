@@ -35,6 +35,8 @@ v2.2 记录 ble-20261225-103727.log 中，设备在匹配后 226 ms 建立 BLE �
 
 ### K99 配对与输入复测结果
 
+> **私有证据说明**：下方指向 `.cyberterm/CyberTerm/experiments/K99Logs/` 的原始日志属于作者原开发工作区的 Git 忽略私有文件，公开克隆环境中不可访问，关键量化结果已摘录于本节正文。
+
 [v2.2 失败记录](../../../.cyberterm/CyberTerm/experiments/K99Logs/ble-20261225-103727.log) 与 [v2.3 成功记录](../../../.cyberterm/CyberTerm/experiments/K99Logs/ble-20261225-104022.log) 对照确认，屏端两类配对记录各占 3/3。NimBLE 在协商前对两类记录发出 FULL 事件。旧版缺少存储回调，返回 8。参见 [NimBLE 配对容量检查](https://github.com/espressif/esp-nimble/blob/nimble-1.6.0-idf/nimble/host/src/ble_sm.c) 和 [存储事件分发](https://github.com/espressif/esp-nimble/blob/nimble-1.6.0-idf/nimble/host/src/ble_store.c)。
 
 v2.3 两次容量预警均处理成功。自广播匹配至 Connected 共 3823 ms，加密已启用，本次没有持久绑定，6 路通知订阅成功。未清空既有配对记录。重启自动回连尚未验证。

@@ -90,7 +90,7 @@ dd2613cdc8e73d1200a3daff2025ff51daa5bbdb3a352fe35d6b7377891aecc8  esptool-v5.3.1
 - 独立 SSH 回归用 `.\cyberterm.ps1 SshTest`。需完整 Init、64 位 MSYS2 MinGW GCC、OpenSSL 3、zlib 和 winpthreads。已验证 MINGW64 环境。脚本将 [Windows 测试库](https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libssh-0.11.2-1-any.pkg.tar.zst) 缓存至 `.cyberterm\downloads`，按 `CyberTerm\tests\ssh\test.ps1` 中的 SHA-256 校验并提取至 `.cyberterm\build\ssh-loopback\mingw64`。该库仅用于本机回环，不进入固件。离线时提前放好同名原包即可。
 - 重新生成 PDF 才需要 `.\.cyberterm\tools\ct-venv\Scripts\python.exe -m pip install reportlab pypdf` 和 Windows 微软雅黑字体。打开随仓库提供的 PDF 不需要这些包。
 - `.cyberterm\RDK-X5-RLCD-Terminal\known_hosts`、实拍、日志和历史应用镜像由 Git 忽略。新电脑通过可信备份恢复已核对的主机公钥，或通过独立可信渠道核对 X5 的 SSH 主机指纹后再保存。不得跳过主机密钥校验。没有这些文件时仍能编译。设备主动操作另按 `CyberTerm\tools\README.md` 执行。Init -WithX5 不负责安装 X5 系统组件。
-- 如需在另一台电脑上启用此 Codex 技能，复制仓库 `skills\cyberterm` 整个目录到 `$CODEX_HOME\skills\cyberterm`，未设置 CODEX_HOME 时用 `$HOME\.codex\skills\cyberterm`。已有同名技能先比较差异，保留 agents 与 references 子目录。普通 Git pull 不会自动刷新用户目录副本。
+- 如需在另一台电脑上启用本 AI 技能（以 Codex 为例），复制仓库 `skills\cyberterm` 整个目录到 `$CODEX_HOME\skills\cyberterm`，未设置 `CODEX_HOME` 时用 `$HOME\.codex\skills\cyberterm`（其他兼容 `SKILL.md` 的 AI 智能体按各自技能目录规则加载）。已有同名技能先比较差异，保留 `agents` 与 `references` 子目录。普通 Git pull 不会自动刷新用户目录副本。
 
 ## 5. 失败时如何恢复
 
