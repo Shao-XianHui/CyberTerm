@@ -36,7 +36,12 @@ const CommandSpec *Registry::find(const char *name) const {
 bool Registry::valid() const {
   for(size_t i=0;i<count;++i){
     const auto &s=entries[i];
-    if(!s.execute || !*s.usage || strchr(s.name,' ') || find(s.name)!=&s)return false;
+    const bool stub=(s.policy&NotBuilt)!=0;
+    if(stub){
+      if(s.execute || strchr(s.name,' ') || find(s.name)!=&s)return false;
+    }else{
+      if(!s.execute || !*s.usage || strchr(s.name,' ') || find(s.name)!=&s)return false;
+    }
     for(const char *p=s.aliases;*p;){
       size_t n=strcspn(p," ");
       if(!n || n>maxVerb)return false;
@@ -85,6 +90,7 @@ Result Registry::submit(Request request,const Context &ctx) const {
   if(!spec)return {Status::Unknown,CT_TEXT(UnknownCommandTypeHelp)};
   if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
     return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
+  if(spec->policy&NotBuilt)return {Status::Denied,CT_TEXT(FeatureNotBuilt)};
   if(ctx.session && (spec->policy&OfflineOnly))return {Status::Busy,CT_TEXT(EndSshFirstQ)};
   if(strlen(request.args)>maxLine || ((spec->policy&NoArgs) && *request.args))
     return {Status::Invalid,spec->usage};

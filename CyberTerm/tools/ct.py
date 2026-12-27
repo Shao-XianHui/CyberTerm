@@ -74,6 +74,15 @@ def doctor():
     for module in ("paramiko", "PIL", "serial"):
         print(module, "available" if importlib.util.find_spec(module) else "missing")
     print("Host test compiler", shutil.which("g++") or "optional, install MSYS2 UCRT64 GCC")
+    try:
+        import features
+        if features.EXAMPLE_PATH.is_file():
+            eff, notes = features.resolve(resolved=None, init_missing=False)
+            for note in notes:
+                print(note)
+            print("Build features:", features.format_summary(eff))
+    except Exception as exc:
+        print("Build features error:", exc)
     print("Live SSH, USB and camera not tested")
 
 

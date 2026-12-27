@@ -112,6 +112,8 @@ try {
         $Python=$local
     }
     if ($WithX5) { Initialize-CtArmTool }
+    & $Python -B -X utf8 "$PSScriptRoot\features.py" --init
+    if ($LASTEXITCODE) { throw 'Feature configuration initialization failed' }
     & $Python -B -X utf8 "$PSScriptRoot\ct.py" doctor
     if ($LASTEXITCODE) { throw 'Local file check failed' }
     Write-Output 'Next: .\cyberterm.ps1 Build (no board required)'

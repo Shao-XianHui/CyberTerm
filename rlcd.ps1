@@ -6,7 +6,9 @@ param(
     [string]$Report,
     [ValidateRange(0,3600)][int]$ReadSeconds = 0,
     [switch]$Flash,
-    [switch]$Monitor
+    [switch]$Monitor,
+    [switch]$DefaultFeatures,
+    [string[]]$FeatureOverride
 )
 $ErrorActionPreference = "Stop"
 $localHome=Join-Path $PSScriptRoot '.cyberterm'
@@ -127,6 +129,19 @@ try {
     if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
         $ssh=Join-Path $root 'libraries\ssh-client\LibSSH_ESP32-5.10.0'
         if (!(Test-Path "$ssh\client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
+        $py = Join-Path $PSScriptRoot '.cyberterm\tools\ct-venv\Scripts\python.exe'
+        if (!(Test-Path -LiteralPath $py)) { $py = 'python.exe' }
+        $featArgs = @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'CyberTerm\tools\features.py'), '--resolve')
+        if ($DefaultFeatures) { $featArgs += '--use-defaults' }
+        foreach ($ov in $FeatureOverride) {
+            if ($ov) { $featArgs += @('--override', $ov) }
+        }
+        $resolvedHeader = Join-Path $PSScriptRoot 'CyberTerm\firmware\CyberTerm\src\config\FeatureResolved.h'
+        & $py @featArgs
+        if ($LASTEXITCODE) {
+            Remove-Item -LiteralPath $resolvedHeader -ErrorAction SilentlyContinue
+            throw 'Feature configuration resolution failed'
+        }
         $gitHash = 'unknown'
         $gitDirty = 0
         try {
@@ -135,7 +150,7 @@ try {
             $st = @(& git -C $PSScriptRoot status --porcelain 2>$null)
             if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty = 1 }
         } catch {}
-        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty")
+        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })
