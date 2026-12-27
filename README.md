@@ -1,42 +1,48 @@
 # CyberTerm
 
-**当前正式版 [V1.9.5 语义精炼与本地命令历史](docs/V1.9.5.md)**　CT 中用 `touch lab` 建立草稿，`cat lab` 查看非秘密配置，`ed lab` 编辑，`ssh lab` 连接，`cp lab test` 完整复制已保存的密码和指纹。支持带点连接名、临时 `ssh [-k] [-p port] user@host` 与 Vi/Shell 共享 100 条本地命令历史（优先 PSRAM，SD 可用时合批持久化至 `/cyberterm/.history`，`history -c` 确认清除）。操作 SD 文件先执行 `sd`，可选 SCP 双向上限 1 MiB。[交互审计](docs/V1.9.5交互审计.md) · [兼容矩阵](docs/V1.9.5命令兼容矩阵.md)
+微雪 **ESP32-S3-RLCD-4.2 黑白非触摸反射屏**上的独立字符终端。支持通用 BLE HID 蓝牙键盘或 USB 直连电脑键盘，可通过 Wi-Fi 直接登录最多 4 路并发 SSH，也可通过 USB CDC 连接 Linux 主机使用本地串口终端。
 
-微雪 ESP32-S3-RLCD-4.2 黑白反射屏上的独立字符终端。支持 K99 蓝牙键盘或 USB 笔记本键盘，可通过 Wi-Fi 直接登录 SSH，也可连接 Linux 主机使用本地串口终端。
+- **当前正式固件**：[V1.9.5 语义精炼与本地命令历史](docs/V1.9.5.md) · [下载默认应用固件（`+ping -scp`）](build/CyberTerm-V1.9.5.bin) · [跨版本固件与资源对照表](build/README.md)
+- **当前知识治理里程碑**：[V1.9.6 知识精炼与发展规划](docs/V1.9.6详细设计.md)（正式固件仍为 V1.9.5，零代码/镜像变动；详见 [V1.9.6 治理报告](docs/governance/v1.9.6/00-precheck-review.md)）
+- **核心入口**：[用户操作指南](docs/独立联网终端.md) · [首次运行与参与开发](CONTRIBUTING.md) · [项目知识总导航](docs/README.md) · [仓库结构与文件归属规范](docs/REPOSITORY_STRUCTURE.md) · [版本演进记录](docs/CHANGELOG.md)
 
-V1.9.5 直连电脑时，按住 KEY 满 1 秒、未满 3 秒松开使用人工键盘，无数据成功静默。已有自动化请按满 3 秒进入 PC API / COM，沿用原串口反馈。[接线和模式选择](docs/独立联网终端.md)
+---
 
-**[首次运行与参与开发](CONTRIBUTING.md)** · [V1.9.1 加密版本化配置备份](docs/V1.9.1.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
+## 核心能力一览（V1.9.5）
 
-保留 [V1.9.4 连接能力精炼与静态特性裁剪](docs/V1.9.4.md)的四级静态 Feature 框架（`Features.h.example` / 本地 `Features.h`）、`:version` `+/-` 特性展示、`:ssh-keygen`、`:ssh-copy-id`、SSH 失败阶段诊断、L2 `:ping`（默认启用）与 L3 `:scp`（默认关闭）。[能力审计与 52 命令清单](docs/V1.9.4能力审计与命令清单.md) · [命令兼容矩阵](docs/V1.9.4命令兼容矩阵.md)。
+- **统一 Vi 交互与本地 Shell**：首页 4 入口（`1 Local TTY` / `2 Remote SSH` / `3 Local Shell` / `4 Settings`）；全页面 Normal 导航（`j/k`、`gg/G`、`10j/10G/50%`、`i/o`、`dd` 确认、`/?` 双向搜索）与 `:` 命令行；`:intro`、`:tutor` 交互教程与中英文双语界面（[国际化](docs/国际化.md)）。
+- **CT / SD 显式域与对象闭环**：CT 连接树（最多 16 分组、4 层、16 槽位加密账号，支持带点别名）与 SD 卡文件共享 `touch`、`cat`、`cp`、`ed`、`ls`、`cd`、`pwd`、`mkdir`、`mv`、`rm`；支持临时 `ssh [-k] [-p port] user@host` 与 Vi/Shell 共享 100 条本地命令历史（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history`，`history -c` 确认清除）。[交互审计](docs/V1.9.5交互审计.md) · [命令兼容矩阵](docs/V1.9.5命令兼容矩阵.md)
+- **连接诊断、裁剪与备份**：四级静态 Feature 框架（`Features.h.example` / 本地 `Features.h`）、Vim 风格 `:version`、`:ssh-keygen` / `:ssh-copy-id`、SSH 失败阶段诊断、L2 `:ping`（默认开）与 L3 `:scp`（1 MiB 上限，默认关）；[三层设备标识](docs/设备标识.md)；`:set` 统一查询与设置；`.ctbak` v2 加密备份与双区原子跨板恢复（`:save` / `:load`）。
+- **无蓝牙键盘也能用**：USB 直连电脑配合 PuTTY，在首页按住 `KEY` 满 1 秒未满 3 秒松开进入人工键盘模式（无数据成功静默）；按满 3 秒进入 `PC API / COM` 机器协议模式。详见 [笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
 
-保留 [V1.9.3 对象目录、计数定位与原子备份](docs/V1.9.3.md)（默认 CT，连接可分组，用 `ct`/`sd` 切换，`10j`/`10G`/`50%` 计数定位与 v2 原子备份恢复）与 [V1.9.2 统一 Vi 交互](docs/V1.9.2.md)的 `gg/G`、`i/o`、`dd`、`/` 和 `?` 双向搜索、`:intro`、`:tutor`、两字符起唯一前缀缩写、[三层设备标识](docs/设备标识.md)与[英文和简体中文界面](docs/国际化.md)。
+---
 
-用 [`:set` 或 `:se`](docs/DSL能力审查.md) 统一查看和设置语言、设备名、自动待机时间、待机样式与提示音。输入 `:set language=zh_CN`、`:set hostname=desk-2`、`:set idle=10`、`:set standby=blank` 或 `:set sound?`。实时 TTY 或 SSH 中先按 F12 回到本地。
+## 快速开始（Windows x64 + PowerShell 7）
 
-[加密备份和跨板恢复](docs/V1.9.3.md)升级至 v2 格式（兼容读取 v1），使用备用 NVS 命名空间完整验证后再原子切换。使用 `:save` 保存配置，`:load` 恢复；备份包含分组树与已保存语言，设备名称留在本机。V1.9.3 离线回归覆盖 48 个主命令、29 种 V1.3 兼容写法、179 × 4 解析矩阵和 171 项命令用例。
+需 Windows x64、PowerShell 7、Git 和 Python 3.12 x64。从仓库根目录执行：
 
-保留全页面 Vi Mode、BLE 按键连发、1000 行 PSRAM 回看与 `/` 搜索、SSH 保活重连、电量监控、16 槽位 SSH 账号与主机别名（`:ssh <alias>`）、桌面时钟待机（`:clock` / `:sleep`）、PIN 锁屏（`:pin` / `:lock`）和交互式教程（`:tutor` / `:vimtutor`）。
+```powershell
+.\cyberterm.ps1 Init -BuildOnly   # 仅编译；一般开发用 Init，经 X5 联调用 Init -WithX5
+.\cyberterm.ps1 Build             # 默认构建，产物在 .cyberterm/build/CyberTerm/CyberTerm.ino.bin
+.\cyberterm.ps1 CheckReleases     # 复核 build/README.md 与正式发布镜像
+```
 
-[操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 3 进入本地 Shell（REPL），按 4 或 F12 设置网络、蓝牙、操作音或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
+详见 [首次运行与参与开发](CONTRIBUTING.md)、[Windows 初始化指南](skills/cyberterm/references/windows-setup.md) 与 [开发工具说明](CyberTerm/tools/README.md)。
 
-[下载 V1.9.5 黑白屏应用固件（默认 `+ping -scp`）](build/CyberTerm-V1.9.5.bin) · [跨版本及最小/最大配置资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
+---
 
-**首次从 Git 检出**　使用 Windows x64、PowerShell 7、Git 和 Python 3.12，先在根目录运行 `.\cyberterm.ps1 Init`，然后运行 `.\cyberterm.ps1 Build`。仅编译可用 `Init -BuildOnly`，经 X5 开发可用 `Init -WithX5`。详见 [Windows 初始化、下载与解压目录](skills/cyberterm/references/windows-setup.md)。
+## 仓库目录与长期规范
 
-开发入口为 [cyberterm.ps1](cyberterm.ps1)，默认只检查本机。参见 [操作说明](CyberTerm/tools/README.md) 和 [CyberTerm 专用技能](skills/cyberterm/SKILL.md)。
-
-从 [项目文档](docs/README.md) 查看产品规划和实测记录，从 [固件开发入口](CyberTerm/README.md) 进入代码。Git 仓库位于工作区根目录。
+完整目录职责、允许文件类型与新建文件落点见唯一权威规范 [仓库结构与文件归属规范](docs/REPOSITORY_STRUCTURE.md)。
 
 | 位置 | 作用 |
 |---|---|
-| [docs](docs/README.md) | 产品策划书、技术路线图、开发环境、实机验收和 [PDF 生成脚本](docs/render_docs.py) |
-| [CyberTerm](CyberTerm/README.md) | 固件、键盘探针、配套登录配置、构建及测试工具 |
-| [RDK-X5-RLCD-Terminal](RDK-X5-RLCD-Terminal/README.md) | 原型源码、硬件报告和测试数据 |
-| `.cyberterm/` | 唯一的本机工作目录，包含下载、厂商仓库、Python 环境、编译缓存、固件、日志、照片和 SSH 主机记录 |
-| rlcd.ps1、rlcd-cache.ps1、skills | 编译、缓存脚本和 CyberTerm 专用技能 |
-| [build](build/README.md) | 版本固件与跨版本资源对照表 |
+| [AGENTS.md](AGENTS.md) | AI 智能体最小强制契约：DSL 优先审查、文件归属门禁与三层工程知识入口 |
+| [docs/](docs/README.md) | 产品策划、中期 [技术开发路线图](docs/技术开发路线图.md)、[探索与创意池](docs/探索与创意.md)、[系统架构与工程契约](docs/architecture/系统架构与工程契约.md)、[测试验收与证据分级](docs/quality/测试验收与证据分级.md) 与 [历史归档](docs/history/README.md) |
+| [CyberTerm/](CyberTerm/README.md) | ESP32-S3 正式固件、桌面与 SSH/SFTP 回环测试、构建/烧录工具、X5 主机配置与 K99Probe 实验 |
+| [build/](build/README.md) | 正式发布应用镜像与唯一跨版本资源统计对照表 |
+| [skills/cyberterm/](skills/cyberterm/SKILL.md) | 按任务加载的 AI 技能与交互/发布/初始化流程参考 |
+| [RDK-X5-RLCD-Terminal/](RDK-X5-RLCD-Terminal/README.md) | 历史 V0.1 主机渲染原型源码、测试数据与实验报告（只读对照） |
+| `.cyberterm/` | Git 忽略的唯一本机工作目录（依赖、缓存、编译产物、私有实拍与已核验 `known_hosts`） |
 
-本机数据按 [.gitignore](.gitignore) 排除。清理编译结果时只清理 `.cyberterm/build/`，不要整目录删除，里面还有私有实拍、历史固件及已核验的 SSH 主机公钥。部分实测链接仅在原工作区可用。发布前还应复核文档中的设备标识与环境信息。
-
-旧项目归档、桌面程序和历史实拍不参与构建。X5 部署脚本绑定原实验设备，新板请先阅读[直连步骤](CONTRIBUTING.md)。
+> **安全提醒**：清理编译缓存时只清理 `.cyberterm/build/`，切勿整目录删除 `.cyberterm/`。X5 部署配置绑定原实验板，新板直连烧写请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。

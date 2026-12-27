@@ -1,6 +1,17 @@
-# CyberTerm 开发约定
+# CyberTerm 开发与智能体协作约定
 
-## DSL First — DSL 优先审查原则
+> **渐进阅读原则（Progressive Disclosure）**：本文件定义所有贡献者与 AI 智能体**必须遵守的最小强制契约**与导航入口，不在此复制长篇规范。执行具体任务前，请按需读取下列权威源（工作区根路径从当前检出目录动态发现，**禁止硬编码 `E:` / `D:` 等本地盘符**）：
+>
+> - **系统架构与三层工程知识**：[docs/architecture/系统架构与工程契约.md](docs/architecture/系统架构与工程契约.md)
+> - **交互设计原则（Vi / 对象 / 静默反馈）**：[skills/cyberterm/references/interaction.md](skills/cyberterm/references/interaction.md)
+> - **仓库结构与文件归属唯一规范**：[docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md)
+> - **测试验收与五级证据边界**：[docs/quality/测试验收与证据分级.md](docs/quality/测试验收与证据分级.md)
+> - **资源统计与发布计算**：[build/README.md](build/README.md) · [skills/cyberterm/references/releases.md](skills/cyberterm/references/releases.md)
+> - **按任务加载的操作技能**：[skills/cyberterm/SKILL.md](skills/cyberterm/SKILL.md)
+
+---
+
+## 一、DSL First — DSL 优先审查原则
 
 **新增功能、调整现有能力或重构架构时，实施前必须评估对 CyberTerm DSL 的影响。** 每次都要审查，只有现有表达不足时才增加命令。这里的 DSL 包括本地命令、参数、别名、缩写、脚本可用范围和调用方可观察的结果。
 
@@ -32,8 +43,27 @@
 ### 实现和验收
 
 - **从操作链核对输出。** 依据[交互设计原则](skills/cyberterm/references/interaction.md)审查用户下一步能否自然推导。无数据成功默认静默，提示符和当前页面已经表达的状态不再复述。保留错误、确认、取消、必要进度和机器结果。涉及共用反馈时，逐命令审查双语、各入口和可选构建。
-
 - **共享底层能力。** 菜单、Vi 命令行、Local Shell、获准的脚本及未来外部入口共用结构化操作和策略。菜单直接提交 [Request 或 Local 操作](CyberTerm/firmware/CyberTerm/src/command/Engine.h)，不要拼出命令行再解析。文本解析留在文本入口，禁止为不同入口复制业务逻辑。
 - **显式区分来源。** 用 `Origin`、`Context` 和 `Result` 表达来源、上下文和结果。调用者不应靠解析翻译文案判断成功。共用实现不授予脚本额外权限。按需核对[注册策略](CyberTerm/firmware/CyberTerm/src/command/Engine.cpp)和[脚本预检](CyberTerm/firmware/CyberTerm/src/services/Script.cpp)，保留权限、确认、资源上限和实时 TTY/SSH 输入隔离。
 - **对照变更前后的解析结果。** 主名和别名优先精确匹配，单字符仅认显式登记。只有 Vi 和 Local Shell 可在精确匹配失败时尝试至少两字符的唯一前缀。歧义不执行，菜单和脚本要求精确写法。列出旧输入、新结果及替代方式，例如引入 `:hostname` 时用固定别名保留 `:ho` → `:home`。
 - **用行为验证契约。** 按影响范围更新双语帮助、教程、文档及[命令回归](CyberTerm/tests/commands/)。覆盖正常调用、无效输入、拒绝或取消、旧写法和跨入口一致性。涉及配置时验证保存失败、重启和脚本临时生效范围。固件构建和测试流程见[贡献指南](CONTRIBUTING.md)。
+
+---
+
+## 二、仓库结构、文件归属与长期治理门禁
+
+每次新增、移动、归档或删除文件，必须核对 [仓库结构与文件归属规范](docs/REPOSITORY_STRUCTURE.md)：
+
+1. **禁止重复建规范**：先复用已有唯一权威文档，不另起炉灶制造同主题副本。
+2. **禁止破坏路径契约**：`docs/V1.9.5交互审计.md` 与 `docs/V1.9.5命令兼容矩阵.md` 由 `CyberTerm/tests/commands/run.py` 直接读取，`build/README.md` 由 `release.py` 校验，未经专项评审不得移动。
+3. **当前规范与历史隔离**：历史版本归档位于 `docs/history/`，阅读或修改时不得把历史旧键位、旧容量或早期规划当成当前契约。
+4. **私有资料红线**：`.cyberterm/`、`Features.h`、`FeatureResolved.h` 及任何凭据、私钥、真实主机指纹或原始私拍严禁纳入 Git；历史文档对 `.cyberterm/` 的本地引用缺口不得伪造。
+
+---
+
+## 三、工程实事求是与安全边界
+
+- **五级证据不可互替**：静态审查、桌面离线模拟（`Test`）、本机真实回环（`SshTest`）、直连烧写校验（`FlashDirect`）与真机实测分属不同证据等级，详见 [测试验收与证据分级](docs/quality/测试验收与证据分级.md)。不得以重编镜像冒充历史实测镜像，不得把离线通过宣称为实机验收完成。
+- **平台与硬件诚实边界**：当前官方工程脚本仅支持 **Windows x64 + PowerShell 7**；当前正式固件仅适用于 **微雪 ESP32-S3-RLCD-4.2 黑白非触摸屏**（`app3M_fat9M_16MB`，仅写 `0x10000` 保留 NVS），严禁用于三色屏或未知分区表设备。
+- **烧录与破坏性操作授权**：`Init`、`Build`、`Test`、`SshTest`、`Plan`、`CheckReleases` 绝不触发烧录或连接板卡；仅在用户明确授权、确认退出活动会话并核对板型/端口/分区表后才可执行 `Flash` 或 `FlashDirect`。
+- **长期设计意志**：人是创造的主体，AI 是创造的工具。更换实现者，不改变设计意志；延续工程实践，不依赖某个特定的 AI。

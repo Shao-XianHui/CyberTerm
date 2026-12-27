@@ -1,38 +1,59 @@
-# CyberTerm 项目文档
+# CyberTerm 项目知识总导航
 
-**下一迭代（设计稿）**　[V1.9.6 知识精炼与发展规划](V1.9.6详细设计.md) · 知识完整性审计、独立评审与中期路线图；正式固件仍为 V1.9.5。
+> 本导航按**读者任务**组织全仓库知识体系，严格遵守 **Single Source of Truth** 与 **Documentation Follows Reality**。每个主题只设一个权威入口，历史文档统一归档并标明版本，绝不把旧键位或早期假设当作当前行为。
 
-**当前正式版**　[V1.9.5 语义精炼与本地命令历史](V1.9.5.md) · [实机验收](V1.9.5实机验收.md) · [详细设计](V1.9.5详细设计.md) · [交互审计](V1.9.5交互审计.md) · [命令兼容矩阵](V1.9.5命令兼容矩阵.md) · [应用固件](../build/CyberTerm-V1.9.5.bin)
+---
 
-**功能设计与评审**　[DSL 优先审查原则](../AGENTS.md) · [功能设计模板](功能设计模板.md) · [本地交互设计原则](../skills/cyberterm/references/interaction.md) · [现有能力审查与 :set 用法](DSL能力审查.md)
+## 一、快速上手（使用者）
 
-**历史版本**　[V1.9.4 连接能力精炼与静态特性裁剪](V1.9.4.md) · [能力审计与命令清单](V1.9.4能力审计与命令清单.md) · [命令兼容矩阵](V1.9.4命令兼容矩阵.md) · [V1.9.3 对象目录、计数定位与原子备份](V1.9.3.md) · [V1.9.3 命令兼容矩阵](V1.9.3命令兼容矩阵.md)
+- [用户操作指南（V1.9.5 当前基线）](独立联网终端.md) — 4 入口首页、Vi 导航、PuTTY [笔记本键盘模式](独立联网终端.md#笔记本键盘模式)、Wi-Fi/BLE、CT/SD 对象操作、4 路 SSH、临时 SSH、命令历史与加密备份
+- [跨版本固件下载与资源对照表](../build/README.md) — 唯一权威发布镜像与资源表（仅适用微雪 ESP32-S3-RLCD-4.2 黑白非触摸屏）
+- [硬件环境与验证清单](开发环境.md) — 已验证硬件矩阵、三色屏待测状态与换板四条铁律
+- [三层设备标识](设备标识.md) · [中英文界面与国际化](国际化.md)
 
-**当前迭代**　[V1.9.2 统一 Vi 交互](V1.9.2.md) · [三层设备标识](设备标识.md) · [界面语言](国际化.md) · [V1.9.1 加密版本化配置备份与恢复](V1.9.1.md) · [V1.8 多 SSH 会话管理](V1.8.md) · [V1.6 持续命令模式与 PC PIN 登录](V1.6.md) · [V1.5 SD 卡与 PC 键盘交互规划](V1.5.md) · [V1.4 核心重构](V1.4.md) · [V1.3 迭代计划](V1.3.md) · [V1.2 迭代计划](V1.2.md) · [V1.1 优化计划](V1.1.md) · [新开发者入门](../CONTRIBUTING.md) · [已发布镜像](../build/README.md)
+## 二、产品愿景与中期路线图
 
-[V1.0 操作指南](独立联网终端.md) · TTY 与 SSH、F12 菜单、自动联网、账号管理和实机验收
+- [产品策划书](产品策划书.md) — 产品定位、设计哲学、50 列教训与明确非目标（V0.2 原稿见 [历史归档](history/planning-v0.2/产品策划书-V0.2.md)）
+- [技术开发路线图](技术开发路线图.md) — 正式中期规划（止于 V3.0）：V1.9.6 知识精炼 → V2.0 三色屏与有限触控 → V3.0 无摩擦闭环与 `vimer.top`；V4.0 为候选研究；V5.0+ 未定义
+- [探索与创意池](探索与创意.md) — 与正式路线图严格分离的长期设想与候选实验
 
-[固件开发](../CyberTerm/README.md) · [开发与实机工具](../CyberTerm/tools/README.md) · [Codex 技能](../skills/cyberterm/SKILL.md) · [PowerShell 入口](../cyberterm.ps1)
+## 三、架构、交互与开发规范（贡献者 & AI 智能体）
 
-[黑白屏实机联调通过 · 登录、交互式 top 与两帧实拍](verification/README.md)
+- [仓库结构与文件归属规范](REPOSITORY_STRUCTURE.md) — 全仓库目录职责、允许/禁止类型、新建文件归属决策表与维护流程（唯一权威）
+- [AGENTS.md](../AGENTS.md) — AI 智能体最小强制契约：DSL 优先审查九问、文件归属门禁与安全边界
+- [系统架构与工程契约](architecture/系统架构与工程契约.md) — **三层工程知识**（通用 / 嵌入式终端 / CyberTerm 专属）、数据/控制面、四级 Feature 框架、连接树与 `.ctbak` 备份恢复、SD/ed/SCP/命令历史边界
+- [本地交互设计原则](../skills/cyberterm/references/interaction.md) — Vi Mode、Buffer 模型、静默成功与缩写规范（唯一权威）
+- [功能设计模板](功能设计模板.md) — 新功能 8 节设计与 DSL 影响分析标准模板
+- [首次运行与参与开发](../CONTRIBUTING.md) · [Windows 初始化指南](../skills/cyberterm/references/windows-setup.md) · [发布与资源计算规范](../skills/cyberterm/references/releases.md)
+- [固件开发入口](../CyberTerm/README.md) · [开发与实机工具](../CyberTerm/tools/README.md) · [AI 任务技能](../skills/cyberterm/SKILL.md)
 
-**当前开发入口**　[独立串口终端固件、构建和验收](../CyberTerm/firmware/README.md) · [X5 登录配置](../CyberTerm/host/x5/) · [K99 蓝牙验证](../CyberTerm/experiments/K99Probe/README.md)
+## 四、当前版本契约与质量验收
 
-当前实现将终端模拟、键盘输入和显示移至微雪黑白屏，X5 使用系统自带的 agetty。旧的 X5Mini 位图桥接保留作对照。下方策划文档记录早期规划。
+- [测试验收与证据分级](quality/测试验收与证据分级.md) — 五级证据模型（严禁互相替代）、当前基线测试状态、已知技术局限与未决问题追踪清单
+- **当前正式固件（V1.9.5）全套文档**：
+  - [V1.9.5 开发与发布记录](V1.9.5.md)（已发布镜像对应 `2c3ad45`，增量源码 `e0a8d9c` 差异见下）
+  - [V1.9.5 详细设计](V1.9.5详细设计.md)
+  - [V1.9.5 交互审计](V1.9.5交互审计.md)（受 `run.py` 自动化校验，保持原路径）
+  - [V1.9.5 命令兼容矩阵](V1.9.5命令兼容矩阵.md)（受 `run.py` 自动化校验，保持原路径）
+  - [V1.9.5 实机验收总表](V1.9.5实机验收.md) · [V1.9.5 逐步验收命令](V1.9.5逐步验收.md)（实机勾选仍待补测）
 
-复古的界面，未来的智能。用键盘和一块反射屏，连接本地 Linux、远程主机和未来的云端开发任务。
+## 五、V1.9.6 知识治理专项档案
 
-[开发环境与硬件验证清单](开发环境.md) · 黑白屏与 Dell KB216 为已验证组合，新增微雪三色全反射屏和 MCHOSE K99 蓝牙键盘。
+- [V1.9.6 详细设计](V1.9.6详细设计.md)
+- [实施前检查报告（`e0a8d9c` 增量评审与三基线区分）](governance/v1.9.6/00-precheck-review.md)
+- [阶段 A：251 文件全仓库资产盘点与 PDF 逐页核验](governance/v1.9.6/01-asset-inventory.md)
+- [阶段 B：知识原子提取、冲突登记与迁移追踪矩阵](governance/v1.9.6/02-knowledge-matrix.md)
+- [阶段 C：目标知识体系与分批迁移方案](governance/v1.9.6/03-target-plan.md)
+- [阶段 E：知识完整性审计与独立评审报告](governance/v1.9.6/04-integrity-audit.md)（治理评审归档）
+- [阶段 F：跨智能体工程知识验证报告](governance/v1.9.6/05-cross-agent-eval.md)（治理验证归档）
+- [治理总索引、变更/回退记录与 K01–K15 总验表](governance/v1.9.6/README.md)
 
-| 文档 | 可编辑版 | 阅读版 |
-|---|---|---|
-| 产品策划书 | [Markdown](产品策划书.md) | [PDF](产品策划书.pdf) |
-| 技术开发路线图 | [Markdown](技术开发路线图.md) | [PDF](技术开发路线图.pdf) |
+## 六、历史演进与早期实证
 
-**阅读顺序**　先读 V1.0 操作指南和[验收记录](verification/README.md)，再按 V1.1 计划选择任务。下方原型资料和早期路线图供追溯设计决策。
+- [全版本演进时间线（CHANGELOG）](CHANGELOG.md)
+- [历史知识归档总索引](history/README.md) — 包含 V0.2 策划/路线图原稿、V1.0 操作指南快照、V1.9.2 `:set` 审查及 V1.1–V1.9.4 全套历史版本文档
+- [V0.5–V1.1 历史实机联调记录](verification/README.md) · [V1.1-dev 优化验证](verification/V1.1-dev.md)
+- [V0.5 串口终端基线说明](../CyberTerm/firmware/README.md) · [K99 BLE 诊断实验](../CyberTerm/experiments/K99Probe/README.md) · [RDK X5 早期原型与实测报告](../RDK-X5-RLCD-Terminal/README.md)
+- [历史 PDF 渲染脚本](render_docs.py)（旧版 PDF 已逐页核验并退出维护，脚本按设计保留）
 
-**文档与软件分别编号。** 0.2 是本轮策划文档版次。路线图中的软件版本和假期窗口是规划目标。固件版本与资源用量见[跨版本对照表](../build/README.md)。
-
-**原型索引。** [X5 参考实现](../RDK-X5-RLCD-Terminal/README.md) · [字符与位图对比](../RDK-X5-RLCD-Terminal/第二阶段测试报告.md) · [局部刷新](../RDK-X5-RLCD-Terminal/第三阶段测试报告.md) · [top 实拍](../.cyberterm/RDK-X5-RLCD-Terminal/captures/09-top-b.jpg)
-
-Markdown 为维护源。[PDF 生成脚本](render_docs.py) 从所在目录读取两份 Markdown 并在同一目录输出 PDF。上述实测引用按本地工作区相对路径组织，单独分享时优先使用两份 PDF。对外发布前须改写本地链接，并用脱敏后的证据代替私人实验资料。
+> **私有证据提示**：早期原型与 V0.5–V1.1 实机文档中指向 `.cyberterm/` 的实拍照片与原始日志属于作者原开发工作区的 Git 忽略私有文件，在公开克隆仓库中不可访问，特此明示。

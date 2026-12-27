@@ -1,6 +1,6 @@
 # CyberTerm 独立串口终端 · 黑白屏首版
 
-下文记录 V0.5 串口基线。编译 V1.0 请先运行 `.\cyberterm.ps1 Init -BuildOnly` 补齐 SSH 客户端，再运行 `.\cyberterm.ps1 Build`。见 [独立联网终端操作与验收](../../docs/独立联网终端.md)。
+> **历史基线说明**：下文记录 **V0.5** 串口基线架构与实板切换步骤，当前已演进至 **V1.9.5**（见 [系统架构与工程契约](../../docs/architecture/系统架构与工程契约.md) 与 [用户操作指南](../../docs/独立联网终端.md)）。编译当前固件请先运行 `.\cyberterm.ps1 Init -BuildOnly`，再运行 `.\cyberterm.ps1 Build`。
 
 目标是接上 RDK X5 就能用 K99 操作 Ubuntu 登录、Bash 和交互式 top。首版以昨天的 50 列 × 18 行为基准，400×300 横屏，底部 12 像素常驻键盘和串口状态。仅针对 ESP32-S3-RLCD-4.2 黑白非触摸板，三色屏需另做显示驱动。
 
@@ -15,7 +15,7 @@ K99 → BLE HID → ESP32-S3 按键编码 → USB CDC → X5 的 agetty、login 
 
 ## 构建和验证
 
-在工作区根目录使用 PowerShell。第二步需要本机 Ubuntu WSL，第三步使用 D 盘的 MinGW。第三步在捕获文件存在时还会做真实 top 回放。
+在工作区根目录使用 PowerShell 7。第二步需要本机 Ubuntu WSL，第三步按 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md) 自动探测本机 MSYS2 MinGW（或由 `CYBERTERM_MINGW_BIN` 指定）。第三步在捕获文件存在时还会做真实 top 回放。
 
 ~~~powershell
 .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm
@@ -23,7 +23,7 @@ wsl.exe -d Ubuntu -- python3 CyberTerm/tests/capture_top.py
 .\CyberTerm\tests\test.ps1
 ~~~
 
-本次 ESP32 Arduino 3.3.12 编译占用 942375 字节，静态 RAM 34860 字节。已核对 [应用镜像](../../.cyberterm/CyberTerm/firmware/artifacts/rlcd42-mono/CyberTerm.bin) 和 [SHA256](artifacts/rlcd42-mono/SHA256SUMS)。镜像为应用分区文件，长度 942528 字节，适用现有相同分区布局的板卡，地址 0x10000，禁止写到 0x0。
+本次 ESP32 Arduino 3.3.12 编译占用 942375 字节，静态 RAM 34860 字节。已核对 [应用镜像](../../.cyberterm/CyberTerm/firmware/artifacts/rlcd42-mono/CyberTerm.bin)（仅原开发工作区存在，公开归档镜像见 [build/CyberTerm-V0.5.bin](../../build/CyberTerm-V0.5.bin)）和 [SHA256](artifacts/rlcd42-mono/SHA256SUMS)。镜像为应用分区文件，长度 942528 字节，适用现有相同分区布局的板卡，地址 0x10000，禁止写到 0x0。
 
 | 测试 | 结果 |
 | --- | --- |
