@@ -22,6 +22,7 @@ inline unsigned millis(){return GetTickCount();}
 inline uint32_t micros(){return millis()*1000U;}
 using TickType_t=unsigned;
 inline void vTaskDelay(unsigned n){Sleep(n);}
+inline void delay(unsigned n){Sleep(n);}
 #define pdMS_TO_TICKS(x) (x)
 #define pdPASS 1
 inline bool failTask=false;
@@ -88,7 +89,8 @@ struct MockWiFi{
 inline MockWiFi WiFi;
 constexpr int WIFI_PS_NONE=0;
 inline struct FakeESP{
- unsigned getMaxAllocHeap(){return 32768;} unsigned getFreeHeap(){return 90000;} unsigned getMinFreeHeap(){return 64000;} unsigned freePsram=8000000; unsigned getFreePsram(){return freePsram;}
+ unsigned maxAllocHeap=32768, freeHeap=90000;
+ unsigned getMaxAllocHeap(){return maxAllocHeap;} unsigned getFreeHeap(){return freeHeap;} unsigned getMinFreeHeap(){return 64000;} unsigned freePsram=8000000; unsigned getFreePsram(){return freePsram;}
  unsigned getFlashChipSize(){return 16<<20;} unsigned getCpuFreqMHz(){return 240;}
  unsigned getPsramSize(){return 8<<20;} unsigned getSketchSize(){return 1700000;}
 } ESP;

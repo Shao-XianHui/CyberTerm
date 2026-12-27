@@ -45,6 +45,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_tree.h"
 #include "test_restore.h"
 #include "test_objects.h"
+#include "test_v194.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -75,6 +76,7 @@ int main(int argc,char **argv){
   if(name=="--list"){
     for(size_t i=0;i<CT::commands.count;i++){
       auto &spec=CT::commands.entries[i];
+      if(spec.policy&CT::NotBuilt)continue;
       printf("%s %s\n",spec.name,spec.name);
       std::string words=spec.aliases;
       while(!words.empty()){
@@ -91,6 +93,7 @@ int main(int argc,char **argv){
   page=Home;
   if(testIdentity(name))return 0;
   if(testLanguage(name))return 0;
+  if(testV194(name))return 0;
   if(testRestore(name) || testObjects(name) || testTree(name) || testOptions(name))return 0;
   if(testSettings(name) || testNetwork(name) || testAccounts(name) || testEngine(name) || testV15(name) || testV16(name) || testV18(name) || testV19(name) || testV192(name))return 0;
   struct Case {const char *name;Page from,to;};

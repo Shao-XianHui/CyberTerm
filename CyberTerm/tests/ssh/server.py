@@ -1,8 +1,10 @@
 """Local integration fixture. No outbound connections, accounts or system SSH daemon."""
 import base64
 import hashlib
+import os
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 from importlib.metadata import PackageNotFoundError, version
@@ -27,7 +29,7 @@ class Server(paramiko.ServerInterface):
 
     def check_auth_password(self, username, password):
         self.attempts += 1
-        if self.case in ("shell", "disconnect") and (username, password) == ("demo", "loopback-only"):
+        if self.case in ("shell", "disconnect", "sftp") and (username, password) == ("demo", "loopback-only"):
             return paramiko.AUTH_SUCCESSFUL
         return paramiko.AUTH_FAILED
 
@@ -52,13 +54,89 @@ class Server(paramiko.ServerInterface):
         return True
 
 
-def exercise(listener, case, key):
+class LocalSftpHandle(paramiko.SFTPHandle):
+    def __init__(self, fobj, flags=0):
+        super().__init__(flags)
+        self.readfile = fobj
+        self.writefile = fobj
+
+
+class LocalSftpInterface(paramiko.SFTPServerInterface):
+    def __init__(self, server, root):
+        super().__init__(server)
+        self.root = Path(root)
+
+    def _path(self, p):
+        rel = p.lstrip("/")
+        full = (self.root / rel).resolve()
+        assert str(full).startswith(str(self.root.resolve()))
+        return full
+
+    def stat(self, path):
+        p = self._path(path)
+        if not p.exists():
+            return paramiko.SFTP_NO_SUCH_FILE
+        return paramiko.SFTPAttributes.from_stat(os.stat(p))
+
+    def lstat(self, path):
+        return self.stat(path)
+
+    def open(self, path, flags, attr):
+        p = self._path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if flags & os.O_WRONLY:
+            if (flags & os.O_EXCL) and p.exists():
+                return paramiko.SFTP_FAILURE
+            f = open(p, "wb")
+        else:
+            if not p.exists():
+                return paramiko.SFTP_NO_SUCH_FILE
+            f = open(p, "rb")
+        return LocalSftpHandle(f, flags)
+
+    def remove(self, path):
+        p = self._path(path)
+        if not p.exists():
+            return paramiko.SFTP_NO_SUCH_FILE
+        p.unlink()
+        return paramiko.SFTP_OK
+
+    def rename(self, oldpath, newpath):
+        src, dst = self._path(oldpath), self._path(newpath)
+        if not src.exists() or dst.exists():
+            return paramiko.SFTP_FAILURE
+        src.rename(dst)
+        return paramiko.SFTP_OK
+
+    def posix_rename(self, oldpath, newpath):
+        src, dst = self._path(oldpath), self._path(newpath)
+        if not src.exists():
+            return paramiko.SFTP_NO_SUCH_FILE
+        src.replace(dst)
+        return paramiko.SFTP_OK
+
+
+def exercise(listener, case, key, sftp_root=None):
     conn, _ = listener.accept()
+    if case == "nonssh":
+        conn.sendall(b"SSH-1.5-BadProto\r\n")
+        time.sleep(0.2)
+        conn.close()
+        print("PASS", case, flush=True)
+        return
     check = Server(case)
     with paramiko.Transport(conn) as transport:
         transport.add_server_key(key)
+        if case == "sftp":
+            transport.set_subsystem_handler("sftp", paramiko.SFTPServer, LocalSftpInterface, root=sftp_root)
         transport.start_server(server=check)
-        channel = transport.accept(6)
+        channel = transport.accept(8)
+        if case == "sftp":
+            assert channel
+            while transport.is_active():
+                time.sleep(0.05)
+            print("PASS", case, flush=True)
+            return
         if case in ("shell", "disconnect", "keyauth"):
             assert channel and check.shell.wait(3)
             assert check.pty == (b"xterm", 50, 18)
@@ -92,9 +170,16 @@ def main():
         args = [str(Path("ssh-test.exe").resolve()), str(listener.getsockname()[1]), fingerprint]
         proc = subprocess.Popen(args)
         try:
-            for case in ("shell", "denied", "cancel", "disconnect", "changed", "keyauth", "keydenied"):
-                exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key)
-            assert proc.wait(timeout=8) == 0
+            with tempfile.TemporaryDirectory() as sftp_root:
+                for case in ("shell", "denied", "cancel", "disconnect", "changed", "keyauth", "keydenied", "nonssh", "sftp", "sftp", "sftp"):
+                    exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key, sftp_root=sftp_root)
+                # Verify uploaded files and hashes on the real SFTP server side.
+                up_big = (Path(sftp_root) / "up_big.bin").read_bytes()
+                assert len(up_big) == 9000 and hashlib.sha256(up_big).hexdigest() == hashlib.sha256(b"A" * 9000).hexdigest()
+                up_empty = (Path(sftp_root) / "up_empty.bin").read_bytes()
+                assert up_empty == b""
+                print("PASS sftp integrity (SHA-256 verified)", flush=True)
+            assert proc.wait(timeout=10) == 0
         finally:
             if proc.poll() is None:
                 proc.terminate()

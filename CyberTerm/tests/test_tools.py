@@ -143,3 +143,52 @@ class Tools(unittest.TestCase):
             with patch.object(ct, "BUILD", bdir), patch.object(ct, "LOCAL", bdir), \
                     self.assertRaisesRegex(RuntimeError, "Unexpected board"):
                 release.build_metrics(bytes(img))
+
+    def test_feature_config(self):
+        import features
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            ex = d / "Features.h.example"
+            loc = d / "Features.h"
+            res = d / "FeatureResolved.h"
+            ex.write_text("#define CT_FEATURE_PING 1\n#define CT_FEATURE_SCP  0\n", encoding="utf-8")
+
+            # T01: clean init copies example and resolves default +ping -scp
+            self.assertTrue(features.ensure_local(ex, loc))
+            self.assertEqual(loc.read_bytes(), ex.read_bytes())
+            eff, _ = features.resolve(ex, loc, res)
+            self.assertEqual(eff, {"CT_FEATURE_PING": 1, "CT_FEATURE_SCP": 0})
+            self.assertEqual(features.format_summary(eff), "+ping -scp")
+            self.assertIn("#define CT_FEATURE_PING 1", res.read_text(encoding="utf-8"))
+
+            # T02: existing user file is never overwritten by ensure_local
+            custom = b"#define CT_FEATURE_PING 0\n#define CT_FEATURE_SCP 1\n"
+            loc.write_bytes(custom)
+            self.assertFalse(features.ensure_local(ex, loc))
+            self.assertEqual(loc.read_bytes(), custom)
+
+            # T07: official defaults ignore local Features.h without modifying it
+            eff, _ = features.resolve(ex, loc, res, use_defaults=True)
+            self.assertEqual(eff, {"CT_FEATURE_PING": 1, "CT_FEATURE_SCP": 0})
+            self.assertEqual(loc.read_bytes(), custom)
+
+            # T03: missing key falls back to example default with note, local untouched
+            partial = b"#define CT_FEATURE_PING 0\n"
+            loc.write_bytes(partial)
+            eff, notes = features.resolve(ex, loc, res)
+            self.assertEqual(eff, {"CT_FEATURE_PING": 0, "CT_FEATURE_SCP": 0})
+            self.assertTrue(any("CT_FEATURE_SCP" in n for n in notes))
+            self.assertEqual(loc.read_bytes(), partial)
+
+            # T04: invalid / duplicate / unknown / directive rejected with line info
+            for bad in (
+                "#define CT_FEATURE_PING 2\n",
+                "#define CT_FEATURE_UNKNOWN 1\n",
+                "#define CT_FEATURE_PING 1\n#define CT_FEATURE_PING 0\n",
+                "#ifdef CT_FEATURE_PING\n#endif\n",
+                "#include <stdio.h>\n",
+                "garbage line\n",
+            ):
+                loc.write_text(bad, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    features.resolve(ex, loc, res)

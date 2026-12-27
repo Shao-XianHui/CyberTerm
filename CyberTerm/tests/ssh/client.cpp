@@ -6,6 +6,7 @@ static unsigned cellReads;
 #undef vterm_screen_get_cell
 #include "SerialKeys.h"
 #include "io_test.h"
+#include "src/services/Scp.h"
 const char *keyboardStatus(){return "BT ready";}
 const char *keyboardName(){return "Generic BLE KB";}
 uint32_t keyboardReportAt(){return micros();}
@@ -498,6 +499,54 @@ int main(int argc,char **argv){
   tap(13);assert(Tutor::exitRow==1);tap(14);assert(Tutor::exitRow==0);
   tap(40);assert(page==Home && Profiles::tutorSeen());
   puts("PASS Vi tutor: navigation, practice login, command, editing, search and quick reference");
+
+  // 5. V1.9.4 SSH connection failure diagnostics (non-SSH banner -> HandshakeFailed) + real SFTP loopback!
+  {
+    int rid = Remote::start("127.0.0.1", unsigned(atoi(argv[1])), "demo");
+    assert(rid >= 0);
+    for (int i = 0; i < 400 && Remote::phase(rid) != Remote::Finished; ++i) Sleep(10);
+    assert(Remote::phase(rid) == Remote::Finished);
+    const char *diagMsg = Remote::finish(rid);
+    assert(diagMsg && strstr(diagMsg, "handshake") != nullptr);
+    puts("PASS V1.9.4 SSH handshake failure diagnostic");
+  }
+  {
+    Profiles::Login acc{};
+    strlcpy(acc.host, "127.0.0.1", sizeof acc.host);
+    strlcpy(acc.user, "demo", sizeof acc.user);
+    strlcpy(acc.alias, "loop", sizeof acc.alias);
+    strlcpy(acc.password, "loopback-only", sizeof acc.password);
+    strlcpy(acc.finger, argv[2], sizeof acc.finger);
+    acc.port = unsigned(atoi(argv[1]));
+    assert(Profiles::ssh.put(-1, acc));
+    CT::Storage::simReset();
+    CT::Storage::sim().inserted = true;
+    std::string big(9000, 'A');
+    CT::Storage::simPut("big.bin", big.c_str());
+    CT::Storage::simPut("empty.bin", "");
+
+    // Real SFTP upload (9000 B multi-chunk)
+    CT::Scp::Spec spec{};
+    assert(CT::Scp::parseArgs("big.bin loop:/up_big.bin", "", 0, spec).ok());
+    assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
+    CT::Scp::Summary sum{};
+    for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
+    assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
+
+    // Real SFTP upload (empty file)
+    assert(CT::Scp::parseArgs("empty.bin loop:/up_empty.bin", "", 0, spec).ok());
+    assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
+    for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
+    assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 0);
+
+    // Real SFTP download (9000 B back to SD and verify exact match!)
+    assert(CT::Scp::parseArgs("loop:/up_big.bin down_big.bin", "", 0, spec).ok());
+    assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
+    for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
+    assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
+    assert(CT::Storage::sim().files["down_big.bin"] == big);
+    puts("PASS V1.9.4 real SFTP v3 upload (multi-chunk + empty) and download loopback");
+  }
 
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");
 }

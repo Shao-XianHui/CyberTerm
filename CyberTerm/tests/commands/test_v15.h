@@ -429,7 +429,9 @@ static bool testV15(const std::string &name) {
 #else
     CHECK(strstr(r.message, "(dirty)") == nullptr);
 #endif
-    // PC keyboard outputs OK + version string.
+    // PC keyboard outputs OK + version string (return from VersionPage to Home first).
+    key(41, 0, 0);
+    CHECK(page == Home);
     CHECK(setPcMode(true));
     SerialKeys sk;
     feedPc(sk, ":version\r");
