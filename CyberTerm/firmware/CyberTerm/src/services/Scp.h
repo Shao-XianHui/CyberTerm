@@ -12,8 +12,10 @@ namespace CT::Scp {
 static constexpr size_t ChunkSize = 4096;
 static constexpr size_t MaxRemotePath = 192;
 static constexpr uint32_t IoTimeoutMs = 15000;
-static constexpr size_t MinFreeHeap = 64 * 1024;
-static constexpr size_t MinMaxAlloc = 32 * 1024;
+// Calibrated from ESP32-S3-RLCD-4.2 measurements (idle Wi-Fi+BLE+Shell: free ~66 KiB, max ~30 KiB).
+// The 4 KiB streaming buffer is allocated in PSRAM; internal SRAM only needs the 16 KiB worker stack + headroom.
+static constexpr size_t MinFreeHeap = 40 * 1024;
+static constexpr size_t MinMaxAlloc = 20 * 1024;
 
 enum class Direction : uint8_t { Upload, Download };
 enum class State : uint8_t { Idle, Running, Cancelling, Finished };

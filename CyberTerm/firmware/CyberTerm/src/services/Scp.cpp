@@ -13,6 +13,7 @@
 #ifdef ARDUINO_ARCH_ESP32
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 #include <esp_random.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -97,6 +98,7 @@ struct WorkerState {
   std::mutex mu;
   Spec spec{};
   Profiles::Login account{};
+  char keyPem[512]{};
   bool overwriteConfirmed = false;
   uint32_t sdGen = 0;
   uint32_t startedMs = 0;
@@ -133,6 +135,7 @@ bool finish(Summary &out) {
     std::lock_guard<std::mutex> lk(w.mu);
     out = w.summary;
     Profiles::wipe(&w.account, sizeof w.account);
+    Profiles::wipe(w.keyPem, sizeof w.keyPem);
   }
   w.stop.store(false);
   w.state.store(State::Idle);
@@ -455,7 +458,12 @@ static void updateProgress(uint64_t done, uint64_t total, bool hasTotal, uint32_
 
 static void runWorker(void *) {
   constexpr size_t BufCap = ChunkSize + 512;
-  uint8_t *buf = new (std::nothrow) uint8_t[BufCap];
+#ifdef ARDUINO_ARCH_ESP32
+  uint8_t *buf = static_cast<uint8_t *>(heap_caps_malloc(BufCap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!buf) buf = static_cast<uint8_t *>(malloc(BufCap));
+#else
+  uint8_t *buf = static_cast<uint8_t *>(malloc(BufCap));
+#endif
   Summary res{};
   res.outcome = Outcome::Failed;
   res.message = CT_TEXT(ScpFailed);
@@ -502,15 +510,12 @@ static void runWorker(void *) {
 
     int auth = SSH_AUTH_ERROR;
     if (w.account.usesKey()) {
-      Profiles::DeviceKey dk{};
-      if (Profiles::readKey(dk)) {
-        ssh_key priv = nullptr;
-        if (ssh_pki_import_privkey_base64(dk.pem, nullptr, nullptr, nullptr, &priv) == SSH_OK && priv) {
-          auth = ssh_userauth_publickey(sess, nullptr, priv);
-          ssh_key_free(priv);
-        }
+      ssh_key priv = nullptr;
+      if (w.keyPem[0] && ssh_pki_import_privkey_base64(w.keyPem, nullptr, nullptr, nullptr, &priv) == SSH_OK && priv) {
+        auth = ssh_userauth_publickey(sess, nullptr, priv);
+        ssh_key_free(priv);
       }
-      Profiles::wipe(&dk, sizeof dk);
+      Profiles::wipe(w.keyPem, sizeof w.keyPem);
       if (auth != SSH_AUTH_SUCCESS) {
         res.message = CT_TEXT(SshKeyAuthenticationFailed);
         break;
@@ -734,13 +739,14 @@ static void runWorker(void *) {
   if (ch) { ssh_channel_close(ch); ssh_channel_free(ch); }
   if (sess) { ssh_disconnect(sess); ssh_free(sess); }
   if (libInited) ssh_finalize();
-  if (buf) { Profiles::wipe(buf, BufCap); delete[] buf; }
+  if (buf) { Profiles::wipe(buf, BufCap); free(buf); }
 
   res.elapsedMs = uint32_t(millis() - w.startedMs);
   {
     std::lock_guard<std::mutex> lk(w.mu);
     w.summary = res;
     Profiles::wipe(&w.account, sizeof w.account);
+    Profiles::wipe(w.keyPem, sizeof w.keyPem);
   }
   w.state.store(State::Finished);
 #ifdef ARDUINO_ARCH_ESP32
@@ -775,7 +781,8 @@ Result start(const Spec &spec, bool overwriteConfirmed, bool wifiOnline,
   Profiles::Login acc{};
   if (!Profiles::ssh.read(spec.accountIndex, acc))
     return {Status::Failed, CT_TEXT(AccountNotFound)};
-  if (acc.usesKey() && !Profiles::hasKey()) {
+  Profiles::DeviceKey dk{};
+  if (acc.usesKey() && !Profiles::readKey(dk)) {
     Profiles::wipe(&acc, sizeof acc);
     return {Status::Failed, CT_TEXT(DeviceKeyUnavailable)};
   }
@@ -784,12 +791,15 @@ Result start(const Spec &spec, bool overwriteConfirmed, bool wifiOnline,
     std::lock_guard<std::mutex> lk(w.mu);
     w.spec = spec;
     w.account = acc;
+    if (acc.usesKey()) strlcpy(w.keyPem, dk.pem, sizeof w.keyPem);
+    else w.keyPem[0] = 0;
     w.overwriteConfirmed = overwriteConfirmed;
     w.sdGen = Storage::generation;
     w.startedMs = millis();
     w.prog = Progress{};
     w.summary = Summary{};
   }
+  Profiles::wipe(&dk, sizeof dk);
   Profiles::wipe(&acc, sizeof acc);
   w.stop.store(false);
   w.state.store(State::Running);
