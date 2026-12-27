@@ -9,7 +9,7 @@ static bool testEngine(const string &name){
     key(0,0,':');
     for(char c:string("sound on")+string(CT::CommandLimit-7,' '))key(0,0,c);
     key(40,0,0);
-    CHECK(!Sound::isEnabled() && !cmdHistCount && strstr(hint,"too long"));
+    CHECK(!Sound::isEnabled() && !CT::History::count() && strstr(hint,"too long"));
   }else if(name=="engine.collision"){
     CT::CommandSpec entries[]={CT::commands.entries[0],CT::commands.entries[1]};
     CT::Registry r{entries,2};CHECK(r.valid());

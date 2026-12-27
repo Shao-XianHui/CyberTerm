@@ -35,6 +35,8 @@ struct Slot {
 static Slot slots[MaxSessions];
 // Only one handshake runs at a time, so credentials need not be duplicated 4x.
 static char authPass[97]{},authKeyPem[512]{};
+// Main task only. A background session can finish during another slot's handshake.
+static int authOwner=-1;
 static std::atomic<unsigned> spare{0};
 static std::atomic<uint32_t> keepaliveMs{25000};
 static std::mutex sLibMutex,sWorkerMutex;
@@ -94,6 +96,7 @@ void authenticate(int id,const char *secret){
   auto &sl=slots[id];
   if(sl.state!=CheckKey || sl.submitted || sl.stop)return;
   sl.useKey=false;
+  authOwner=id;
   strlcpy(authPass,secret,sizeof authPass);
   sl.submitted=true;
 }
@@ -102,6 +105,7 @@ void authenticateKey(int id,const char *pem){
   auto &sl=slots[id];
   if(sl.state!=CheckKey || sl.submitted || sl.stop)return;
   sl.useKey=true;
+  authOwner=id;
   strlcpy(authKeyPem,pem,sizeof authKeyPem);
   sl.submitted=true;
 }
@@ -448,6 +452,11 @@ static void releaseBuffers(Slot &sl){
   if(sl.tx)vStreamBufferDelete(sl.tx);
   if(sl.rx)vStreamBufferDelete(sl.rx);
   sl.tx=sl.rx=nullptr;
+  wipe(sl.host,sizeof sl.host);
+  wipe(sl.user,sizeof sl.user);
+  wipe(sl.finger,sizeof sl.finger);
+  sl.port=0;
+  sl.useKey=false;sl.submitted=false;
 }
 
 int start(const char *name,unsigned number,const char *login){
@@ -476,8 +485,11 @@ const char *finish(int id){
   if(!validId(id))return CT_TEXT(SshClosed);
   Slot &sl=slots[id];
   if(sl.state.load()!=Finished)return CT_TEXT(SshBusy);
-  wipe(authPass,sizeof authPass);
-  wipe(authKeyPem,sizeof authKeyPem);
+  if(authOwner==id){
+    wipe(authPass,sizeof authPass);
+    wipe(authKeyPem,sizeof authKeyPem);
+    authOwner=-1;
+  }
   releaseBuffers(sl);
   const char *r=CT::I18n::tr(sl.result);
   sl.state=Idle;

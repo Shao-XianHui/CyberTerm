@@ -5,6 +5,7 @@
 #include <string.h>
 
 #ifdef ARDUINO_ARCH_ESP32
+#include <esp_random.h>
 #include <dirent.h>
 #include <errno.h>
 #include <unistd.h>
@@ -181,6 +182,9 @@ static constexpr int PinClk = 38;
 static constexpr int PinCmd = 21;
 static constexpr int PinD0 = 39;
 static sdmmc_card_t *sCard = nullptr;
+// cp, ed and SCP share a single foreground writer. On a card error the
+// stream still owns a FILE in the VFS until closeWrite returns it.
+static bool writerOpen=false,detachPending=false;
 
 static bool buildFullPath(const char *relPath, char *full, size_t fullLen) {
   char norm[MaxPath];
@@ -191,8 +195,10 @@ static bool buildFullPath(const char *relPath, char *full, size_t fullLen) {
 }
 
 bool isMounted() { return sCard != nullptr; }
+uint32_t cardSerial(){return !sCard?0:sCard->cid.serial?sCard->cid.serial:1;}
 
 void unmount() {
+  if(writerOpen){detachPending=true;return;}
   if (sCard) {
     ++generation;
     esp_vfs_fat_sdcard_unmount(MountPoint, sCard);
@@ -201,6 +207,7 @@ void unmount() {
 }
 
 Error ensureMounted() {
+  if(detachPending)return Error::NoCard;
   if (sCard) {
     if (sdmmc_get_status(sCard) != ESP_OK) {
       unmount();
@@ -284,7 +291,7 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
   return Error::Ok;
 }
 
-Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp) {
   isDir = false;
   fileSize = 0;
   char full[MaxPath + 32];
@@ -293,13 +300,16 @@ Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
   if (m != Error::Ok) return m;
   struct stat st {};
   if (stat(full, &st) != 0) {
+    const int cause=errno;
     if (sdmmc_get_status(sCard) != ESP_OK) {
       unmount();
       return Error::NoCard;
     }
-    return Error::NotFound;
+    return cause==ENOENT?Error::NotFound:Error::IoError;
   }
   isDir = S_ISDIR(st.st_mode);
+  if(stamp)*stamp=(uint64_t(uint32_t(st.st_mtime))<<32)|uint32_t(st.st_ino);
+  if(!isDir && (st.st_size<0 || uint64_t(st.st_size)>SIZE_MAX))return Error::TooLarge;
   fileSize = isDir ? 0u : size_t(st.st_size > 0 ? st.st_size : 0);
   return Error::Ok;
 }
@@ -446,8 +456,8 @@ Error touchFile(const char *relPath) {
     }
     return Error::IoError;
   }
-  fclose(f);
-  if (sdmmc_get_status(sCard) != ESP_OK) {
+  int closed=fclose(f);
+  if (closed!=0 || sdmmc_get_status(sCard) != ESP_OK) {
     unmount();
     return Error::IoError;
   }
@@ -465,7 +475,9 @@ Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRea
   if (fileSize > maxLen) return Error::TooLarge;
   if (!fileSize) return Error::Ok;
   size_t got = 0;
-  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), fileSize, got, fileSize);
+  size_t expected=fileSize;
+  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), expected, got, fileSize);
+  if(rd==Error::Ok && (got!=expected || fileSize!=expected))return Error::IoError;
   if (rd != Error::Ok) return rd;
   outRead = got;
   return Error::Ok;
@@ -506,8 +518,8 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-#if CT_FEATURE_SCP
 Error openWrite(const char *relPath, WriteStream &out) {
+  if(writerOpen)return Error::IoError;
   out = WriteStream{};
   if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
   Error m = ensureMounted();
@@ -525,6 +537,7 @@ Error openWrite(const char *relPath, WriteStream &out) {
     return Error::IoError;
   }
   out.impl = f;
+  writerOpen=true;
   out.expectedGen = generation;
   return Error::Ok;
 }
@@ -549,17 +562,18 @@ Error closeWrite(WriteStream &s, bool commit) {
   s.impl = nullptr;
   int fl = commit ? fflush(f) : 0;
   int cl = fclose(f);
+  writerOpen=false;
+  if(detachPending || !sCard || sdmmc_get_status(sCard)!=ESP_OK){
+    detachPending=false;
+    unmount();
+    return Error::NoCard;
+  }
   if (!commit) {
-    removePath(s.path, s.expectedGen);
-    return Error::Ok;
+    return removePath(s.path, s.expectedGen);
   }
-  if (fl != 0 || cl != 0 || s.expectedGen != generation || sdmmc_get_status(sCard) != ESP_OK) {
-    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
-    return Error::IoError;
-  }
+  if (fl != 0 || cl != 0 || s.expectedGen != generation)return Error::IoError;
   return Error::Ok;
 }
-#endif
 
 Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   static char norm[MaxPath];
@@ -676,6 +690,7 @@ void simPut(const char *relPath, const char *content) {
 }
 
 bool isMounted() { return sSim.mounted; }
+uint32_t cardSerial(){return sSim.mounted?sSim.serial:0;}
 void unmount() { if(sSim.mounted)++generation; sSim.mounted = false; }
 
 Error ensureMounted() {
@@ -753,7 +768,7 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
   return Error::Ok;
 }
 
-Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp) {
   isDir = false;
   fileSize = 0;
   char norm[MaxPath];
@@ -767,6 +782,7 @@ Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
   auto it = sSim.files.find(norm);
   if (it == sSim.files.end()) return Error::NotFound;
   fileSize = it->second.size();
+  if(stamp)*stamp=std::hash<std::string>{}(it->second);
   return Error::Ok;
 }
 
@@ -786,6 +802,7 @@ Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
   if (offset >= fileSize) return Error::Ok;
   size_t n = fileSize - offset;
   if (n > maxLen) n = maxLen;
+  if(sSim.shortRead && n)--n;
   memcpy(buf, it->second.data() + offset, n);
   outRead = n;
   return Error::Ok;
@@ -858,7 +875,9 @@ Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRea
   if (fileSize > maxLen) return Error::TooLarge;
   if (!fileSize) return Error::Ok;
   size_t got = 0;
-  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), fileSize, got, fileSize);
+  size_t expected=fileSize;
+  Error rd = readChunk(relPath, 0, reinterpret_cast<char *>(buf), expected, got, fileSize);
+  if(rd==Error::Ok && (got!=expected || fileSize!=expected))return Error::IoError;
   if (rd != Error::Ok) return rd;
   outRead = got;
   return Error::Ok;
@@ -881,7 +900,6 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
-#if CT_FEATURE_SCP
 Error openWrite(const char *relPath, WriteStream &out) {
   out = WriteStream{};
   if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
@@ -903,7 +921,7 @@ Error openWrite(const char *relPath, WriteStream &out) {
 Error writeChunk(WriteStream &s, const uint8_t *data, size_t len) {
   if (!s.impl) return Error::IoError;
   if (s.expectedGen != generation || !sSim.inserted || !sSim.mounted) return Error::NoCard;
-  if (sSim.ioError) return Error::IoError;
+  if (sSim.ioError || sSim.diskFull) return Error::IoError;
   if (len) {
     if (!data) return Error::InvalidPath;
     sSim.files[s.path].append(reinterpret_cast<const char *>(data), len);
@@ -915,14 +933,12 @@ Error closeWrite(WriteStream &s, bool commit) {
   if (!s.impl) return Error::Ok;
   s.impl = nullptr;
   if (!commit) {
-    sSim.files.erase(s.path);
-    return Error::Ok;
+    return removePath(s.path,s.expectedGen);
   }
   if (s.expectedGen != generation || !sSim.inserted || !sSim.mounted) return Error::NoCard;
   if (sSim.ioError) return Error::IoError;
   return Error::Ok;
 }
-#endif
 
 Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   char norm[MaxPath]{};
@@ -930,6 +946,8 @@ Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if(expected!=generation)return Error::NoCard;
+  if(sSim.failCleanup && strstr(norm,".old"))return Error::IoError;
+  if(sSim.failTempCleanup && strstr(norm,".tmp"))return Error::IoError;
   auto fit = sSim.files.find(norm);
   if (fit != sSim.files.end()) {
     if(checkOnly)return Error::NotDir;
@@ -953,6 +971,8 @@ Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
 
 Error renamePath(const char *oldRelPath, const char *newRelPath) {
   char oldNorm[MaxPath]{}, newNorm[MaxPath]{};
+  if((sSim.failCommit && strstr(oldRelPath,".tmp")) ||
+     (sSim.failRollback && strstr(oldRelPath,".old")))return Error::IoError;
   if (!normalizePath(oldRelPath, oldNorm, sizeof oldNorm) || !oldNorm[0]) return Error::InvalidPath;
   if (!normalizePath(newRelPath, newNorm, sizeof newNorm) || !newNorm[0]) return Error::InvalidPath;
   if (!strcmp(oldNorm, newNorm)) return Error::AlreadyExists;
@@ -1003,4 +1023,32 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
   return Error::Ok;
 }
 #endif
+
+bool tempName(const char *target,const char *suffix,char (&out)[MaxPath]){
+  const char *slash=strrchr(target,'/');
+#ifdef ARDUINO_ARCH_ESP32
+  unsigned tag=esp_random();
+#else
+  static unsigned seq;
+  unsigned tag=++seq;
+#endif
+  int n=snprintf(out,sizeof out,"%.*s.ct.%08x.%s",slash?int(slash-target+1):0,target,tag,suffix);
+  return n>0 && size_t(n)<sizeof out && strcasecmp(out,target);
+}
+
+// FAT has no atomic replace. Never remove the old version until the
+// complete replacement has a name. Report a stranded recovery file.
+Error replaceFile(const char *temp,const char *target,uint32_t gen,char (&recovery)[MaxPath]){
+  recovery[0]=0;
+  char old[MaxPath];
+  if(!tempName(target,"old",old))return Error::InvalidPath;
+  if(gen!=generation)return Error::NoCard;
+  Error e=renamePath(target,old);
+  if(e!=Error::Ok)return e;
+  e=gen==generation?renamePath(temp,target):Error::NoCard;
+  Error cleanup=gen!=generation?Error::NoCard:
+                e==Error::Ok?removePath(old,gen):renamePath(old,target);
+  if(cleanup!=Error::Ok){strcpy(recovery,old);return cleanup;}
+  return e;
+}
 } // namespace CT::Storage

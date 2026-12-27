@@ -46,6 +46,8 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_restore.h"
 #include "test_objects.h"
 #include "test_v194.h"
+#include "test_v195.h"
+#include "test_feedback.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -91,6 +93,8 @@ int main(int argc,char **argv){
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
   page=Home;
+  if(testFeedback(name))return 0;
+  if(testV195(name))return 0;
   if(testIdentity(name))return 0;
   if(testLanguage(name))return 0;
   if(testV194(name))return 0;

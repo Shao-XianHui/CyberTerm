@@ -132,7 +132,7 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage && Sound::isEnabled());
     CHECK(shellScreenText().find("Sound: On") != std::string::npos);
   } else if (name == "shell.pc") {
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     SerialKeys sk;
     feedPc(sk, ":shell\r");
     CHECK(page == LocalShellPage);
@@ -149,14 +149,14 @@ static bool testV16(const std::string &name) {
   } else if (name == "pc.pin.login") {
     // Without PIN, entering PC mode stays unlocked on Home.
     CHECK(!Profiles::hasPin());
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     CHECK(page == Home && drainPc().empty());
     CHECK(setPcMode(false));
 
     // With PIN configured, entering PC mode forces PinUnlock and emits PIN prompt.
     CHECK(Profiles::savePin("4821"));
     page = Home;
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     CHECK(page == PinUnlock);
     std::string prompt = drainPc();
     CHECK(prompt == "PIN: ");
@@ -187,7 +187,7 @@ static bool testV16(const std::string &name) {
     // Toggling PC mode off/on does NOT bypass lockout cooldown.
     CHECK(setPcMode(false));
     CHECK(!pcFeedback.pending());
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     CHECK(page == PinUnlock);
     CHECK(drainPc().find("ERROR Locked, retry in ") != std::string::npos);
 

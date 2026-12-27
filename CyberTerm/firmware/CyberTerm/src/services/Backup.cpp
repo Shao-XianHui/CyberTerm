@@ -221,7 +221,8 @@ struct Snapshot {
       for(int j=0;j<i;j++){
         const auto &prev=ssh[j];
         if(t.port==prev.port && !strcasecmp(t.host,prev.host) &&
-           (!strcmp(t.user,prev.user) || strcmp(t.finger,prev.finger)))return false;
+           ((!*t.alias && !*prev.alias && !strcmp(t.user,prev.user)) ||
+            (*t.finger && *prev.finger && strcmp(t.finger,prev.finger))))return false;
       }
       catalog.orders[i]=i+1;
       strlcpy(catalog.aliases[i],t.alias,25);

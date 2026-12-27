@@ -29,13 +29,15 @@ class Server(paramiko.ServerInterface):
 
     def check_auth_password(self, username, password):
         self.attempts += 1
+        if self.case == "temporary" and (username, password) == ("demo", "temporary-only"):
+            return paramiko.AUTH_SUCCESSFUL
         if self.case in ("shell", "disconnect", "sftp") and (username, password) == ("demo", "loopback-only"):
             return paramiko.AUTH_SUCCESSFUL
         return paramiko.AUTH_FAILED
 
     def check_auth_publickey(self, username, key):
         self.attempts += 1
-        if self.case == "keyauth" and username == "demo" and key.get_name() == "ssh-ed25519":
+        if self.case in ("keyauth", "tempkey") and username == "demo" and key.get_name() == "ssh-ed25519":
             return paramiko.AUTH_SUCCESSFUL
         return paramiko.AUTH_FAILED
 
@@ -61,6 +63,18 @@ class LocalSftpHandle(paramiko.SFTPHandle):
         self.writefile = fobj
 
 
+class TestSftpServer(paramiko.SFTPServer):
+    def _process(self, kind, request, msg):
+        from paramiko.sftp import CMD_DATA, CMD_READ, CMD_CLOSE
+        name = getattr(self.server, "opened", "")
+        if kind == CMD_CLOSE and name == "badclose":
+            self._send_status(request, paramiko.SFTP_FAILURE)
+        elif kind == CMD_READ and name in ("zero", "badlen"):
+            self._response(request, CMD_DATA, b"" if name == "zero" else b"x" * 4097)
+        else:
+            super()._process(kind, request, msg)
+
+
 class LocalSftpInterface(paramiko.SFTPServerInterface):
     def __init__(self, server, root):
         super().__init__(server)
@@ -76,13 +90,24 @@ class LocalSftpInterface(paramiko.SFTPServerInterface):
         p = self._path(path)
         if not p.exists():
             return paramiko.SFTP_NO_SUCH_FILE
-        return paramiko.SFTPAttributes.from_stat(os.stat(p))
+        attrs = paramiko.SFTPAttributes.from_stat(os.stat(p))
+        if p.name in ("unknown", "unknownbig"):
+            attrs.st_size = None
+        elif p.name == "short":
+            attrs.st_size += 1
+        elif p.name == "growth":
+            attrs.st_size -= 1
+        elif p.name == "changed" and not (self.root / "seen").exists():
+            (self.root / "seen").touch()
+            p.write_bytes(b"updated")
+        return attrs
 
     def lstat(self, path):
         return self.stat(path)
 
     def open(self, path, flags, attr):
         p = self._path(path)
+        self.opened = p.name
         p.parent.mkdir(parents=True, exist_ok=True)
         if flags & os.O_WRONLY:
             if (flags & os.O_EXCL) and p.exists():
@@ -128,7 +153,7 @@ def exercise(listener, case, key, sftp_root=None):
     with paramiko.Transport(conn) as transport:
         transport.add_server_key(key)
         if case == "sftp":
-            transport.set_subsystem_handler("sftp", paramiko.SFTPServer, LocalSftpInterface, root=sftp_root)
+            transport.set_subsystem_handler("sftp", TestSftpServer, LocalSftpInterface, root=sftp_root)
         transport.start_server(server=check)
         channel = transport.accept(8)
         if case == "sftp":
@@ -137,7 +162,7 @@ def exercise(listener, case, key, sftp_root=None):
                 time.sleep(0.05)
             print("PASS", case, flush=True)
             return
-        if case in ("shell", "disconnect", "keyauth"):
+        if case in ("shell", "disconnect", "keyauth", "temporary", "tempkey"):
             assert channel and check.shell.wait(3)
             assert check.pty == (b"xterm", 50, 18)
             channel.settimeout(5)
@@ -171,8 +196,20 @@ def main():
         proc = subprocess.Popen(args)
         try:
             with tempfile.TemporaryDirectory() as sftp_root:
-                for case in ("shell", "denied", "cancel", "disconnect", "changed", "keyauth", "keydenied", "nonssh", "sftp", "sftp", "sftp"):
+                root = Path(sftp_root)
+                for name in ("unknown", "zero", "short", "badlen", "badclose", "changed", "growth"):
+                    (root / name).write_bytes(b"sample")
+                for name in ("boundary1048577", "unknownbig"):
+                    (root / name).write_bytes(b"Z" * 1048577)
+                cases = ("shell", "temporary", "denied", "cancel", "disconnect", "changed",
+                         "tempkey", "keyauth", "keydenied", "nonssh")
+                for case in cases + ("sftp",) * (3 + 4 + 5 + 6 + 1 + 2):
                     exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key, sftp_root=sftp_root)
+                for n in (0, 1, 1048575, 1048576, 1048577):
+                    data = (root / f"boundary{n}").read_bytes()
+                    assert hashlib.sha256(data).digest() == hashlib.sha256((b"B" if n <= 1048576 else b"Z") * n).digest()
+                assert (root / "changed").read_bytes() == b"updated"
+                assert not list(root.glob(".ctscp.*"))
                 # Verify uploaded files and hashes on the real SFTP server side.
                 up_big = (Path(sftp_root) / "up_big.bin").read_bytes()
                 assert len(up_big) == 9000 and hashlib.sha256(up_big).hexdigest() == hashlib.sha256(b"A" * 9000).hexdigest()

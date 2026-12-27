@@ -31,6 +31,8 @@
 
 ### 实现和验收
 
+- **从操作链核对输出。** 依据[交互设计原则](skills/cyberterm/references/interaction.md)审查用户下一步能否自然推导。无数据成功默认静默，提示符和当前页面已经表达的状态不再复述。保留错误、确认、取消、必要进度和机器结果。涉及共用反馈时，逐命令审查双语、各入口和可选构建。
+
 - **共享底层能力。** 菜单、Vi 命令行、Local Shell、获准的脚本及未来外部入口共用结构化操作和策略。菜单直接提交 [Request 或 Local 操作](CyberTerm/firmware/CyberTerm/src/command/Engine.h)，不要拼出命令行再解析。文本解析留在文本入口，禁止为不同入口复制业务逻辑。
 - **显式区分来源。** 用 `Origin`、`Context` 和 `Result` 表达来源、上下文和结果。调用者不应靠解析翻译文案判断成功。共用实现不授予脚本额外权限。按需核对[注册策略](CyberTerm/firmware/CyberTerm/src/command/Engine.cpp)和[脚本预检](CyberTerm/firmware/CyberTerm/src/services/Script.cpp)，保留权限、确认、资源上限和实时 TTY/SSH 输入隔离。
 - **对照变更前后的解析结果。** 主名和别名优先精确匹配，单字符仅认显式登记。只有 Vi 和 Local Shell 可在精确匹配失败时尝试至少两字符的唯一前缀。歧义不执行，菜单和脚本要求精确写法。列出旧输入、新结果及替代方式，例如引入 `:hostname` 时用固定别名保留 `:ho` → `:home`。

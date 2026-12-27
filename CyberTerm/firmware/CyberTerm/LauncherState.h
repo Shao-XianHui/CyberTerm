@@ -22,6 +22,7 @@
 #include "src/services/PcFeedback.h"
 #include "src/services/Session.h"
 #include "src/services/Backup.h"
+#include "src/services/History.h"
 
 #include "Networks.h"
 namespace Launcher {
@@ -32,7 +33,7 @@ enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             Connecting, Verify, Password, Login, Shell, Leave, Closing, Disconnected, Help, Notice,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
-            BackupSavePage, BackupListPage, BackupLoadPage, Intro, VersionPage, SessionConfirm, LanguagePage, Sessions, GroupName };
+            BackupSavePage, BackupListPage, BackupLoadPage, Intro, VersionPage, SessionConfirm, HistoryConfirm, LanguagePage, Sessions, GroupName };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home,versionReturn=Home;
 inline const char *versionHeader="";
 inline Page unlockTarget=Home,standbyReturn=Home;
@@ -48,8 +49,7 @@ inline CommandField cmdField;
 inline Field searchField,alias;
 inline int ctDir;
 inline CT::Namespace shellDomain=CT::Namespace::CT;
-inline char cmdHist[8][65]{};
-inline int cmdHistCount,cmdHistPos=-1,helpScroll;
+inline int cmdHistPos=-1,helpScroll;
 inline Terminal *localTerm;
 inline uint8_t idleMin=5,stbStyle=0;
 inline uint32_t lastActivity=0,pinLockUntil=0;

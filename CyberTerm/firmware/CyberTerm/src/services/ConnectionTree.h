@@ -32,6 +32,7 @@ bool path(int id,char (&out)[Path]);
 int list(int cwd,uint8_t (&ids)[Up]);
 int groups();
 Error mkdir(int cwd,const char *path);
+Error create(int cwd,const char *path,int source=Missing);
 Error move(int id,int cwd,const char *destination);
 Error rename(int id,const char *name);
 Error removable(int id);

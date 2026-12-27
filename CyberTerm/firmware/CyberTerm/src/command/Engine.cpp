@@ -54,9 +54,8 @@ bool Registry::valid() const {
   }
   return true;
 }
-Result Registry::submit(Request request,const Context &ctx) const {
-  if(ctx.locked)return {Status::Denied,CT_TEXT(UnlockFirst)};
-  const auto *spec=find(request.name);
+Result Registry::resolve(const Request &request,const CommandSpec *&spec) const {
+  spec=find(request.name);
   if(!spec && (request.source==Origin::Vi || request.source==Origin::Shell)){
     const size_t len=strlen(request.name);
     if(len>=2 && len<=maxVerb){
@@ -88,6 +87,13 @@ Result Registry::submit(Request request,const Context &ctx) const {
     }
   }
   if(!spec)return {Status::Unknown,CT_TEXT(UnknownCommandTypeHelp)};
+  return {};
+}
+Result Registry::submit(Request request,const Context &ctx) const {
+  if(ctx.locked)return {Status::Denied,CT_TEXT(UnlockFirst)};
+  const CommandSpec *spec=nullptr;
+  Result resolved=resolve(request,spec);
+  if(!resolved.ok())return resolved;
   if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
     return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
   if(spec->policy&NotBuilt)return {Status::Denied,CT_TEXT(FeatureNotBuilt)};

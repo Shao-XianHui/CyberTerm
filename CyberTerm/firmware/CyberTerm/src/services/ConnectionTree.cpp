@@ -47,7 +47,7 @@ static bool allowed(const Layout &l,const Catalog &c,int slot,int dir,const char
 bool valid(const Layout &l,const Catalog &c){
   for(int i=0;i<Limit;i++){
     const auto &g=l.groups[i];
-    if(g.name[24] || !Profiles::validAlias(g.name) || (!*g.name && g.parent))return false;
+    if(g.name[24] || !Profiles::validNameChars(g.name) || (!*g.name && g.parent))return false;
     if(conflict(l,g.parent,g.name,i))return false;
     // Four 24-byte components plus one leaf always fit in 125 bytes.
     int depth=1;
@@ -221,6 +221,9 @@ int list(int cwd,uint8_t (&ids)[Up]){
   }
   return n;
 }
+static bool validComponent(const char *name,bool dir){
+  return dir?Profiles::validNameChars(name):Profiles::validAlias(name);
+}
 static int split(int cwd,const char *s,bool dir,char (&base)[25]){
   size_t n=strlen(s);
   if(!n || n>=Path || (!dir && s[n-1]=='/'))return Missing;
@@ -229,11 +232,34 @@ static int split(int cwd,const char *s,bool dir,char (&base)[25]){
   while(start && s[start-1]!='/')--start;
   if(n==start || n-start>24)return Missing;
   memcpy(base,s+start,n-start);base[n-start]=0;
-  if(!Profiles::validAlias(base))return Missing;
+  if(!validComponent(base,dir))return Missing;
   if(!start)return cwd;
   char prefix[Path]{};
   memcpy(prefix,s,start);
   return resolve(cwd,prefix);
+}
+Error create(int cwd,const char *s,int source){
+  int existing=resolve(cwd,s);
+  if(existing!=Missing){
+    if(source==Missing && existing>=leaf(0))return Error::Ok;
+    // A directory destination keeps the original alias, which is globally unique.
+    return Error::Exists;
+  }
+  char base[25];
+  int dir=split(cwd,s,false,base);
+  if(!directory(layout,dir) || !*base)return Error::Invalid;
+  if(Profiles::accountByAlias(base)>=0)return Error::Exists;
+  if(Profiles::ssh.count==Limit)return Error::Full;
+  Profiles::Login record{};
+  record.port=22;
+  if(source!=Missing){
+    int i=accountIndex(source);
+    if(i<0)return Error::Invalid;
+    if(!Profiles::ssh.read(i,record))return Error::Storage;
+  }
+  strlcpy(record.alias,base,sizeof record.alias);
+  // put allocates a distinct slot, prepares its parent and seals for the new key.
+  return Profiles::ssh.put(-1,record,dir)?Error::Ok:Error::Storage;
 }
 Error mkdir(int cwd,const char *s){
   char base[25];
@@ -248,7 +274,8 @@ Error mkdir(int cwd,const char *s){
   return Error::Full;
 }
 static Error relocate(int id,int dir,const char *base){
-  if(!id || !present(id) || !directory(layout,dir) || !Profiles::validAlias(base))return Error::Invalid;
+  if(!id || !present(id) || !directory(layout,dir))return Error::Invalid;
+  if(!validComponent(base,group(id)))return Error::Invalid;
   if(parent(id)==dir && !strcmp(name(id),base))return Error::Unchanged;
   int other=child(dir,base);
   if(other!=Missing && other!=id)return Error::Exists;

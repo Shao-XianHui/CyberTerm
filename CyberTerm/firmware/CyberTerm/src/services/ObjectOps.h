@@ -11,7 +11,7 @@ using Path=char[S::MaxPath];
 inline Result result(Tree::Error e){
   switch(e){
     case Tree::Error::Ok:return {};
-    case Tree::Error::Unchanged:return {Status::Ok,CT_TEXT(NoChange),0,1};
+    case Tree::Error::Unchanged:return {Status::Ok,nullptr,0,1};
     case Tree::Error::Full:return {Status::Failed,CT_TEXT(GroupLimit)};
     case Tree::Error::NotEmpty:return {Status::Denied,CT_TEXT(DirectoryNotEmpty)};
     case Tree::Error::Exists:return {Status::Failed,CT_TEXT(AlreadyExists)};
@@ -57,7 +57,7 @@ inline bool pseudo(const char *s){
          (n-start==2 && s[start]=='.' && s[start+1]=='.');
 }
 inline bool sdPath(const char *cwd,const char *s,Path &out){
-  if(!*s || strlen(s)>=sizeof out)return false;
+  if(!*s || strlen(s)>=sizeof out || strchr(s,':'))return false;
   if(*s=='~' && (s[1]==0 || s[1]=='/')){cwd="cyberterm";++s;}
   else if(*s=='~')return false;
   else if(*s=='/')cwd="";

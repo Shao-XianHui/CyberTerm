@@ -123,8 +123,8 @@ static void input(unsigned id,const uint8_t *bytes,unsigned n){
   if(!bytes)Launcher::keyboardLost();
   term.report(id,bytes,n,Launcher::key);
 }
-static void switchInput(bool pc){
-  if(!Launcher::setPcMode(pc))return;
+static void switchInput(bool pc,Launcher::PcOutput output=Launcher::PcOutput::Human){
+  if(!Launcher::setPcMode(pc,output))return;
   pcKeys.reset();term.clearKeys();term.clearScrollback();
   // Neither old host output nor unconsumed keys may cross the mode boundary.
   int remaining=Serial.available();
@@ -147,7 +147,7 @@ static bool usbAttached(){
 }
 static void pollUserKey(){
   static uint32_t pressedAt,unpluggedAt;
-  static bool down,handled,offline;
+  static bool down,handled,offline,entering;
   uint32_t now=millis();
   bool plugged=usbAttached();
   if(!plugged && Launcher::pcMode()){
@@ -155,15 +155,22 @@ static void pollUserKey(){
     if(now-unpluggedAt>=250)switchInput(false);
   }else offline=false;
   if(digitalRead(userKey)==LOW){
-    if(!down){down=true;handled=false;pressedAt=now;}
-    if(!handled && now-pressedAt>=1000){
+    if(!down){down=true;handled=false;pressedAt=now;entering=!Launcher::pcMode() && plugged;}
+    // Select the format before entering PC mode, including the first PIN prompt.
+    // Never turn an exit gesture into a new entry after unplug/replug.
+    if(!plugged)entering=false;
+    if(!handled && Launcher::pcMode() && now-pressedAt>=1000){
       handled=true;
-      if(Launcher::pcMode())switchInput(false);
-      else if(plugged)switchInput(true);
+      switchInput(false);
+    }else if(!handled && entering && now-pressedAt>=3000){
+      handled=true;
+      switchInput(true,Launcher::PcOutput::Protocol);
     }
   }else if(down){
     down=false;
-    if(!handled && now-pressedAt>=35){
+    if(!handled && entering && plugged && now-pressedAt>=1000){
+      switchInput(true,now-pressedAt>=3000?Launcher::PcOutput::Protocol:Launcher::PcOutput::Human);
+    }else if(!handled && now-pressedAt>=35 && now-pressedAt<1000){
       if(Launcher::inStandby())Launcher::wakeKey();
       else if(Launcher::pcMode())Launcher::key(69,0,0);
     }

@@ -180,6 +180,11 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
       plan.clear();
       return failAt(Status::Failed, norm, sshLine, CT_TEXT(AccountNotFound), CT_TEXT(AccountNotFound));
     }
+    if(!rec.configured() || !*rec.finger){
+      Profiles::wipe(&rec,sizeof rec);
+      plan.clear();
+      return failAt(Status::Denied,norm,sshLine,CT_TEXT(DraftFields),CT_TEXT(DraftFields));
+    }
     if (rec.usesKey() && !Profiles::hasKey()) {
       Profiles::wipe(&rec, sizeof rec);
       plan.clear();

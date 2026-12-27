@@ -114,7 +114,7 @@ static bool testOptions(const std::string &name){
     viText("h");CHECK(page==Shell);checkLiveKeys(*remote);finishFakeSsh(slot);
     run("set wifimode=fast",Status::Denied);
   }else if(name=="set.pc"){
-    CHECK(setPcMode(true));SerialKeys keys;
+    CHECK(setPcMode(true,PcOutput::Protocol));SerialKeys keys;
     feedPc(keys,":se idle=10\r:set idle?\r:set idle=30\r");
     string out=drainPc();
     CHECK(out.find("OK idle=10")!=string::npos && out.find("ERROR")!=string::npos && idleMin==10);

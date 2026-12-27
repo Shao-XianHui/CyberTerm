@@ -65,7 +65,10 @@ static Result sound(const Request &r,const Context &ctx){
 static Result setOption(const Request &r,const Context &ctx){
   Options::Change c{};
   auto parsed=Options::parse(r.args,r.source,c);
-  return parsed.ok()?apply(c,r.source,ctx):parsed;
+  if(!parsed.ok())return parsed;
+  Result result=apply(c,r.source,ctx);
+  if(result.ok() && c.value!=Options::Query && !ctx.pcProtocol)result.message=nullptr;
+  return result;
 }
 
 static Result wifi(const Request &r,const Context &ctx){
@@ -96,6 +99,11 @@ static Result bluetooth(const Request &r,const Context &ctx){
 #ifndef CT_GIT_DIRTY
 #define CT_GIT_DIRTY 0
 #endif
+
+static Result clearHistory(const Request &r,const Context &ctx){
+  if(!strcmp(r.args,"-c"))return ctx.perform(Action::History,"");
+  return {Status::Invalid,CT_TEXT(UsageHistoryClear)};
+}
 
 static Result versionInfo(const Request &,const Context &ctx){
   static const char info[]=

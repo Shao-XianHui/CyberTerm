@@ -100,13 +100,13 @@ static bool testIdentity(const std::string &name){
     viText("i\x15Vimer\x1b");CHECK(page==Settings && !strcmp(Id::name(),"Office_2"));
     viText("i\x15Other");keyboardLost();CHECK(!*cmdField.text && !strcmp(Id::name(),"Office_2"));
   }else if(name=="hostname.pc"){
-    CHECK(setPcMode(true));SerialKeys sk;
+    CHECK(setPcMode(true,PcOutput::Protocol));SerialKeys sk;
     feedPc(sk,":hos Lab_2\r:hostname\r");
     CHECK(drainPc().find("OK Lab_2")!=string::npos);
     feedPc(sk,"41\x15Vimer\r");CHECK(!strcmp(Id::name(),"Vimer"));
   }else if(name=="hostname.shell"){
     run("shell");CHECK(execShellLine("hos Vimer").ok());
-    CHECK(shellScreenText().find("OK")!=string::npos);
+    CHECK(shellScreenText().find("OK")==string::npos);
     CHECK(execShellLine("hostname").ok() && shellScreenText().find("Vimer")!=string::npos);
     CHECK(execShellLine("info").ok() && shellScreenText().find("CT-1BDD2551D1CB3F83")!=string::npos);
   }else return false;

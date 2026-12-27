@@ -1,6 +1,10 @@
 # CyberTerm
 
+**[V1.9.5 开发版](docs/V1.9.5.md)**　CT 中用 `touch lab` 建立草稿，`cat lab` 查看非秘密配置，`ed lab` 编辑，`ssh lab` 连接。`cp lab test` 会复制已保存的密码和指纹。操作 SD 文件先执行 `sd`，包括旧版的 `touch`。可选 SCP 双向上限 1 MiB。[交互审计](docs/V1.9.5交互审计.md) · [兼容矩阵](docs/V1.9.5命令兼容矩阵.md)
+
 微雪 ESP32-S3-RLCD-4.2 黑白反射屏上的独立字符终端。支持 K99 蓝牙键盘或 USB 笔记本键盘，可通过 Wi-Fi 直接登录 SSH，也可连接 Linux 主机使用本地串口终端。
+
+V1.9.5 直连电脑时，按住 KEY 满 1 秒、未满 3 秒松开使用人工键盘，无数据成功静默。已有自动化请按满 3 秒进入 PC API / COM，沿用原串口反馈。[接线和模式选择](docs/独立联网终端.md)
 
 **[首次运行与参与开发](CONTRIBUTING.md)** · [V1.9.1 加密版本化配置备份](docs/V1.9.1.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
 

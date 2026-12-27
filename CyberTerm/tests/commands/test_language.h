@@ -86,7 +86,7 @@ static bool testLanguage(const string &name){
     viText("dd");CHECK(shows("删除") && shows("取消"));viText("n");CHECK(Profiles::ssh.count==1);
     run("pin");CHECK(shows("新 PIN"));
   }else if(name=="language.pc"){
-    CHECK(setPcMode(true));SerialKeys sk;
+    CHECK(setPcMode(true,PcOutput::Protocol));SerialKeys sk;
     feedPc(sk,":lan zh_CN\r:language\r:lan fr_FR\r");
     string out=drainPc();
     CHECK(out.find("OK zh_CN.UTF-8")!=string::npos && out.find("ERROR")!=string::npos);

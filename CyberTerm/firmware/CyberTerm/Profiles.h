@@ -14,16 +14,20 @@ inline void wipe(void *p,size_t n){
   volatile uint8_t *b=(volatile uint8_t*)p;
   while(n--)*b++=0;
 }
-inline bool validAlias(const char *s){
+inline bool validNameChars(const char *s,bool allowDot=false){
   if(!s)return false;
   size_t len=0;
   for(;s[len];++len){
     if(len>=24)return false;
     char c=s[len];
     bool ok=(c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_';
-    if(!ok)return false;
+    if(!ok && !(allowDot && c=='.'))return false;
   }
   return true;
+}
+inline bool validAlias(const char *s){
+  // Empty clears an alias. Exact dot components are reserved by the CT tree.
+  return validNameChars(s,true) && strcmp(s,".") && strcmp(s,"..");
 }
 // Compact FIPS 180-4 SHA-256 for salted PIN stretching (works on ESP32 & host tests).
 inline void sha256(const uint8_t *msg,size_t len,uint8_t out[32]){
@@ -117,10 +121,13 @@ struct Login {
   char alias[25]{};
   static constexpr char KeyMarker[]="\x01key";
   bool usesKey()const{return !strcmp(password,KeyMarker);}
+  bool configured()const{return *host && *user && port && *password;}
   bool valid()const{
-    return *host && !host[96] && *user && !user[48] && port &&
-           !finger[55] && strlen(finger)==50 && !strncmp(finger,"SHA256:",7) &&
-           *password && !password[96] && !alias[24] && validAlias(alias);
+    // Occupancy is the authenticated slot and order. Only named records
+    // may be incomplete. Keep the original checks for anonymous logins.
+    return !host[96] && !user[48] && port && !password[96] &&
+           !alias[24] && validAlias(alias) && (*alias || (configured() && *finger)) &&
+           !finger[55] && (!*finger || (*host && strlen(finger)==50 && !strncmp(finger,"SHA256:",7)));
   }
   ~Login(){wipe(password,sizeof password);}
 };
@@ -149,7 +156,7 @@ inline bool nameReady;
 inline constexpr char defaultName[]="CyberTerm";
 inline char deviceName[25]="CyberTerm";
 inline bool validDeviceName(const char *value){
-  return value && *value && validAlias(value);
+  return value && *value && validNameChars(value);
 }
 inline void loadDeviceName(){
   strlcpy(deviceName,defaultName,sizeof deviceName);
@@ -511,7 +518,7 @@ inline int account(const char *host,unsigned port,const char *user){
   for(int i=0;i<ssh.count;i++){
     Login t{};
     if(ssh.read(i,t) && t.port==port && !strcasecmp(host,t.host) &&
-       (!user || !strcmp(user,t.user)))return i;
+       (user ? !strcmp(user,t.user) : *t.finger!=0))return i;
   }
   return -1;
 }
@@ -522,5 +529,10 @@ inline int accountByAlias(const char *alias){
     if(ssh.read(i,t) && t.alias[0] && !strcasecmp(alias,t.alias))return i;
   }
   return -1;
+}
+// A copied login may share its endpoint and user with the original.
+inline int selected(const char *alias,const char *host,unsigned port,const char *user){
+  int i=accountByAlias(alias);
+  return i>=0?i:account(host,port,user);
 }
 }

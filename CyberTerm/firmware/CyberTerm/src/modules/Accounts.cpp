@@ -3,14 +3,24 @@
 #include "../../Profiles.h"
 #include "Accounts.h"
 namespace CT {
-bool parseSshSpec(const char *arg,bool &keyFlag,char *aOut,size_t aLen,
+bool parseSshSpec(SshSpec kind,const char *arg,bool &keyFlag,char *aOut,size_t aLen,
                          char *uOut,size_t uLen,char *hOut,size_t hLen,char *pOut,size_t pLen){
   keyFlag=false;
+  bool portFlag=false;
+  const bool temporary=kind==SshSpec::Temporary;
   if(aOut && aLen)aOut[0]=0;
   while(*arg==' ')++arg;
   while(*arg=='-'){
-    if(!strncmp(arg,"-k ",3)){keyFlag=true;arg+=3;while(*arg==' ')++arg;}
-    else if(!strncmp(arg,"-a ",3) && aOut && aLen){
+    if(!strncmp(arg,"-k ",3) && !(temporary && keyFlag)){keyFlag=true;arg+=3;while(*arg==' ')++arg;}
+    else if(temporary && !portFlag && !strncmp(arg,"-p ",3)){
+      arg+=3;while(*arg==' ')++arg;
+      size_t n=strcspn(arg," ");
+      if(!n || n>=pLen || !arg[n])return false;
+      memcpy(pOut,arg,n);pOut[n]=0;
+      if(!parsePort(pOut))return false;
+      portFlag=true;
+      arg+=n;while(*arg==' ')++arg;
+    }else if(kind==SshSpec::Form && !strncmp(arg,"-a ",3) && aOut && aLen){
       arg+=3;while(*arg==' ')++arg;
       const char *sp=strchr(arg,' ');
       if(!sp)return false;
@@ -26,7 +36,7 @@ bool parseSshSpec(const char *arg,bool &keyFlag,char *aOut,size_t aLen,
   size_t ul=size_t(at-arg);
   if(ul>=uLen)return false;
   memcpy(uOut,arg,ul);uOut[ul]=0;
-  if(strchr(uOut,' '))return false;
+  if(strchr(uOut,' ') || (temporary && strpbrk(uOut,":/\t\r\n")))return false;
   const char *hp=at+1;
   const char *colon=strchr(hp,':');
   size_t hl=colon?size_t(colon-hp):strlen(hp);
@@ -35,9 +45,9 @@ bool parseSshSpec(const char *arg,bool &keyFlag,char *aOut,size_t aLen,
   if(!validHost(hOut))return false;
   if(colon){
     const char *ps=colon+1;
-    if(!parsePort(ps) || strlen(ps)>=pLen)return false;
+    if(portFlag || !parsePort(ps) || strlen(ps)>=pLen)return false;
     strlcpy(pOut,ps,pLen);
-  }else strlcpy(pOut,"22",pLen);
+  }else if(!portFlag)strlcpy(pOut,"22",pLen);
   return true;
 }
 int resolveAccountArg(const char *arg){
@@ -53,7 +63,7 @@ int resolveAccountArg(const char *arg){
   int byAlias=Profiles::accountByAlias(arg);
   if(byAlias>=0)return byAlias;
   bool kf=false;char u[49]{},h[97]{},p[6]{};
-  if(parseSshSpec(arg,kf,nullptr,0,u,sizeof u,h,sizeof h,p,sizeof p))
+  if(parseSshSpec(SshSpec::Lookup,arg,kf,nullptr,0,u,sizeof u,h,sizeof h,p,sizeof p))
     return Profiles::account(h,parsePort(p),u);
   return -1;
 }
@@ -75,7 +85,7 @@ Result renameAccount(const Request &r,const Context &ctx){
   if(e==Tree::Error::Exists)return {Status::Invalid,CT_TEXT(AliasAlreadyInUse)};
   if(e!=Tree::Error::Ok && e!=Tree::Error::Unchanged)return {Status::Failed,CT_TEXT(SaveAliasFailed)};
   ctx.perform(Action::AccountsChanged,"");
-  return {Status::Ok,*name?CT_TEXT(AliasUpdated):CT_TEXT(AliasCleared)};
+  return {Status::Ok,ctx.pcProtocol?(*name?CT_TEXT(AliasUpdated):CT_TEXT(AliasCleared)):nullptr};
 }
 Result deleteAccount(const Request &r,const Context &ctx){
   if(!*r.args)return {Status::Invalid,CT_TEXT(UsageDelIdAliasUserHost)};

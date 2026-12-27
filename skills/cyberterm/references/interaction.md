@@ -15,9 +15,19 @@ Vi Mode 是设计语言，不是 Vim 兼容性承诺，也不是 Shell 的复制
 - DSL 审查不仅覆盖新增命令，也覆盖现有命令的必要性、复用性、一致性和可推导性。菜单、交互命令和脚本复用业务原语；脚本及外部调用不得依赖当前屏幕的隐式对象上下文。破坏性操作必须明确对象并保持确认与权限校验。
 - 以上是设计与评审原则，不代表相关候选命令或上下文已经实现。先验证具体操作路径，再决定是否实施；不引入通用语言虚拟机、虚拟文件系统或额外窗口管理来追求形式统一。
 
-## 对象组织与小屏策略（V1.9.3 已实现，实机验收待补测）
+## 从操作链审查命令与输出
 
-CT 是连接和分组的逻辑树，SD 是卡上文件。两个 cwd 分开保存。首页和非浏览页默认 CT。Shell 提示符及浏览器标题显示域和路径，命令行继承浏览域。短名 ssh 全局查找，路径 ssh 只查 CT。ls、cd、pwd、mkdir、mv、rm 只查当前域。accounts/del/alias 固定 CT，view/source/touch/sdrm 固定 SD。脚本不能切换域或修改树。命令表变动时对照工作区 docs/V1.9.3命令兼容矩阵.md。
+- Complete the Abstraction, Not the Command Set. 完善抽象。从真实任务评估自然性、必要性、一致性、安全性、资源与维护成本。新增对象关系（例如 ln）需另有实际需求。
+- Honor the Mental Model You Create. 尊重已建立的心智模型。First Intuition Test / Continuity of Intent 要检查用户在 mkdir → mv → cd → ls 后的第一直觉能否延续到 cat。
+- Do One Thing and Do It Well. touch 只创建，cat 只读，ed 编辑，ssh 连接。Composition over Convenience 允许菜单组合操作，保留原语的独立结果。尚无管道。
+- Consistency Creates Capability. 通过一致的对象规则让用户推导下一步。cp 复制完整持久配置，账号口令和信任只经受保护服务处理。
+- Silence Is Golden. 无数据的成功操作静默，查询只给所求数据，保留错误、取消、确认、必要进度和机器结果。
+- PC 人工键盘和 BLE 适用同一条静默规则。串口仅是传输方式。机器模式由物理 KEY 明确选择，保留旧协议，不能用输入速度猜测。分别验证屏幕、人工串口与机器串口的实际字节，包括内建操作、确认后的返回、异步清理、真实内容中出现的 OK 和失败路径。
+- Never Repeat What the User Already Knows. 审计全部登记命令、可选构建、菜单及双语提示。逐项记录用途、取舍和回归。提示符已显示域和路径，切换时无需复述。耗时任务用延迟单行进度，清理结束才交回输入。
+
+## 对象组织与小屏策略
+
+CT 是连接和分组的逻辑树，SD 是卡上文件。两个 cwd 分开保存。首页和非浏览页默认 CT。Shell 提示符及浏览器标题显示域和路径，命令行继承浏览域。短名 ssh 全局查找，路径 ssh 只查 CT。ls、cd、pwd、mkdir、mv、rm、touch、cat、cp、ed 只查当前域。accounts/del/alias 固定 CT，view/source/sdrm 固定 SD。脚本不能切换域或修改树。ed 独占命令、文本及受保护输入，均不入历史。Vi 命令行与 Local Shell 共享最近 100 条已接受本地命令历史（优先 PSRAM，SD 可用时异步合批持久化至 `/cyberterm/.history`），排除敏感入口、临时地址、未知命令、脚本和远端输入；清除通过 `history -c` 显式确认，SD 未清除时必须明确告知。命令表变动时对照工作区 docs/V1.9.5命令兼容矩阵.md。
 
 目录只列当前层，按显示宽度保留末级和目录后缀。非根显示 ../，h 返回时选中刚离开的目录。l/Enter 进入目录、连接或查看文件，i 编辑连接或改组名，o 在当前 CT 分组加连接。单次删除需显示完整域、类型、路径，复核身份、源、会话及挂载代次。保留旧版空别名，不能把凭据作为文本文件打开。
 

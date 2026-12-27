@@ -1,5 +1,6 @@
 // Included inside the registry. Primary name, aliases, usage, policy, handler.
 {"help","h ?",CT::I18n::TextId::UsageHelp,NoArgs,intent<Action::Help>},
+{"history","",CT::I18n::TextId::UsageHistory,Normal,clearHistory},
 {"q","quit q!",CT::I18n::TextId::UsageQ,NoArgs,intent<Action::Quit>},
 {"home","ho",CT::I18n::TextId::UsageHome,NoArgs,intent<Action::Home>},
 {"tty","",CT::I18n::TextId::UsageTty,NoArgs|OfflineOnly,intent<Action::Tty>},
@@ -23,7 +24,10 @@
 {"view","",CT::I18n::TextId::UsageView,Normal,intent<Action::SdView>},
 {"source","",CT::I18n::TextId::UsageSource,Normal,intent<Action::SdSource>},
 {"mkdir","",CT::I18n::TextId::UsageMkdir,Normal,intent<Action::Mkdir>},
-{"touch","",CT::I18n::TextId::UsageTouch,Normal,intent<Action::SdTouch>},
+{"touch","",CT::I18n::TextId::UsageTouch,Normal,intent<Action::Touch>},
+{"cat","",CT::I18n::TextId::UsageCat,Normal,intent<Action::Cat>},
+{"cp","",CT::I18n::TextId::UsageCp,Normal,intent<Action::Copy>},
+{"ed","",CT::I18n::TextId::UsageEd,Normal,intent<Action::Ed>},
 {"sdrm","",CT::I18n::TextId::UsageSdrm,Normal,intent<Action::SdRemove>},
 {"mv","",CT::I18n::TextId::UsageMv,Normal,intent<Action::Move>},
 {"save","backup",CT::I18n::TextId::UsageSave,OfflineOnly,intent<Action::BackupSave>},

@@ -32,16 +32,16 @@ inline uint32_t generation;
 Error ensureMounted();
 void unmount();
 bool isMounted();
+uint32_t cardSerial(); // Zero when detached. Never used as an authentication token.
 
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
               size_t &outCount, bool &truncated);
-Error statPath(const char *relPath, bool &isDir, size_t &fileSize);
+Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp=nullptr);
 Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
                 size_t &outRead, size_t &fileSize);
 Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
 Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead);
 Error writeAll(const char *relPath, const uint8_t *data, size_t len);
-#if CT_FEATURE_SCP
 struct WriteStream {
   void *impl = nullptr;
   uint32_t expectedGen = 0;
@@ -50,7 +50,8 @@ struct WriteStream {
 Error openWrite(const char *relPath, WriteStream &out);
 Error writeChunk(WriteStream &s, const uint8_t *data, size_t len);
 Error closeWrite(WriteStream &s, bool commit);
-#endif
+Error replaceFile(const char *temp,const char *target,uint32_t gen,char (&recovery)[MaxPath]);
+bool tempName(const char *target,const char *suffix,char (&out)[MaxPath]);
 Error makeDir(const char *relPath);
 Error touchFile(const char *relPath);
 Error removePath(const char *relPath,uint32_t expected=generation,bool checkOnly=false);
@@ -59,9 +60,12 @@ Error resolveReadPath(const char *input, char *out, size_t outLen);
 
 #ifndef ARDUINO_ARCH_ESP32
 struct SimState {
+  uint32_t serial=1;
   bool inserted = false;
   bool hasHome = true;
   bool ioError = false;
+  bool shortRead=false, diskFull=false, failCommit=false, failRollback=false, failCleanup=false;
+  bool failTempCleanup=false;
   bool mounted = false;
   std::map<std::string, std::string> files;
   std::set<std::string> dirs;

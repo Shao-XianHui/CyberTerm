@@ -1,8 +1,12 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef ARDUINO_ARCH_ESP32
+#include <Arduino.h>
+#endif
 #include "../command/Engine.h"
 
 namespace CT {
@@ -12,16 +16,44 @@ namespace CT {
 class PcFeedback {
   static constexpr size_t ResultCap = 1024;
   static constexpr size_t EchoCap = 128;
-  char results[ResultCap]{};
+  // A complete help listing or numbered ed buffer can exceed the normal queue.
+  // Grow only for human output and free on drain. Keep the legacy wire queue fixed.
+  static constexpr size_t BurstCap = 12 * 1024;
+  char base[ResultCap]{};
+  char *results = base;
   size_t resLen = 0;
   char echoBuf[EchoCap]{};
   size_t echoLen = 0;
   uint32_t trackedOp = 0;
   Status trackedStatus = Status::Ok;
+  bool machine = false;
+  uint8_t warningOffset = 0;
+  const char *warning = nullptr;
+
+  void releaseBurst() {
+    if (results != base) free(results);
+    results = base;
+    warning = nullptr;
+    warningOffset = 0;
+  }
 
   void pushResultRaw(const char *s, size_t n) {
     if (!n || n >= ResultCap) return;
-    while (resLen + n > ResultCap) {
+    if (!machine && results == base && resLen + n > ResultCap && !warning) {
+#ifdef ARDUINO_ARCH_ESP32
+      char *burst = ESP.getFreePsram() >= 256 * 1024 + BurstCap
+                    ? static_cast<char *>(ps_malloc(BurstCap)) : nullptr;
+#else
+      char *burst = static_cast<char *>(malloc(BurstCap));
+#endif
+      if (burst) {
+        memcpy(burst,base,resLen);
+        results = burst;
+      }
+    }
+    const size_t capacity = results == base ? ResultCap : BurstCap;
+    while (resLen + n > capacity) {
+      if (!machine && !warning) warning = CT_TEXT(PcOutputLost);
       // Drop oldest complete line so the most recent result is preserved.
       const char *nl = static_cast<const char *>(memchr(results, '\n', resLen));
       if (!nl) {
@@ -37,7 +69,18 @@ class PcFeedback {
   }
 
 public:
+  PcFeedback() = default;
+  PcFeedback(const PcFeedback &) = delete;
+  PcFeedback &operator=(const PcFeedback &) = delete;
+  ~PcFeedback() { releaseBurst(); }
+  bool protocol() const { return machine; }
+  void begin(bool useProtocol) {
+    clear();
+    machine = useProtocol;
+  }
+
   void clear() {
+    releaseBurst();
     resLen = 0;
     echoLen = 0;
     trackedOp = 0;
@@ -87,6 +130,23 @@ public:
   }
 
   void emitStatus(const Result &r) {
+    if (!machine) {
+      const char *text = r.message;
+      if (!text || !*text) {
+        switch (r.status) {
+          case Status::Ok: return;
+          case Status::Confirm: text = CT_TEXT(ConfirmOnDevice); break;
+          case Status::Pending: text = CT_TEXT(PcWaiting); break;
+          case Status::Cancelled: text = CT_TEXT(Cancelled); break;
+          default: text = CT_TEXT(Failed); break;
+        }
+      }
+      if (!r.ok() && r.status != Status::Confirm && r.status != Status::Pending &&
+          r.status != Status::Cancelled) emitRaw("ERR: ");
+      emitRaw(text);
+      emitRaw("\r\n");
+      return;
+    }
     char line[256]{};
     int n = 0;
     switch (r.status) {
@@ -144,10 +204,19 @@ public:
   size_t drain(char *out, size_t avail) {
     if (!out || !avail) return 0;
     if (resLen) {
+      if (warning) {
+        size_t len = strlen(warning + warningOffset);
+        size_t n = avail < len ? avail : len;
+        memcpy(out,warning + warningOffset,n);
+        warningOffset += n;
+        if (n == len) { warning = nullptr; warningOffset = 0; }
+        return n;
+      }
       size_t n = resLen < avail ? resLen : avail;
       memcpy(out, results, n);
       memmove(results, results + n, resLen - n);
       resLen -= n;
+      if (!resLen) releaseBurst();
       return n;
     }
     if (echoLen && avail >= echoLen) {

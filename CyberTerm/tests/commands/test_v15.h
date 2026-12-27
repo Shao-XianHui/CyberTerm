@@ -118,7 +118,9 @@ static bool testV15(const std::string &name) {
   } else if (name == "touch") {
     CT::Storage::sim().inserted = true;
     run("touch", Status::Invalid);
-    run("touch ../escape", Status::Invalid);
+    run("touch missing/child", Status::Invalid);
+    run("sd");
+    run("mkdir ~/notes");
     run("touch /hello.txt");
     run("touch ~/notes/todo.txt");
     run("touch /hello.txt"); // idempotent
@@ -223,8 +225,8 @@ static bool testV15(const std::string &name) {
     run("source ctrc", Status::Confirm);
     key(28, 0, 'y');
     CHECK(Sound::isEnabled());
-    for (int i = 0; i < cmdHistCount; ++i) {
-      CHECK(strcmp(cmdHist[i], "sound on") != 0);
+    for (int i = 0; i < CT::History::count(); ++i) {
+      CHECK(strcmp(CT::History::at(i), "sound on") != 0);
     }
   } else if (name == "source.ssh") {
     CT::Storage::sim().inserted = true;
@@ -318,7 +320,7 @@ static bool testV15(const std::string &name) {
     poll();
     CHECK(page == Notice && strstr(message, "Disconnected") && strstr(message, "Sound: Off"));
   } else if (name == "pc.echo") {
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     SerialKeys sk;
     // Type :sound off with typo + backspace + CRLF (executes only once!).
     feedPc(sk, ":sound ofx\x7f" "f\r\n");
@@ -353,7 +355,7 @@ static bool testV15(const std::string &name) {
     std::string overOut = drainPc();
     CHECK(overOut.find("ERROR Command too long\r\n") != std::string::npos);
   } else if (name == "pc.async") {
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     CT::Storage::sim().inserted = true;
     CT::Storage::simPut("scripts/work.ct", "sound off\nssh lab\n");
     onlineWifi();
@@ -393,7 +395,7 @@ static bool testV15(const std::string &name) {
     feedPc(sk, ":sound on\r");
     CHECK(drainPc().find("OK\r\n") != std::string::npos && Sound::isEnabled());
   } else if (name == "pc.isolation") {
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     CHECK(Profiles::savePin("4821"));
     SerialKeys sk;
     // Lock screen: pending feedback cleared, PIN prompt emitted, PIN digits produce ZERO echo!
@@ -432,7 +434,7 @@ static bool testV15(const std::string &name) {
     // PC keyboard outputs OK + version string (return from VersionPage to Home first).
     key(41, 0, 0);
     CHECK(page == Home);
-    CHECK(setPcMode(true));
+    CHECK(setPcMode(true,PcOutput::Protocol));
     SerialKeys sk;
     feedPc(sk, ":version\r");
     std::string out = drainPc();

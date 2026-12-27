@@ -162,6 +162,17 @@ int main(int argc,char **argv){
   pcType("\x1b[24~:q\ry");waitFor(Notice);
   assert(WiFi.sleep && !shared);
 
+  // Same endpoint and user as a saved password login. Reuse only the host pin.
+  auto beforeDirect=Profiles::db.bytes;
+  tap(40);assert(page==Accounts);
+  pcType(":ssh -p ");pcType(argv[1]);pcType(" demo@127.0.0.1\r");
+  waitFor(Password);assert(!canSave);
+  submit("temporary-only");waitFor(Shell);
+  assert(!saveFailed && Profiles::db.bytes==beforeDirect);
+  pcType("\x1b[24~:q\ry");waitFor(Notice);
+  assert(!Remote::anyActive() && !*Remote::fingerprint(0) && Profiles::db.bytes==beforeDirect);
+  puts("PASS temporary SSH -p, pinned host, interactive password and unchanged NVS");
+
   loginForm();waitFor(Password);submit("wrong-test-only");waitFor(Notice);
   assert(strstr(message,"authentication failed"));
   Profiles::Login record{};
@@ -195,6 +206,15 @@ int main(int argc,char **argv){
     assert(kv.second.find("OPENSSH PRIVATE KEY")==string::npos);
   }
   tap(41);assert(page==Accounts);
+  beforeDirect=Profiles::db.bytes;
+  typeText(":connect -k demo@127.0.0.1:");typeText(argv[1]);tap(40);
+  waitFor(Verify);assert(!strcmp(Remote::fingerprint(0),argv[2]));
+  tap(28);waitFor(Shell);
+  assert(!saveFailed && !Profiles::ssh.count);
+  tap(69);typeText(":q");tap(40);tap(28);waitFor(Notice);
+  assert(!Remote::anyActive() && Profiles::db.bytes==beforeDirect);
+  tap(40);assert(page==Accounts);
+  puts("PASS temporary SSH Ed25519, explicit host verification and unchanged NVS");
   // Create a key-authenticated account and connect ("keyauth").
   tap(18);assert(page==Address);
   host.set("127.0.0.1");port.set(argv[1]);user.set("demo");
@@ -357,11 +377,13 @@ int main(int argc,char **argv){
   tap(20);assert(page==Home); // q -> back to Home
   key(0,0,':');typeText("bogus");tap(40);
   assert(strstr(hint,"Unknown command"));
-  key(0,0,':');tap(82);assert(!strcmp(cmdField.text,"bogus")); // Up recalls history
+  key(0,0,':');tap(82);assert(strcmp(cmdField.text,"bogus")!=0); // Unknown command not recorded
   tap(41);assert(!cmdMode);
   key(0,0,':');typeText("info");tap(40);assert(page==Info);
   tap(11);assert(page==Settings); // h -> back
   tap(20);assert(page==Home); // q -> back
+  key(0,0,':');tap(82);assert(!strcmp(cmdField.text,"info")); // Up recalls accepted history
+  tap(41);assert(!cmdMode);
   // TTY Scrollback via F12 -> [ and Shift+PgUp.
   attachLocalTerminal(&term);
   Launcher::page=Launcher::Cable;
@@ -545,7 +567,37 @@ int main(int argc,char **argv){
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
     assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
     assert(CT::Storage::sim().files["down_big.bin"] == big);
-    puts("PASS V1.9.4 real SFTP v3 upload (multi-chunk + empty) and download loopback");
+    namespace X=CT::Scp;
+    auto &files=CT::Storage::sim().files;
+    auto transfer=[&](std::string args,bool confirmed=false){
+      assert(X::parseArgs(args.c_str(),"",0,spec).ok());
+      auto r=X::start(spec,confirmed,true,0,200000,65536);
+      if(r.status==CT::Status::Denied)return X::Outcome::Denied;
+      assert(r.status==CT::Status::Pending);
+      for(int i=0;i<3000;i++){
+        if(X::finish(sum))return sum.outcome;
+        Sleep(10);
+      }
+      assert(false);return X::Outcome::Timeout;
+    };
+    for(unsigned n:{0u,1u,1048575u,1048576u,1048577u}){
+      std::string path="boundary"+std::to_string(n);
+      files["source"]=std::string(n,'B');
+      bool over=n>X::Limit;
+      assert(transfer("source loop:/"+path)==(over?X::Outcome::Denied:X::Outcome::Ok));
+      assert(transfer("loop:/"+path+" "+path)==(over?X::Outcome::Failed:X::Outcome::Ok));
+      if(over)assert(!files.count(path));
+      else assert(files.at(path)==files["source"]);
+    }
+    for(auto fault:{"short","zero","badlen","badclose","unknownbig","growth"}){
+      assert(transfer(std::string("loop:/")+fault+" reject")==X::Outcome::Failed);
+      assert(!files.count("reject"));
+    }
+    assert(transfer("loop:/unknown unknown")==X::Outcome::Ok && files.at("unknown")=="sample");
+    assert(transfer("big.bin loop:/changed")==X::Outcome::NeedOverwrite);
+    assert(transfer("big.bin loop:/changed",true)==X::Outcome::Failed);
+    for(auto &f:files)assert(f.first.find(".ctscp.")==std::string::npos);
+    puts("PASS V1.9.5 real SFTP boundaries, unknown size, DATA, EOF, CLOSE and stale target");
   }
 
   puts("PASS Wi-Fi UI, masking, xterm, keyboard loss, retry, changed host key and USB isolation");

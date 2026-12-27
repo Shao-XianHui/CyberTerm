@@ -32,8 +32,9 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "hostname.id", "hostname.unavailable", "hostname.settings", "hostname.pc", "hostname.shell", "hostname.header",
          "language.ui", "language.script", "language.ssh", "language.backup", "language.render", "language.pc",
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
-         "version.features", "ping.feature", "scp.feature"]
-FEATURE_CASES = ["version.features", "ping.feature", "scp.feature"]
+         "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",
+         "history.ram", "history.sd", "history.faults", "history.swap", "history.security"]
+FEATURE_CASES = ["version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
@@ -43,11 +44,11 @@ def invoke(variant, name):
 
 
 def check_matrix(variant="standard"):
-    matrix = Path(__file__).resolve().parents[3] / "docs/V1.9.4命令兼容矩阵.md"
+    matrix = Path(__file__).resolve().parents[3] / "docs/V1.9.5命令兼容矩阵.md"
     rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
             if line.startswith("|")][2:]
     words = [row[0] for row in rows]
-    assert len(words) == len(set(words)) == 195
+    assert len(words) == len(set(words)) == 206
     result = subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), "--resolve"],
                             input="\n".join(words), capture_output=True, text=True, check=True)
     assert len(result.stdout.splitlines()) == len(rows)
@@ -57,7 +58,7 @@ def check_matrix(variant="standard"):
         interactive = "-" if interactive == "—" else "!" if "/" in interactive else interactive
         assert output.split() == [interactive, interactive, exact, exact], (variant, row, output)
     if variant == "standard":
-        print("PASS 195 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
+        print("PASS 206 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
 
 
 def main():
@@ -80,6 +81,11 @@ def main():
             production = registry
             check_matrix(variant)
             primary = set(production.values())
+            audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
+            audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
+                       if line.startswith("|")][2:]
+            assert len(audited) == len(set(audited)) == 56
+            assert set(audited) == primary | {"scp"}
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):
                     errors.append(f"registry {name}: expected {standard.get(name)}, got {registry.get(name)}")
@@ -99,6 +105,10 @@ def main():
             if registry != {**production, "env": "env"}:
                 errors.append("sensor module altered the base registry or failed to register")
             cases = SENSOR
+        if variant != "sensor":
+            cases = [*cases, "feedback.local", "feedback.human", "feedback.machine", "ed.copylogin", "alias.dots",
+                     "ssh.temporary", "ssh.port", "ssh.pinned", "ssh.tempkey",
+                     *(f"feedback.{lang}.{cmd}" for lang in ("en", "zh") for cmd in audited)]
         for name in cases:
             if selected and name != selected and not name.startswith(selected + "."):
                 continue
@@ -109,7 +119,7 @@ def main():
                 errors.append(f"{name}: timeout")
                 continue
             if r.returncode:
-                errors.append(f"{name}: {r.stderr.strip() or r.returncode}")
+                errors.append(f"{variant}/{name}: {r.stderr.strip() or r.returncode}")
                 continue
             passed.add(name)
             passed_runs += 1

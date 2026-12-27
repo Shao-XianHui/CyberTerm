@@ -10,6 +10,7 @@
 
 namespace CT::Scp {
 static constexpr size_t ChunkSize = 4096;
+static constexpr uint64_t Limit = 1048576;
 static constexpr size_t MaxRemotePath = 192;
 static constexpr uint32_t IoTimeoutMs = 15000;
 // Calibrated from ESP32-S3-RLCD-4.2 measurements (idle Wi-Fi+BLE+Shell: free ~66 KiB, max ~30 KiB).
@@ -24,6 +25,9 @@ enum class Outcome : uint8_t {
 };
 
 struct Spec {
+  uint32_t revision=0, generation=0;
+  uint64_t localStamp=0, localSize=0;
+  bool localExists=false;
   Direction dir = Direction::Upload;
   int accountIndex = -1;
   char localPath[Storage::MaxPath]{};
@@ -44,7 +48,7 @@ struct Summary {
   uint64_t bytes = 0;
   uint32_t elapsedMs = 0;
   const char *message = nullptr;
-  char cleanupNote[96]{};
+  char cleanupNote[Storage::MaxPath*2+48]{};
 };
 
 Result parseArgs(const char *args, const char *sdDir, int ctDir, Spec &out);
@@ -62,6 +66,8 @@ struct SimConfig {
   bool remoteIsDir = false;
   bool supportPosixRename = true;
   bool failTransfer = false;
+  bool failStart=false, failClose=false, zeroData=false, unknownSize=false;
+  int64_t declaredSize=-1;
   bool hostKeyMismatch = false;
   std::string remoteContent;
   std::string lastUploaded;
@@ -70,7 +76,9 @@ struct SimConfig {
   unsigned totalRuns = 0;
 };
 SimConfig &sim();
+bool secretsCleared();
 void simReset();
+void simProgress(uint64_t done,uint64_t total,uint32_t &lastEmit);
 void simStep();
 #endif
 } // namespace CT::Scp

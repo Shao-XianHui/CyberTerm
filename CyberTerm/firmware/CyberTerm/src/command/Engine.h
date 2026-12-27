@@ -24,15 +24,17 @@ enum class Action : uint8_t {
   Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
-  CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, SdTouch, SdRemove, Move,
+  CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
+  Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
-  BackupSave, BackupLoad, Hostname
+  BackupSave, BackupLoad, Hostname, History
 };
 namespace Options { struct Change; }
 struct Context {
   bool locked, session, pc, keyboard;
   Result (*perform)(Action,const char*);
   Result (*option)(const Options::Change&,Origin)=nullptr;
+  bool pcProtocol=false; // Output contract only. Input restrictions still use pc.
 };
 struct Request {
   const char *name;
@@ -61,6 +63,7 @@ struct Registry {
   const CommandSpec *entries;
   size_t count;
   const CommandSpec *find(const char *name) const;
+  Result resolve(const Request &request,const CommandSpec *&spec) const;
   bool valid() const;
   Result submit(Request request,const Context &context) const;
   template<class Run> Result submit(Local op,const Context &context,Run run) const;
@@ -75,7 +78,7 @@ enum class Local : uint8_t {
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
   LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
-  BackupSave, BackupLoad
+  BackupSave, BackupLoad, ClearHistory
 };
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {
