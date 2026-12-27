@@ -88,7 +88,7 @@ dd2613cdc8e73d1200a3daff2025ff51daa5bbdb3a352fe35d6b7377891aecc8  esptool-v5.3.1
 - 本机测试需使用标准 Init 或 Init -WithX5。打开 MSYS2 UCRT64 终端，按 [MSYS2 GCC 包说明](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-gcc) 执行 `pacman -S --needed mingw-w64-ucrt-x86_64-gcc`。回 PowerShell 执行 `.\cyberterm.ps1 Test`。自动检查 C、D 盘的 msys64 下 ucrt64 和 mingw64，其他路径先设 `$env:CYBERTERM_MINGW_BIN='F:\msys64\ucrt64\bin'`。无需 Replay 即可完成 Windows 验收。
 - K99 探针需要 pyserial，完整初始化后可用 `.\.cyberterm\tools\ct-venv\Scripts\python.exe .\CyberTerm\experiments\K99Probe\watch_ble.py 120`。只适用于运行该探针的直连屏。
 - 独立 SSH 回归用 `.\cyberterm.ps1 SshTest`。需完整 Init、64 位 MSYS2 MinGW GCC、OpenSSL 3、zlib 和 winpthreads。已验证 MINGW64 环境。脚本将 [Windows 测试库](https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-libssh-0.11.2-1-any.pkg.tar.zst) 缓存至 `.cyberterm\downloads`，按 `CyberTerm\tests\ssh\test.ps1` 中的 SHA-256 校验并提取至 `.cyberterm\build\ssh-loopback\mingw64`。该库仅用于本机回环，不进入固件。离线时提前放好同名原包即可。
-- 重新生成 PDF 才需要 `.\.cyberterm\tools\ct-venv\Scripts\python.exe -m pip install reportlab pypdf` 和 Windows 微软雅黑字体。打开随仓库提供的 PDF 不需要这些包。
+- 仅当需用 `docs/render_docs.py` 本地重新渲染 PDF 时，才需要 `.\.cyberterm\tools\ct-venv\Scripts\python.exe -m pip install reportlab pypdf` 和 Windows 微软雅黑字体（历史 PDF 已于 V1.9.6 逐页核验后退出仓库维护，正文统一以 Markdown 维护）。
 - `.cyberterm\RDK-X5-RLCD-Terminal\known_hosts`、实拍、日志和历史应用镜像由 Git 忽略。新电脑通过可信备份恢复已核对的主机公钥，或通过独立可信渠道核对 X5 的 SSH 主机指纹后再保存。不得跳过主机密钥校验。没有这些文件时仍能编译。设备主动操作另按 `CyberTerm\tools\README.md` 执行。Init -WithX5 不负责安装 X5 系统组件。
 - 如需在另一台电脑上启用本 AI 技能（以 Codex 为例），复制仓库 `skills\cyberterm` 整个目录到 `$CODEX_HOME\skills\cyberterm`，未设置 `CODEX_HOME` 时用 `$HOME\.codex\skills\cyberterm`（其他兼容 `SKILL.md` 的 AI 智能体按各自技能目录规则加载）。已有同名技能先比较差异，保留 `agents` 与 `references` 子目录。普通 Git pull 不会自动刷新用户目录副本。
 

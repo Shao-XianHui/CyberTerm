@@ -29,7 +29,7 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
   - 四级静态 Feature 框架（L0/L1/L2 `ping=1`/L3 `scp=0`），默认源在 `src/config/Features.h.example`，本地 `Features.h` 与 `FeatureResolved.h` 由 Git 忽略，官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`；
   - CT/SD 显式域共享 `touch`/`cat`/`cp`/`ed`/`ls`/`cd`/`pwd`/`mkdir`/`mv`/`rm`，`touch` 在 CT 只创建草稿，`cp` 经受保护存储完整复制口令与指纹，`ed` 独占输入不入历史，SCP 双向硬上限 1 MiB 且默认关闭；
   - Vi 与 Shell 共享 100 条本地命令历史（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history`，`history -c` 确认清除）；
-  - PC 人工键盘（首页按 `KEY` 1–3 s）与 BLE 共享静默成功规则；`PC API / COM`（从 TTY 按满 3 s）保留旧机器协议；检查静默成功时必须分别断言屏幕、人工串口原文与协议串口。
+  - 在首页（或教程/PIN 解锁页，USB 处于默认非 PC 传输态且无活动 SSH）按住 `KEY` 1–3 s 进入 PC 人工键盘（与 BLE 共享静默成功规则），按满 3 s 进入 `PC API / COM`（保留旧机器协议）；检查静默成功时必须分别断言屏幕、人工串口原文与协议串口。
   - **三基线注意**：`build/CyberTerm-V1.9.5.bin` 对应 `2c3ad45`（56 主名 / 206 矩阵）；`e0a8d9c` 源码新增了 `reboot`（57 主名 / 210 矩阵）、中文 `无线网络` 与 BLE/PC 自动切换（其待修缺陷见 `00-precheck-review.md`），修改或评审时务必核对检出提交与 `LauncherState.h`、`Launcher.cpp`、`Modules.h`。
 - **历史键位隔离**：`docs/history/` 与 `docs/verification/` 中的旧版键位（如 V1.1 两入口首页或 V1.9.1 单字符前缀）仅用于复现对应历史版本，严禁当作当前规范。
 
