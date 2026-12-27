@@ -19,7 +19,7 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 
 V1.9.3 的目录、定位、配置和备份契约见工作区 `docs/V1.9.3.md`。变更命令时同步运行前缀对照并更新矩阵。涉及树和恢复时检查 `tree.power`、`backup.compat`、`backup.power`，分别覆盖单条变更和备用命名空间切换。升级实机前先保留旧版可读的 v1 备份。
 
-V1.9.4-dev 引入四级静态 Feature 框架（L0 Core / L1 Built-in / L2 Standard / L3 Optional），配置位于 `CyberTerm/firmware/CyberTerm/src/config/Features.h.example`（受 Git 管理）与本地 `Features.h`（Git 忽略，由 `CyberTerm/tools/features.py` 严格解析生成 `FeatureResolved.h`）。`version` 展示 Vim 风格 `+/-` 特性，新增 `ssh-keygen`、`ssh-copy-id`、SSH 失败阶段诊断、L2 `ping`（默认启用）与 L3 `scp`（SFTP v3 单文件流式传输，默认关闭）。官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`。
+V1.9.4 引入四级静态 Feature 框架（L0 Core / L1 Built-in / L2 Standard / L3 Optional），配置位于 `CyberTerm/firmware/CyberTerm/src/config/Features.h.example`（受 Git 管理）与本地 `Features.h`（Git 忽略，由 `CyberTerm/tools/features.py` 严格解析生成 `FeatureResolved.h`）。`version` 展示 Vim 风格 `+/-` 特性，新增 `ssh-keygen`、`ssh-copy-id`、SSH 失败阶段诊断、L2 `ping`（默认启用）与 L3 `scp`（SFTP v3 单文件流式传输，默认关闭）。官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`。
 
 ## Windows 首次检出与更新
 
