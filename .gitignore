@@ -50,6 +50,10 @@ id_rsa
 id_ed25519
 secrets.h
 
+# Local build feature configuration and generated header
+/CyberTerm/firmware/CyberTerm/src/config/Features.h
+/CyberTerm/firmware/CyberTerm/src/config/FeatureResolved.h
+
 # Local editors and OS
 .vscode/
 .idea/

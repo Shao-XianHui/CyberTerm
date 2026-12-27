@@ -3,6 +3,7 @@
 #include "../../Sound.h"
 #include "Accounts.h"
 #include "../services/Options.h"
+#include "../config/FeatureTable.h"
 #include "../../Version.h"
 
 namespace CT {
@@ -96,13 +97,14 @@ static Result bluetooth(const Request &r,const Context &ctx){
 #define CT_GIT_DIRTY 0
 #endif
 
-static Result versionInfo(const Request &,const Context &){
+static Result versionInfo(const Request &,const Context &ctx){
   static const char info[]=
 #if CT_GIT_DIRTY
     CT_VERSION " " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;
 #else
     CT_VERSION " " CT_STR(CT_GIT_HASH) " " __DATE__ " " __TIME__;
 #endif
+  if(ctx.perform)return ctx.perform(Action::Version,info);
   return {Status::Ok,info};
 }
 

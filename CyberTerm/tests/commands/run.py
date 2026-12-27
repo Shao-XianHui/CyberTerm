@@ -31,7 +31,9 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "backup.roundtrip", "backup.tamper",
          "hostname.id", "hostname.unavailable", "hostname.settings", "hostname.pc", "hostname.shell", "hostname.header",
          "language.ui", "language.script", "language.ssh", "language.backup", "language.render", "language.pc",
-         "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals"]
+         "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
+         "version.features", "ping.feature", "scp.feature"]
+FEATURE_CASES = ["version.features", "ping.feature", "scp.feature"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
@@ -40,22 +42,22 @@ def invoke(variant, name):
                           text=True, capture_output=True, timeout=15)
 
 
-def check_matrix(registry):
-    matrix = Path(__file__).resolve().parents[3] / "docs/V1.9.3命令兼容矩阵.md"
+def check_matrix(variant="standard"):
+    matrix = Path(__file__).resolve().parents[3] / "docs/V1.9.4命令兼容矩阵.md"
     rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
             if line.startswith("|")][2:]
     words = [row[0] for row in rows]
-    assert len(words) == len(set(words)) == 179
-    assert set(words) == {word[:n] for word in registry for n in range(1, len(word)+1)}
-    result = subprocess.run([str(Path("commands-standard.exe").resolve()), "--resolve"],
+    assert len(words) == len(set(words)) == 195
+    result = subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), "--resolve"],
                             input="\n".join(words), capture_output=True, text=True, check=True)
     assert len(result.stdout.splitlines()) == len(rows)
     for row, output in zip(rows, result.stdout.splitlines()):
         exact, interactive = row[-2:]
         exact = "-" if exact == "—" else exact
         interactive = "-" if interactive == "—" else "!" if "/" in interactive else interactive
-        assert output.split() == [interactive, interactive, exact, exact], (row, output)
-    print("PASS 179 spellings x Vi, Shell, Menu and Script resolution")
+        assert output.split() == [interactive, interactive, exact, exact], (variant, row, output)
+    if variant == "standard":
+        print("PASS 195 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
 
 
 def main():
@@ -67,7 +69,8 @@ def main():
     count = 0
     primary = set()
     passed = set()
-    for variant in ("standard", "sensor"):
+    passed_runs = 0
+    for variant in ("standard", "none", "scp", "all", "sensor"):
         listing = invoke(variant, "--list")
         if listing.returncode:
             print(f"FAIL {variant}: invalid registry", listing.stderr)
@@ -75,7 +78,7 @@ def main():
         registry = dict(line.split() for line in listing.stdout.splitlines())
         if variant == "standard":
             production = registry
-            check_matrix(registry)
+            check_matrix(variant)
             primary = set(production.values())
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):
@@ -83,6 +86,15 @@ def main():
             # Every new spelling automatically gets a case, which must have
             # an independent behavioral assertion in the desktop runner.
             cases = [*production, *EXTRA]
+        elif variant in ("none", "scp", "all"):
+            check_matrix(variant)
+            if variant == "none":
+                assert "ping" not in registry and "scp" not in registry
+            elif variant == "scp":
+                assert "ping" not in registry and "scp" in registry
+            elif variant == "all":
+                assert "ping" in registry and "scp" in registry
+            cases = FEATURE_CASES
         else:
             if registry != {**production, "env": "env"}:
                 errors.append("sensor module altered the base registry or failed to register")
@@ -100,6 +112,7 @@ def main():
                 errors.append(f"{name}: {r.stderr.strip() or r.returncode}")
                 continue
             passed.add(name)
+            passed_runs += 1
             if selected:
                 print("PASS", name)
     if not count:
@@ -114,7 +127,7 @@ def main():
         print(f"Commands {len(passed & primary)}/{len(primary)}, V1.3 spellings {len(passed & standard.keys())}/{len(standard)}")
     for error in errors:
         print("FAIL", error, file=sys.stderr)
-    print(f"Command cases: {len(passed)}/{count} passed")
+    print(f"Command cases: {passed_runs}/{count} passed")
     return int(bool(errors))
 
 

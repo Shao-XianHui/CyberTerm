@@ -24,6 +24,8 @@ Set-Location CyberTerm-dev
 
 首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，本地应用位于 `.cyberterm/build/CyberTerm/CyberTerm.ino.bin`。同一源码重编哈希可能不同。不要覆盖根目录 build 的历史镜像。
 
+V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/config/Features.h.example` 纳入版本管理，首次 `Init` 或 `Build` 在本地缺失时自动复制为忽略文件 `Features.h`（绝不覆盖已有本地配置）。修改 `Features.h` 中的 `0/1` 开关即可裁剪 L2/L3 扩展；需要忽略本机配置按官方默认构建时使用 `.\cyberterm.ps1 Build -DefaultFeatures`，临时单次覆盖可使用 `-FeatureOverride CT_FEATURE_PING=0,CT_FEATURE_SCP=1`。
+
 遇到问题先执行 `.\cyberterm.ps1 Doctor`。仅编译时可忽略 X5、摄像头、主机测试编译器和可选 Python 包缺失。Python 路径、下载中断、校验、离线包和重新初始化见 [Windows 指南](skills/cyberterm/references/windows-setup.md)。请勿提交缓存或本机配置。
 
 如果 Arduino CLI 下载中断，重新运行 Init 即可。也可从上面指南的官方链接另行下载相同版本的 Windows 64 位压缩包，放到 `.cyberterm/downloads/cli.zip` 后重试。脚本会校验再解压。若 ESP32 包下载失败且已有 `.cyberterm/data/package_esp32_index.json`，先运行 `.\rlcd-cache.ps1` 再重试 Init。

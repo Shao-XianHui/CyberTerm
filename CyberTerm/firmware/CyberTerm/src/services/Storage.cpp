@@ -506,6 +506,61 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
+#if CT_FEATURE_SCP
+Error openWrite(const char *relPath, WriteStream &out) {
+  out = WriteStream{};
+  if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  Error pe = ensureParentDirs(out.path);
+  if (pe != Error::Ok) return pe;
+  static char full[MaxPath + 32];
+  int n = snprintf(full, sizeof full, "%s/%s", MountPoint, out.path);
+  if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) == 0) return Error::AlreadyExists;
+  FILE *f = fopen(full, "wbx");
+  if (!f) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  out.impl = f;
+  out.expectedGen = generation;
+  return Error::Ok;
+}
+
+Error writeChunk(WriteStream &s, const uint8_t *data, size_t len) {
+  if (!s.impl) return Error::IoError;
+  if (s.expectedGen != generation || !isMounted()) return Error::NoCard;
+  if (!len) return Error::Ok;
+  if (!data) return Error::InvalidPath;
+  FILE *f = static_cast<FILE *>(s.impl);
+  size_t w = fwrite(data, 1, len, f);
+  if (w != len || sdmmc_get_status(sCard) != ESP_OK) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+
+Error closeWrite(WriteStream &s, bool commit) {
+  if (!s.impl) return Error::Ok;
+  FILE *f = static_cast<FILE *>(s.impl);
+  s.impl = nullptr;
+  int fl = commit ? fflush(f) : 0;
+  int cl = fclose(f);
+  if (!commit) {
+    removePath(s.path, s.expectedGen);
+    return Error::Ok;
+  }
+  if (fl != 0 || cl != 0 || s.expectedGen != generation || sdmmc_get_status(sCard) != ESP_OK) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  return Error::Ok;
+}
+#endif
+
 Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   static char norm[MaxPath];
   norm[0] = 0;
@@ -825,6 +880,49 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   sSim.files[norm] = len ? std::string(reinterpret_cast<const char *>(data), len) : std::string();
   return Error::Ok;
 }
+
+#if CT_FEATURE_SCP
+Error openWrite(const char *relPath, WriteStream &out) {
+  out = WriteStream{};
+  if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.dirs.count(out.path)) return Error::NotFile;
+  char parent[MaxPath]{};
+  if (parentPath(out.path, parent, sizeof parent) && parent[0]) {
+    if (sSim.files.count(parent)) return Error::NotDir;
+    simMkdir(parent);
+  }
+  if (sSim.files.count(out.path)) return Error::AlreadyExists;
+  sSim.files[out.path] = std::string();
+  out.impl = reinterpret_cast<void *>(1);
+  out.expectedGen = generation;
+  return Error::Ok;
+}
+
+Error writeChunk(WriteStream &s, const uint8_t *data, size_t len) {
+  if (!s.impl) return Error::IoError;
+  if (s.expectedGen != generation || !sSim.inserted || !sSim.mounted) return Error::NoCard;
+  if (sSim.ioError) return Error::IoError;
+  if (len) {
+    if (!data) return Error::InvalidPath;
+    sSim.files[s.path].append(reinterpret_cast<const char *>(data), len);
+  }
+  return Error::Ok;
+}
+
+Error closeWrite(WriteStream &s, bool commit) {
+  if (!s.impl) return Error::Ok;
+  s.impl = nullptr;
+  if (!commit) {
+    sSim.files.erase(s.path);
+    return Error::Ok;
+  }
+  if (s.expectedGen != generation || !sSim.inserted || !sSim.mounted) return Error::NoCard;
+  if (sSim.ioError) return Error::IoError;
+  return Error::Ok;
+}
+#endif
 
 Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   char norm[MaxPath]{};

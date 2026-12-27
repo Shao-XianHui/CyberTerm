@@ -68,7 +68,16 @@ void authenticateKey(int id,const char*){
     if(id==0)current=SigningIn;
   }
 }
-bool generateKey(char*,size_t,char*,size_t,char*,size_t){return false;}
+bool fakeKeyGenOk=true;
+unsigned fakeKeyGenCount=0;
+bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut,size_t fingerLen){
+  if(!fakeKeyGenOk)return false;
+  ++fakeKeyGenCount;
+  snprintf(pem,pemLen,"FAKE-PEM-%u",fakeKeyGenCount);
+  snprintf(pub,pubLen,"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey%04u cyberterm",fakeKeyGenCount);
+  snprintf(fingerOut,fingerLen,"SHA256:FakeFingerprint0000000000000000000000000%03u",fakeKeyGenCount);
+  return true;
+}
 void cancel(int id){
   if(id>=0 && id<MaxSessions)++cancels;
 }

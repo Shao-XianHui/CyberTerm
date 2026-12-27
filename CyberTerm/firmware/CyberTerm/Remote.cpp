@@ -182,6 +182,31 @@ static void closeSlotSession(Slot &sl,CT::I18n::TextId reason){
   sl.state=Finished;
 }
 
+static CT::I18n::TextId classifyConnectError(ssh_session s){
+  const char *err=s?ssh_get_error(s):nullptr;
+  const char *banner=s?ssh_get_serverbanner(s):nullptr;
+  if(err && (strstr(err,"Failed to resolve") || strstr(err,"resolve hostname") ||
+             strstr(err,"Name or service not known") || strstr(err,"getaddrinfo")))
+    return CT::I18n::TextId::SshDnsFailed;
+  if(err && (strstr(err,"Failed to connect") || strstr(err,"Error from connect") ||
+             strstr(err,"Timeout connecting") || strstr(err,"Socket create") ||
+             strstr(err,"refused") || strstr(err,"unreachable")))
+    return CT::I18n::TextId::SshTcpFailed;
+  if((banner && *banner) ||
+     (err && (strstr(err,"kex") || strstr(err,"Kex") || strstr(err,"banner") ||
+              strstr(err,"Banner") || strstr(err,"handshake") || strstr(err,"Handshake") ||
+              strstr(err,"Key exchange") || strstr(err,"protocol") || strstr(err,"Protocol") ||
+              strstr(err,"algorithm") || strstr(err,"Crypt") || strstr(err,"Host key") ||
+              strstr(err,"unsupported") || strstr(err,"version") || strstr(err,"Socket error") ||
+              strstr(err,"disconnected") || strstr(err,"closed") || strstr(err,"EOF"))))
+    return CT::I18n::TextId::SshHandshakeFailed;
+  if(err && (strstr(err,"connect") || strstr(err,"Connect") || strstr(err,"Socket") ||
+             strstr(err,"socket") || strstr(err,"Timeout") || strstr(err,"timeout") ||
+             strstr(err,"reset")))
+    return CT::I18n::TextId::SshTcpFailed;
+  return CT::I18n::TextId::SshConnectFailed;
+}
+
 static void beginConnect(Slot &sl){
   if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
   if(!acquireLibssh()){closeSlotSession(sl,CT::I18n::TextId::SshInitializationFailed);return;}
@@ -202,7 +227,7 @@ static void beginConnect(Slot &sl){
     return;
   }
   if(ssh_connect(s)!=SSH_OK || sl.stop){
-    closeSlotSession(sl,sl.stop?CT::I18n::TextId::SshCancelled:CT::I18n::TextId::SshConnectFailed);
+    closeSlotSession(sl,sl.stop?CT::I18n::TextId::SshCancelled:classifyConnectError(s));
     return;
   }
   if(!identify(sl,s)){

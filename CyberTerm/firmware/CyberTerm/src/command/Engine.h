@@ -19,7 +19,9 @@ constexpr size_t CommandLimit=400;
 enum class Namespace : uint8_t { CT, SD };
 enum class Origin : uint8_t { Vi, Menu, Script, Shell };
 enum class Action : uint8_t {
-  Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, DeviceKey, Scroll, Tutorial, Sleep, Lock, Pin,
+  Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, Version, DeviceKey,
+  SshKeygen, SshCopyId, Ping, Scp,
+  Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
   CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, SdTouch, SdRemove, Move,
@@ -38,7 +40,7 @@ struct Request {
   Origin source=Origin::Menu;
 };
 using Handler=Result (*)(const Request&,const Context&);
-enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4 };
+enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4, NotBuilt=8 };
 // Resolve usage when displayed, including after a live language switch.
 struct CommandUsage {
   I18n::TextId id;

@@ -8,7 +8,9 @@ param(
     [switch]$BuildOnly,
     [string]$Case,
     [string]$Version,
-    [string]$Port
+    [string]$Port,
+    [switch]$DefaultFeatures,
+    [string[]]$FeatureOverride
 )
 $ErrorActionPreference='Stop'
 $oldPath=$env:Path
@@ -79,7 +81,7 @@ try {
         return
     }
     if ($Action -in 'Build','Flash') {
-        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm
+        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
         if (!$?) { throw 'Compilation failed' }
         Invoke-CyberTermTool plan
         if ($Action -eq 'Build') { return }

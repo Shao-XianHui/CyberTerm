@@ -79,15 +79,17 @@ inline void draw(U8G2 *g,uint8_t style,bool locked,bool sshActive,
   snprintf(status,sizeof status," %s%s",ver,sshActive?CT_TEXT(ClockSsh):"");
   CT::drawDeviceLabel(g,20,26,locked?234:304,status);
   if(locked){
-    g->drawBox(242,11,54,19);
+    const char *lbl=CT_TEXT(LockedLabel);
+    g->drawBox(242,13,54,19);
     g->setDrawColor(0);
-    CT::Text::draw(g,248,25,CT_TEXT(LockedLabel));
+    int lw=CT::Text::width(g,lbl);
+    CT::Text::draw(g,242+(lw<54?(54-lw)/2:0),26,lbl,54);
     g->setDrawColor(1);
   }
   if(Battery::available()){
-    drawBatteryIcon(g,312,16,Battery::percent());
+    drawBatteryIcon(g,312,17,Battery::percent());
     char bp[8];snprintf(bp,sizeof bp,"%d%%",Battery::percent());
-    CT::Text::draw(g,344,25,bp);
+    CT::Text::draw(g,344,26,bp);
   }
   g->drawHLine(16,36,368);
 
