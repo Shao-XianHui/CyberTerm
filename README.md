@@ -1,6 +1,6 @@
 # CyberTerm
 
-**[V1.9.5 开发版](docs/V1.9.5.md)**　CT 中用 `touch lab` 建立草稿，`cat lab` 查看非秘密配置，`ed lab` 编辑，`ssh lab` 连接。`cp lab test` 会复制已保存的密码和指纹。操作 SD 文件先执行 `sd`，包括旧版的 `touch`。可选 SCP 双向上限 1 MiB。[交互审计](docs/V1.9.5交互审计.md) · [兼容矩阵](docs/V1.9.5命令兼容矩阵.md)
+**当前正式版 [V1.9.5 语义精炼与本地命令历史](docs/V1.9.5.md)**　CT 中用 `touch lab` 建立草稿，`cat lab` 查看非秘密配置，`ed lab` 编辑，`ssh lab` 连接，`cp lab test` 完整复制已保存的密码和指纹。支持带点连接名、临时 `ssh [-k] [-p port] user@host` 与 Vi/Shell 共享 100 条本地命令历史（优先 PSRAM，SD 可用时合批持久化至 `/cyberterm/.history`，`history -c` 确认清除）。操作 SD 文件先执行 `sd`，可选 SCP 双向上限 1 MiB。[交互审计](docs/V1.9.5交互审计.md) · [兼容矩阵](docs/V1.9.5命令兼容矩阵.md)
 
 微雪 ESP32-S3-RLCD-4.2 黑白反射屏上的独立字符终端。支持 K99 蓝牙键盘或 USB 笔记本键盘，可通过 Wi-Fi 直接登录 SSH，也可连接 Linux 主机使用本地串口终端。
 
@@ -8,7 +8,7 @@ V1.9.5 直连电脑时，按住 KEY 满 1 秒、未满 3 秒松开使用人工�
 
 **[首次运行与参与开发](CONTRIBUTING.md)** · [V1.9.1 加密版本化配置备份](docs/V1.9.1.md) · [发布记录](build/README.md) · [版本演进记录](docs/CHANGELOG.md)
 
-**正式版 [V1.9.4 连接能力精炼与静态特性裁剪](docs/V1.9.4.md)**　引入四级静态 Feature 框架（`Features.h.example` / 本地 `Features.h`），`:version` 如 Vim 显示 `+/-` 编译特性；新增 `:ssh-keygen`、`:ssh-copy-id`、SSH 失败阶段诊断、L2 `:ping`（默认启用）与 L3 `:scp`（SFTP v3 单文件流式传输，默认关闭）。[能力审计与 52 命令清单](docs/V1.9.4能力审计与命令清单.md) · [命令兼容矩阵](docs/V1.9.4命令兼容矩阵.md)。
+保留 [V1.9.4 连接能力精炼与静态特性裁剪](docs/V1.9.4.md)的四级静态 Feature 框架（`Features.h.example` / 本地 `Features.h`）、`:version` `+/-` 特性展示、`:ssh-keygen`、`:ssh-copy-id`、SSH 失败阶段诊断、L2 `:ping`（默认启用）与 L3 `:scp`（默认关闭）。[能力审计与 52 命令清单](docs/V1.9.4能力审计与命令清单.md) · [命令兼容矩阵](docs/V1.9.4命令兼容矩阵.md)。
 
 保留 [V1.9.3 对象目录、计数定位与原子备份](docs/V1.9.3.md)（默认 CT，连接可分组，用 `ct`/`sd` 切换，`10j`/`10G`/`50%` 计数定位与 v2 原子备份恢复）与 [V1.9.2 统一 Vi 交互](docs/V1.9.2.md)的 `gg/G`、`i/o`、`dd`、`/` 和 `?` 双向搜索、`:intro`、`:tutor`、两字符起唯一前缀缩写、[三层设备标识](docs/设备标识.md)与[英文和简体中文界面](docs/国际化.md)。
 
@@ -20,7 +20,7 @@ V1.9.5 直连电脑时，按住 KEY 满 1 秒、未满 3 秒松开使用人工�
 
 [操作指南](docs/独立联网终端.md) · 首页按 1 进入本地 TTY，按 2 进入远程 SSH，按 3 进入本地 Shell（REPL），按 4 或 F12 设置网络、蓝牙、操作音或查看机器信息。没有蓝牙键盘时，可直连电脑，使用 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)。
 
-[下载 V1.9.4 黑白屏应用固件（默认 `+ping -scp`）](build/CyberTerm-V1.9.4.bin) · [跨版本及最小/最大配置资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
+[下载 V1.9.5 黑白屏应用固件（默认 `+ping -scp`）](build/CyberTerm-V1.9.5.bin) · [跨版本及最小/最大配置资源对照表](build/README.md) · 正式发布文件保存在 `build/`，本机编译结果保存在 `.cyberterm/build/`。
 
 **首次从 Git 检出**　使用 Windows x64、PowerShell 7、Git 和 Python 3.12，先在根目录运行 `.\cyberterm.ps1 Init`，然后运行 `.\cyberterm.ps1 Build`。仅编译可用 `Init -BuildOnly`，经 X5 开发可用 `Init -WithX5`。详见 [Windows 初始化、下载与解压目录](skills/cyberterm/references/windows-setup.md)。
 
