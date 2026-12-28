@@ -1,4 +1,4 @@
-"""Offline checks shared by compile, plan, release and the two Mono flash paths."""
+"""Offline checks shared by compile, plan, release and device operations."""
 import argparse
 from functools import reduce
 import hashlib
@@ -102,17 +102,6 @@ def inspect(directory, board):
     return app, meta
 
 
-def mono_port(ports, registered, request):
-    # Re-enumeration may change COM number, never device identity.
-    def serial(value):
-        return re.sub("[:-]", "", value or "").upper()
-    wanted = serial(registered)
-    check(re.fullmatch("[0-9A-F]{12}", wanted), "Invalid private Mono USB registration")
-    found = [p.device.upper() for p in ports if p.vid == 0x303a and serial(p.serial_number)==wanted]
-    check(len(found)==1 and request.upper() in ("PORT:", "PORT:"+found[0]), "Missing or ambiguous Mono identity")
-    return found[0]
-
-
 def seal(board, cli):
     import features  # The X5 image check runs without the host feature resolver.
     directory = folder(board)
@@ -143,7 +132,7 @@ def verified(directory, board, *, current=False):
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["config","seal","direct"])
+    parser.add_argument("action", choices=["config","seal"])
     parser.add_argument("board", choices=TARGETS)
     parser.add_argument("--cli")
     args = parser.parse_args()
@@ -153,8 +142,5 @@ if __name__=="__main__":
         elif args.action=="seal":
             check(args.cli, "Arduino CLI version required")
             seal(args.board, args.cli)
-        else:
-            check(args.board=="Mono", "4.2C is offline only")
-            print(digest(verified(folder("Mono"), "Mono", current=True)[0]))
     except (OSError, KeyError, ValueError, IndexError, RuntimeError) as exc:
         sys.exit(f"Firmware check failed: {exc}")

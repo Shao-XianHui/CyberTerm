@@ -9,6 +9,7 @@ import io
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import ct
 import firmware
+import direct
 import release
 import json
 import struct
@@ -132,11 +133,109 @@ class Tools(unittest.TestCase):
     def test_registered_port(self):
         p=SimpleNamespace(vid=0x303a,device="COM7",serial_number="01:02:03:04:05:06")
         serial="010203040506"
-        self.assertEqual(firmware.mono_port([p],serial,"port:"),"COM7")
-        self.assertEqual(firmware.mono_port([p],serial,"port:com7"),"COM7")
-        for ports, expected, requested in (([p,p],serial,"port:"),([],serial,"port:"),([p],serial,"port:COM8"),
-                                           ([p],"000000000000","port:"),([p],"","port:")):
-            self.assertRaises(RuntimeError,firmware.mono_port,ports,expected,requested)
+        self.assertEqual(direct.usb_port([p],serial,""),"COM7")
+        self.assertEqual(direct.usb_port([p],serial,"com7"),"COM7")
+        for ports, expected, requested in (([p,p],serial,""),([],serial,""),([p],serial,"COM8"),
+                                           ([p],"000000000000",""),([p],"","")):
+            self.assertRaises(RuntimeError,direct.usb_port,ports,expected,requested)
+
+    def test_usb_layouts(self):
+        mono, color = b"M"*3072, b"C"*3072
+        factory = b"F"*32768
+        ota = bytearray(8192)
+        ota[0]=1
+        ota[24:32]=bytes.fromhex("ffffffff9a984347")
+        ota[4120:4128]=b"\xff"*8
+        with patch.object(firmware,"PARTITION",ct.digest(mono)), \
+             patch.object(direct,"FACTORY_TABLE",ct.digest(color)), \
+             patch.object(direct,"FACTORY_BOOT",ct.digest(factory)):
+            self.assertEqual(direct.layout("Mono",mono,ota),"app0")
+            self.assertEqual(direct.layout("4.2C",color,factory),"factory")
+            for args in (("Mono",color,ota),("4.2C",mono,factory),("4.2C",color,factory[:-1]),
+                         ("Mono",mono,bytes(8192)),("4.2C",color[:-1],factory)):
+                self.assertRaises(RuntimeError,direct.layout,*args)
+
+    def test_usb_security(self):
+        text="ESP32-S3\nMAC: 01:02:03:04:05:06\nSecure Boot: Disabled\nFlash Encryption: Disabled\nFlags: 0x00000000"
+        direct.security(text,"010203040506")
+        self.assertRaises(RuntimeError,direct.security,text,"010203040507")
+        for field in ("Secure Boot","Flash Encryption","MAC","ESP32-S3","Flags"):
+            self.assertRaises(RuntimeError,direct.security,text.replace(field,"other"),"010203040506")
+
+    def test_usb_registration(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(firmware,"LOCAL",Path(tmp)):
+            self.assertRaises(OSError,direct.registration,"4.2C")
+            for path in direct.REGISTRATION.values():
+                (Path(tmp)/path).write_text("01:02:03:04:05:06")
+            self.assertRaises(RuntimeError,direct.registration,"4.2C")
+            (Path(tmp)/"4.2c-usb.txt").write_text("112233445566")
+            self.assertEqual(direct.registration("4.2C"),"112233445566")
+            self.assertEqual(direct.registration("Mono"),"010203040506")
+
+    def test_archived_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(release,"OUT",Path(tmp)), \
+             patch.object(release,"check_table"), patch.object(firmware,"verified") as verify, \
+             patch.object(firmware,"revision",return_value=("b"*40,False)), \
+             patch.object(direct.subprocess,"run") as git:
+            git.return_value.returncode=0
+            app=sample("4.2C")
+            verify.return_value=app,firmware.identity(app,"4.2C")
+            image=Path(tmp)/"CyberTerm-V2.1-4.2C.bin"
+            image.write_bytes(app)
+            self.assertEqual(direct.source("4.2C","V2.1"),app)
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.2")
+            git.return_value.returncode=1
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.1")
+            git.return_value.returncode=0
+            image.write_bytes(sample())
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.1")
+            direct.source("4.2C",None)
+            self.assertTrue(verify.call_args.kwargs["current"])
+
+    def test_direct_lifecycle(self):
+        import types
+        serial=MagicMock()
+        modules={"serial":serial,"serial.tools":serial.tools,"serial.tools.list_ports":serial.tools.list_ports}
+        port=SimpleNamespace(vid=0x303a,device="COM9",serial_number="01:02:03:04:05:06")
+        serial.tools.list_ports.comports.return_value=[port]
+        table=b"C"*3072
+        boot=b"B"*32768
+        app=sample("4.2C")
+        trace=[]
+        def tool(cmd,**kwargs):
+            action=cmd[cmd.index("--after")+2]
+            trace.append(action)
+            out=b""
+            if action=="get-security-info":
+                out=b"ESP32-S3\nMAC: 01:02:03:04:05:06\nSecure Boot: Disabled\nFlash Encryption: Disabled\nFlags: 0x00000000"
+            elif action=="flash-id":
+                out=b"Detected flash size: 16MB"
+            elif action=="read-flash":
+                offset=int(cmd[-3],16)
+                Path(cmd[-1]).write_bytes(table if offset==0x8000 else boot[offset:offset+4096])
+            elif action in ("write-flash","verify-flash"):
+                self.assertEqual(cmd[-2],"0x10000")
+                self.assertEqual(Path(cmd[-1]).read_bytes(),app)
+                out=b"Hash of data verified."
+            else:
+                self.fail(action)
+            return types.SimpleNamespace(returncode=0,stdout=out)
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(sys.modules,modules), \
+             patch.object(firmware,"LOCAL",Path(tmp)),patch.object(direct,"source",return_value=app), \
+             patch.object(direct.time,"sleep"),patch.object(direct.subprocess,"run",side_effect=tool), \
+             patch.object(direct,"FACTORY_BOOT",ct.digest(boot)),patch("sys.stdout",new_callable=io.StringIO):
+            esp=Path(tmp)/"data/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
+            esp.parent.mkdir(parents=True)
+            esp.touch()
+            (Path(tmp)/"4.2c-usb.txt").write_text(port.serial_number)
+            self.assertRaises(RuntimeError,direct.deploy,"4.2C","COM8")
+            serial.Serial.assert_not_called()
+            self.assertRaisesRegex(RuntimeError,"partition",direct.deploy,"4.2C","COM9")
+            self.assertNotIn("write-flash",trace)
+            with patch.object(direct,"FACTORY_TABLE",ct.digest(table)):
+                direct.deploy("4.2C","COM9")
+            self.assertEqual(trace[-2:],["write-flash","verify-flash"])
+            self.assertEqual(trace.count("write-flash"),1)
 
     def test_candidate_pair(self):
         with tempfile.TemporaryDirectory() as tmp:

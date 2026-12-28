@@ -1,9 +1,9 @@
 # CyberTerm
 
-微雪 **ESP32-S3-RLCD-4.2 黑白非触摸反射屏**上的独立字符终端。支持通用 BLE HID 蓝牙键盘或 USB 直连电脑键盘，可通过 Wi-Fi 直接登录最多 4 路并发 SSH，也可通过 USB CDC 连接 Linux 主机使用本地串口终端。
+微雪 **ESP32-S3-RLCD-4.2 黑白屏**和 **ESP32-S3-Touch-RLCD-4.2C 三色屏**上的独立字符终端。支持通用 BLE HID 蓝牙键盘或 USB 直连电脑键盘，可通过 Wi-Fi 直接登录最多 4 路并发 SSH，也可通过 USB CDC 连接 Linux 主机使用本地串口终端。
 
 - **当前正式固件**：[V1.9.5 语义精炼与本地命令历史](docs/V1.9.5.md) · [下载默认应用固件（`+ping -scp`）](build/CyberTerm-V1.9.5.bin) · [跨版本固件与资源对照表](build/README.md)
-- **V2.1 双板候选** · [验收报告](docs/V2.1.md) · [设计](docs/V2.1详细设计.md) · [硬件档案](docs/hardware/README.md) · [构建方法](CyberTerm/tools/README.md) · [统一路径迁移](docs/独立联网终端.md)。同一份应用按 `-Board Mono` 或 `-Board 4.2C` 独立编译。三色板已核分区，未写入 V2.1，未启用触控，禁止混刷。
+- **V2.1 双板候选** · [验收报告](docs/V2.1.md) · [设计](docs/V2.1详细设计.md) · [硬件档案](docs/hardware/README.md) · [构建方法](CyberTerm/tools/README.md) · [统一路径迁移](docs/独立联网终端.md)。同一份应用按 `-Board Mono` 或 `-Board 4.2C` 独立编译。两板支持按设备身份分别直连写入，未启用触控，禁止混刷。
 - **当前知识治理里程碑**：[V1.9.6 知识精炼与发展规划](docs/V1.9.6详细设计.md)（正式固件仍为 V1.9.5，零代码/镜像变动；详见 [V1.9.6 治理报告](docs/governance/v1.9.6/00-precheck-review.md)）
 - **核心入口**：[用户操作指南](docs/独立联网终端.md) · [首次运行与参与开发](CONTRIBUTING.md) · [项目知识总导航](docs/README.md) · [仓库结构与文件归属规范](docs/REPOSITORY_STRUCTURE.md) · [版本演进记录](docs/CHANGELOG.md)
 

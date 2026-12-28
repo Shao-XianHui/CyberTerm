@@ -31,7 +31,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 
 **V2.1 单机核验，2026-12-29。** 维护者指认并单独授权的这块 4.2C，USB 身份与既往直连记录一致。实读为 ESP32-S3 v0.2、16 MiB Flash，安全启动与 Flash 加密均关闭。原厂引导和分区与已有校验通过的原机恢复副本匹配。3072 B 分区表 SHA-256 为 `4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9`，与[厂商布局](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/factory/partitions.csv)一致。NVS 位于 0x9000，大小 0x6000，phy_init 位于 0xf000。唯一应用为 0x10000 的 8 MiB factory，后接 storage 和 model。
 
-本次授权只覆盖这台已核对身份的样机和 `9931ec6` 的 4.2C 候选。按维护者要求不另做固件备份。独立核对镜像目标、提交、摘要、容量、真实分区和启动布局后只写应用，复核写入区及前后区域摘要。禁止写入编译生成的引导、OTA 数据、分区表或合并包。此记录不开放通用三色刷写入口，其他设备须独立核验。
+本次授权只覆盖这台已核对身份的样机和 `9931ec6` 的 4.2C 候选。按维护者要求不另做固件备份。独立核对镜像目标、提交、摘要、容量、真实分区和启动布局后只写应用，复核写入区及前后区域摘要。禁止写入编译生成的引导、OTA 数据、分区表或合并包。本机纳入双板开发环境。其他设备须独立核验和授权。
 
 ## SDK、依赖与示例
 厂商 Arduino ESP32 3.3.12、ESP-IDF 6.0.2，01_lvgl 用 LVGL 9.5.0，仅供对照。第一方 Apache-2.0，第三方库和字体分别核对。
@@ -47,7 +47,7 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 .\cyberterm.ps1 Test
 ```
 
-应用位于 `.cyberterm/build/CyberTerm-4.2C/CyberTerm.ino.bin`。不带板型的 Build 和 Plan 仍指向黑白板。V2.1 支持成对离线候选归档，日常 Flash、FlashDirect 仍拒绝三色目标。
+应用位于 `.cyberterm/build/CyberTerm-4.2C/CyberTerm.ino.bin`。不带板型的 Build 和 Plan 仍指向黑白板。V2.1 支持成对离线候选归档，三色板使用独立登记的 `FlashDirect -Board 4.2C`，须匹配上述原厂引导和分区。X5 仍仅绑定 Mono。
 
 ### DSL 影响分析（DSL Impact）
 

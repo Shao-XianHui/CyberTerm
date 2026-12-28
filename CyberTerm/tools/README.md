@@ -2,7 +2,7 @@
 
 首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
 
-在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。V2.1 共用一套源码。Build 和 Plan 每次选一板，省略目标兼容 Mono。4.2C 只做离线构建、验证和成对候选归档。Test 和 SshTest 自动覆盖两板。
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。V2.1 共用一套源码。Build 和 Plan 每次选一板，省略目标兼容 Mono。两块板均支持独立的 FlashDirect。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
 
 | 命令 | 用途 | 操作范围 |
 |---|---|---|
@@ -21,7 +21,8 @@
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
 | `.\cyberterm.ps1 Flash -Board Mono` | 重新构建，通过 X5 更新应用区并做双向光标应答测试 | 写板端，临时暂停空闲的项目 getty |
-| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COM11` | 电脑直连安全写入当前已构建应用：1200 bps 自动进下载模式、只读校验分区表、仅写 `0x10000` 保留 NVS | 写直连板端（需先关闭 PuTTY） |
+| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx` | 黑白板，当前干净提交的本机应用，核验 app0 | 获授权后才可写板 |
+| `.\cyberterm.ps1 FlashDirect -Board 4.2C -Port COMy -Candidate -Version V2.1` | 三色板，指定原始归档候选，核验 factory | 获授权后才可写板 |
 | `.\cyberterm.ps1 Install` | 安装 udev 规则和 systemd 登录模板 | 修改 X5 系统配置，拒绝覆盖不同版本 |
 | `.\cyberterm.ps1 Capture` | 已确认画面适合拍摄时抓取一帧，允许 top、htop、vi、vim、vim.basic、nano、less | 摄像头及本地、X5 文件 |
 | `.\cyberterm.ps1 PairShots` | 要求前台运行 top，间隔至少四秒抓两张，分别核验 | 同上 |
@@ -51,7 +52,12 @@ foreach ($board in 'Mono','4.2C') {
 
 ## 更新次序
 
-以下仅限单独授权、已退出会话、确认可恢复的黑白板。Flash 和 FlashDirect 均要求显式 -Board Mono、干净且匹配的构建。X5 沿用可信绑定。直连前由维护者将与实物核对过的唯一 USB 序列号（12 个十六进制字符）私下登记在 `.cyberterm/mono-usb.txt`。不得自动学习或提交。首次打开及重枚举后均须匹配，缺失、歧义和板型不明均停止。无此条件时保持离线。
+仅在明确授权、用户退出活动会话、串口软件关闭、设备可恢复后操作。先用 Plan 核对每块板和哈希，上表端口是占位符。直连允许两板同时在场，逐块操作。板型、端口都必须显式给出。
+
+- 两板均可写当前干净提交的本机 Build，或显式用 `-Candidate -Version V2.1` 指定原始归档候选。后者须通过 CheckReleases、原始配套文件、应用逐字节及固件源码树一致性核验。不能用重编副本替换归档。
+- 维护者先将实物核对过的唯一 USB 序列号分别私下登记在 `.cyberterm/mono-usb.txt` 和 `.cyberterm/4.2c-usb.txt`，每份一个 12 位十六进制串。可只登记当前板，不能重复、自动学习或提交。重枚举后仍按同一身份复核，严禁依靠端口号猜测板型。
+- [direct.py](direct.py) 复核安全状态、芯片身份、16 MiB 容量、3072 B 实际分区表和启动条件。Mono 仅限已核验的 app0 选择，4.2C 仅限[已核验的原厂引导与 factory 布局](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)。仅写 0x10000 的应用，不覆盖引导、分区、NVS 或其他分区。失败先复查本机日志，不自动重试。编译时两板均按 3 MiB 评估预算。
+- X5 仅限已绑定的 Mono，使用 Flash -Board Mono。以下为 X5 操作顺序。
 
 1. 日常开发使用 Doctor、Test 或 Replay、Build。查看设备用 Status。看到 login、bash、top、vi 等前台进程时保留现有工作。让使用者保存文件并退出登录后再进行已授权的升级。
 2. 更新固件用 Flash。板端仅通过固定 USB 序列号 44:B1:76:A3:2C:08 对应的 by-id 路径定位，实际 ttyACM 编号可变。[烧写脚本](flash-x5.sh) 校验传输和板上 3072 字节分区表，只写 0x10000。不会擦除 NVS 或全盘重刷。临时屏蔽本实例，若原先空闲 getty 正在运行，成功后恢复。写入或 DSR 失败时不主动重启登录，检查日志和镜像再决定如何处理。不要在升级过程中开始登录或拔线。

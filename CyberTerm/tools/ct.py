@@ -1,4 +1,4 @@
-"""CyberTerm 4.2 workstation CLI. The 4.2C target is offline only."""
+"""CyberTerm 4.2 workstation CLI. X5 is bound to Mono. Both boards support registered USB."""
 import argparse
 import getpass
 import importlib.util
