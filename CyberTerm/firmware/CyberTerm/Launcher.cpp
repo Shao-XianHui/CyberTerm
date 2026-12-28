@@ -1,7 +1,5 @@
 #include "TextRenderer.h"
-#if CT_RLCD_42C
-#include "ST7306.h"
-#endif
+#include "Display.h"
 #include "src/services/I18n.h"
 #include "LauncherState.h"
 #include "src/modules/Accounts.h"
@@ -3929,10 +3927,7 @@ void poll(){
   if(pc)pcFeedback.poll(operationResult);
 }
 static void label(U8G2 *g,int y,const char *s,bool selected=false){
-#if CT_RLCD_42C
-  if(selected)CT::ST7306::ink->mark(8,y-15,6,21);
-#endif
-  if(selected){g->drawBox(8,y-15,384,21);g->setDrawColor(0);}
+  if(selected){CT::Display::listFocus(y);g->drawBox(8,y-15,384,21);g->setDrawColor(0);}
   g->setFont(selected?u8g2_font_8x13B_tf:u8g2_font_8x13_tf);
   CT::Text::draw(g,16,y,s,368);g->setDrawColor(1);
 }
@@ -4005,11 +4000,8 @@ static void information(U8G2 *g){
 }
 void draw(U8G2 *g){
   ensureList();
-#if CT_RLCD_42C
-  CT::ST7306::ink->clear();
-#endif
   char buf[112];
-  g->clearBuffer();g->setDrawColor(1);
+  CT::Display::clear(g);g->setDrawColor(1);
   if(page==Splash){splash(g);return;}
   if(page==StandbyPage){
     Standby::draw(g,stbStyle,Profiles::hasPin(),anySshActive(),wifiStatus(),inputStatus(),version);
@@ -4021,9 +4013,7 @@ void draw(U8G2 *g){
   }
   lastStats=millis();
   g->drawBox(0,0,400,26);g->setDrawColor(0);
-#if CT_RLCD_42C
-  if(confirmation(page))CT::ST7306::ink->mark(0,0,400,26);
-#endif
+  if(confirmation(page))CT::Display::confirmation();
   g->setFont(u8g2_font_8x13B_tf);
   const char *title=page==Home?CT_TEXT(Terminal):page==Info?CT_TEXT(SystemInfo):
     page==Settings?CT_TEXT(Settings):page==MoreSettings?CT_TEXT(More):page==LanguagePage?CT_TEXT(Language):page==PowerSettings?CT_TEXT(Power):
@@ -4042,9 +4032,7 @@ void draw(U8G2 *g){
     int bw=g->getStrWidth(bat);
     rightX-=bw+8;
     if(Battery::isLow()){
-#if CT_RLCD_42C
-      CT::ST7306::ink->mark(rightX,5,bw,16);
-#endif
+      CT::Display::lowBattery(rightX,bw);
       g->setDrawColor(0);g->drawBox(rightX-2,5,bw+4,16);
       g->setDrawColor(1);g->drawStr(rightX,18,bat);
       g->setDrawColor(0);
@@ -4109,10 +4097,7 @@ void draw(U8G2 *g){
       static constexpr const char *badges[]={"USB","Wi-Fi","REPL","F12"};
       for(int i=0;i<4;i++){
         int y=54+i*44;
-#if CT_RLCD_42C
-        if(selected==i)CT::ST7306::ink->mark(12,y,8,38);
-#endif
-        if(selected==i){g->drawBox(12,y,376,38);g->setDrawColor(0);}
+        if(selected==i){CT::Display::homeFocus(y);g->drawBox(12,y,376,38);g->setDrawColor(0);}
         else g->drawFrame(12,y,376,38);
         g->setFont(u8g2_font_10x20_tf);
         CT::Text::draw(g,28,y+26,items[i],254);

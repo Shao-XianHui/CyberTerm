@@ -47,6 +47,37 @@ bool pollKeyboard(KeySink){return false;}
 static void testRefresh(){
   Launcher::page=Launcher::Cable;
   render();
+  U8G2 probe;
+  for(int n:{250,251}){
+    CT::Display::Damage damage;
+    for(int r=0;r<5;++r)damage.row(r,0,50);
+    damage.row(5,0,n-250);
+    probe.areas.clear();probe.frames=0;
+    damage.submit(&probe,false);
+#if CT_RLCD_42C
+    assert(probe.frames==1 && probe.areas.empty());
+#else
+    assert(probe.frames==unsigned(n>250) && probe.areas.size()==(n>250?0:5));
+#endif
+  }
+#if CT_RLCD_42C
+  auto marked=[](int x,int y){
+    return CT::ST7306::ink->bits[x/8*304+299-y] & (1u<<(x%8));
+  };
+  CT::Display::clear(&probe);
+  CT::Display::homeFocus(54);
+  assert(marked(12,54) && !marked(20,54));
+  CT::Display::terminalBattery(true);assert(marked(320,1));
+  CT::Display::terminalBattery(false);assert(!marked(320,1));
+  CT::Display::clear(&probe);assert(!marked(12,54));
+  assert(CT::Display::cellInverse(0,12,16,Terminal::RedBg));
+  assert(marked(15,12));
+  assert(!CT::Display::cellInverse(0,12,16,Terminal::RedBg|Terminal::Reverse));
+  CT::Display::cellInverse(0,12,16,0);assert(!marked(15,12));
+  // Repaint after the independent mask test.
+  Launcher::page=Launcher::Home;render();
+  Launcher::page=Launcher::Cable;render();
+#endif
   auto frame=[](const std::string &s){
     if(!s.empty())term.receive(s.data(),s.size());
     cellReads=0;
