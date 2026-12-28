@@ -19,10 +19,13 @@ Set-Location CyberTerm-dev
 
 ~~~powershell
 .\cyberterm.ps1 Init -BuildOnly
-.\cyberterm.ps1 Build
+foreach ($board in 'Mono','4.2C') {
+    .\cyberterm.ps1 Build -Board $board -DefaultFeatures
+    .\cyberterm.ps1 Plan -Board $board
+}
 ~~~
 
-首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，本地应用位于 `.cyberterm/build/CyberTerm/CyberTerm.ino.bin`。同一源码重编哈希可能不同。不要覆盖根目录 `build/` 的历史镜像。
+首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，Mono 与 4.2C 的 `CyberTerm.ino.bin` 分别位于 `.cyberterm/build/CyberTerm/` 和 `.cyberterm/build/CyberTerm-4.2C/`。V2.1 只做[成对候选归档](skills/cyberterm/references/releases.md)，三色屏只允许离线验证。同一源码重编哈希可能不同。不要覆盖根目录 `build/` 的历史镜像。
 
 V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/config/Features.h.example` 纳入版本管理，首次 `Init` 或 `Build` 在本地缺失时自动复制为忽略文件 `Features.h`（绝不覆盖已有本地配置）。修改 `Features.h` 中的 `0/1` 开关即可裁剪 L2/L3 扩展；需要忽略本机配置按官方默认构建时使用 `.\cyberterm.ps1 Build -DefaultFeatures`，临时单次覆盖可使用 `-FeatureOverride CT_FEATURE_PING=0,CT_FEATURE_SCP=1`。
 
@@ -69,7 +72,7 @@ Get-FileHash $table
 
 确认写入校验通过，复位后应出现 CyberTerm 启动画面。没有蓝牙键盘时参考 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)，在首页按住 KEY 1–3 秒松开进入 `PC keys / COM`，F12 → 2 配网，首页 2 进入 SSH。回退旧版时注意 V1.9.5 草稿/带点别名降级限制，重新核对板型、端口和分区后重复本节。保留 NVS 意味着原配置仍可能存在。
 
-已编译本机候选版且确认直连端口后，也可使用 `.\cyberterm.ps1 FlashDirect -Port COMx`（自动 1200 bps 进下载模式、校验分区表、仅写 `0x10000` 保留 NVS）。`cyberterm.ps1 Flash` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
+以下工具只用于已授权的黑白板，要求当前干净提交及匹配的本机镜像。直连还须先[核实并私下登记设备身份](CyberTerm/tools/README.md)。直连使用 `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx`（自动 1200 bps 进下载模式、校验分区表、仅写 `0x10000` 保留 NVS）。`cyberterm.ps1 Flash -Board Mono` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
 
 ## 4. 修改、测试和提交
 

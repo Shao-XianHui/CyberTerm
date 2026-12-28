@@ -35,11 +35,13 @@ Get-Command "$env:SystemRoot\System32\curl.exe","$env:SystemRoot\System32\tar.ex
 
 ~~~powershell
 .\cyberterm.ps1 Doctor
-.\cyberterm.ps1 Build
-.\cyberterm.ps1 Plan
+foreach ($board in 'Mono','4.2C') {
+    .\cyberterm.ps1 Build -Board $board -DefaultFeatures
+    .\cyberterm.ps1 Plan -Board $board
+}
 ~~~
 
-Build 自动调用 Plan。成功时应有 `.cyberterm\build\CyberTerm\CyberTerm.ino.bin`、`CyberTerm.ino.partitions.bin` 和 `flash_args`，计划显示 `0x10000` 及 SHA-256。不要拿合并镜像覆盖应用分区。新编译的哈希可因版本或环境变化而不同，不得覆盖历史校验清单。对已初始化工作区，普通 pull 后先 Doctor；依赖或版本变化时再重跑相应 Init。
+Build 自动调用 Plan。两个[独立输出目录](../../../CyberTerm/tools/README.md)均应有 `CyberTerm.ino.bin`、配套 ELF 和 MAP、`CyberTerm.ino.partitions.bin`、`manifest.json` 和 `flash_args`，计划显示 `0x10000` 及 SHA-256。不要拿合并镜像覆盖应用分区。新编译的哈希可因版本或环境变化而不同，不得覆盖历史校验清单。对已初始化工作区，普通 pull 后先 Doctor；依赖或版本变化时再重跑相应 Init。
 
 ## 3. 下载来源和精确落点
 
