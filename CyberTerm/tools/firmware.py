@@ -110,7 +110,7 @@ def mono_port(ports, registered, request):
     wanted = serial(registered)
     check(re.fullmatch("[0-9A-F]{12}", wanted), "Invalid private Mono USB registration")
     found = [p.device.upper() for p in ports if p.vid == 0x303a and serial(p.serial_number)==wanted]
-    check(len(found)==1 and request in ("port:", "port:"+found[0]), "Missing or ambiguous Mono identity")
+    check(len(found)==1 and request.upper() in ("PORT:", "PORT:"+found[0]), "Missing or ambiguous Mono identity")
     return found[0]
 
 

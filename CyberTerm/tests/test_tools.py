@@ -125,6 +125,7 @@ class Tools(unittest.TestCase):
         p=SimpleNamespace(vid=0x303a,device="COM7",serial_number="01:02:03:04:05:06")
         serial="010203040506"
         self.assertEqual(firmware.mono_port([p],serial,"port:"),"COM7")
+        self.assertEqual(firmware.mono_port([p],serial,"port:com7"),"COM7")
         for ports, expected, requested in (([p,p],serial,"port:"),([],serial,"port:"),([p],serial,"port:COM8"),
                                            ([p],"000000000000","port:"),([p],"","port:")):
             self.assertRaises(RuntimeError,firmware.mono_port,ports,expected,requested)

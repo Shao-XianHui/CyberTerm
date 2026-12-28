@@ -111,9 +111,9 @@ static bool testV16(const std::string &name) {
     key(56, 0, '/');
     CHECK(scrollSearching);
     key(25, 0x02, 'V');
-    key(30, 0, '1');
-    key(55, 0, '.');
-    key(38, 0, '9');
+    // Type the active version's numeric part through the real HID path.
+    for (const char *p = CT_VERSION + 1; *p == '.' || (*p >= '0' && *p <= '9'); ++p)
+      key(*p == '.' ? 55 : *p == '0' ? 39 : 30 + (*p - '1'), 0, *p);
     key(40, 0, 0);
     CHECK(!scrollSearching && shellTerm->searchCount() > 0);
     // 'q' exits scrollback back to live shell.

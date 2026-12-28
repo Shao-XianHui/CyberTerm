@@ -180,5 +180,5 @@ if __name__ == "__main__":
             stage_pair(OUT, args.candidate, date.today())
         ct.check(check_table(OUT)[1] is not None, "Empty release table")
         print("OK: build/README.md and release images")
-    except (OSError, ValueError, RuntimeError, KeyError, StopIteration, subprocess.CalledProcessError) as exc:
+    except (OSError, ValueError, RuntimeError, IndexError, KeyError, StopIteration, subprocess.CalledProcessError) as exc:
         sys.exit(f"Release error: {exc}")

@@ -51,6 +51,7 @@ $partFile = Join-Path $logDir 'partitions.bin'
 & $esp --chip esp32s3 --port $loaderPort --before no-reset --after no-reset read-flash 0x8000 0xc00 $partFile 2>&1 | Tee-Object -FilePath (Join-Path $logDir 'layout.log')
 if ($LASTEXITCODE) {
     # Fallback for boards still running HWCDC where default RTS reset enters bootloader.
+    if ((Get-VerifiedMonoPort $loaderPort) -ne $loaderPort) { throw 'Device identity changed' }
     & $esp --chip esp32s3 --port $loaderPort --after no-reset read-flash 0x8000 0xc00 $partFile 2>&1 | Tee-Object -FilePath (Join-Path $logDir 'layout.log')
     if ($LASTEXITCODE) { throw "Failed reading partition table on $loaderPort" }
 }

@@ -1,7 +1,8 @@
-#include "Scp.h"
-#include "Vfs.h"
+#include "../config/FeaturesConfig.h"
 #if CT_FEATURE_SCP
 
+#include "Scp.h"
+#include "Vfs.h"
 #include "ObjectOps.h"
 #include "ConnectionTree.h"
 #include "../../Remote.h"
