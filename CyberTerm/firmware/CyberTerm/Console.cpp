@@ -1,12 +1,11 @@
 #include "TextRenderer.h"
+#include "Display.h"
 #include "src/services/I18n.h"
-#include "ST7305_U8g2.h"
 #include "Keyboard.h"
 #include "Terminal.h"
 #include "Launcher.h"
 #include "SerialKeys.h"
 
-static ST7305_U8g2 lcd(11,12,5,40,41);
 static U8G2 *g;
 static Terminal term;
 using DisplayRow = uint32_t[Terminal::cols];
@@ -15,7 +14,7 @@ static bool haveHost,dirty,barDirty,started;
 static uint32_t lastFrame;
 static uint8_t tx[128];
 static size_t sent,used;
-static constexpr uint8_t userKey=18; // Waveshare KEY, active low
+static constexpr uint8_t userKey=CT::Board::key; // active low
 static SerialKeys pcKeys;
 
 static void *allocate(size_t size,void*){return ps_calloc(1,size);}
@@ -25,7 +24,7 @@ static VTermAllocatorFunctions allocator={allocate,release};
 static void drawCell(int row,int col,uint32_t cell){
   if(!cell)return; // second half of a double-width glyph
   int x=8*col,y=12+row*16,w=(cell&Terminal::Wide)?16:8;
-  bool inv=bool(cell&Terminal::Reverse)^bool(cell&Terminal::Cursor);
+  const bool inv=CT::Display::cellInverse(x,y,w,cell);
   uint32_t cp=cell&Terminal::Glyph;
   g->setDrawColor(inv);
   g->drawBox(x,y,w,16);
@@ -52,14 +51,15 @@ static void render(){
   Terminal &active=view==Launcher::Usb?term:Launcher::shell();
   bool full=(view!=last) || (&active!=lastTerm);
   if(full){
-    memset(shown,0xff,Terminal::rows*sizeof(DisplayRow));g->clearBuffer();
+    memset(shown,0xff,Terminal::rows*sizeof(DisplayRow));
+    CT::Display::clear(g);
     barDirty=true;last=view;lastTerm=&active;
   }
   bool scrolling=active.inScrollMode();
   int cursor=scrolling?-1:active.cursor();
-  // Physical X is reversed relative to logical Y with U8G2_R1.
-  int left[Terminal::rows],right[Terminal::rows],span=0;
+  CT::Display::Damage damage;
   for(int r=0;r<Terminal::rows;r++){
+    int left=Terminal::cols,right=0;
     auto range=active.takeSpan(r);
     if(full)range.include(0,Terminal::cols);
     else if(previousCursor!=cursor){
@@ -69,20 +69,20 @@ static void render(){
         if(col>=0 && col<Terminal::cols)range.include(col,col+1);
       }
     }
-    left[r]=Terminal::cols;right[r]=0;
     for(int c=range.first;c<range.end;c++){
       uint32_t cell=scrolling?active.viewCell(r,c):active.cell(r,c);
       if(cell && cursor==r*Terminal::cols+c)cell|=Terminal::Cursor;
       if(shown[r][c]==cell)continue;
       shown[r][c]=cell;
       drawCell(r,c,cell);
-      if(c<left[r])left[r]=c;
-      right[r]=c+1;
+      if(c<left)left=c;
+      right=c+1;
     }
-    if(right[r])span+=right[r]-left[r];
+    damage.row(r,left,right);
   }
   previousCursor=cursor;
   if(barDirty){
+    CT::Display::terminalBattery(!scrolling && Launcher::batteryLow());
     g->setDrawColor(1);g->drawBox(0,0,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
     char sbuf[68];
@@ -106,14 +106,7 @@ static void render(){
     g->drawStr(364,10,Launcher::clockText());
     g->setDrawColor(1);
   }
-  if(span>250)g->sendBuffer();
-  else {
-    for(int r=0;r<Terminal::rows;r++)if(right[r]){
-      int first=(288-16*(r+1))/8;
-      g->updateDisplayArea(first,left[r],2,right[r]-left[r]);
-    }
-    if(barDirty)g->updateDisplayArea(36,0,2,50);
-  }
+  damage.submit(g,barDirty);
   dirty=barDirty=false;
   Launcher::frameSent();
   lastFrame=millis();
@@ -227,8 +220,9 @@ void startConsole(){
   Serial.begin(115200);
   Serial.setDebugOutput(false);
   Serial.setTxTimeoutMs(0);
-  if(!lcd.begin(0,U8G2_R1))return;
-  g=lcd.getU8g2();g->clearBuffer();g->setFontMode(1);
+  g=CT::Display::begin();
+  if(!g)return;
+  CT::Display::clear(g);g->setFontMode(1);
   if(psramFound() && ESP.getFreePsram()>=256*1024)
     shown=static_cast<DisplayRow*>(ps_calloc(Terminal::rows,sizeof(DisplayRow)));
   if(!shown){

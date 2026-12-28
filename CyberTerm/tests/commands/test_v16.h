@@ -57,16 +57,18 @@ static bool testV16(const std::string &name) {
     CHECK(shellScreenText().find(CT_VERSION " ") != std::string::npos);
 
     CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
+    CHECK(execShellLine("cd /connections").ok());
     CHECK(execShellLine("ls").ok());
     CHECK(shellScreenText().find("lab") != std::string::npos);
 
     CHECK(execShellLine("info").ok());
     CHECK(shellScreenText().find("Stack HWM:") != std::string::npos);
 
-    CHECK(execShellLine("sd cyberterm/notes").ok());
+    CHECK(execShellLine("cd /mnt/sd/cyberterm/notes").ok());
+    CHECK(execShellLine("ls").ok());
     CHECK(shellScreenText().find("a.txt") != std::string::npos);
 
-    CHECK(execShellLine("view notes/a.txt").ok());
+    CHECK(execShellLine("view a.txt").ok());
     CHECK(shellScreenText().find("hello-repl") != std::string::npos);
 
     // Unknown command prints ERR and stays in shell.
@@ -109,9 +111,9 @@ static bool testV16(const std::string &name) {
     key(56, 0, '/');
     CHECK(scrollSearching);
     key(25, 0x02, 'V');
-    key(30, 0, '1');
-    key(55, 0, '.');
-    key(38, 0, '9');
+    // Type the active version's numeric part through the real HID path.
+    for (const char *p = CT_VERSION + 1; *p == '.' || (*p >= '0' && *p <= '9'); ++p)
+      key(*p == '.' ? 55 : *p == '0' ? 39 : 30 + (*p - '1'), 0, *p);
     key(40, 0, 0);
     CHECK(!scrollSearching && shellTerm->searchCount() > 0);
     // 'q' exits scrollback back to live shell.
@@ -208,13 +210,13 @@ static bool testV16(const std::string &name) {
   } else if (name == "sdrm") {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/old.txt", "bye");
-    auto r = execCommand("sdrm notes/old.txt");
+    auto r = execCommand("rm /mnt/sd/cyberterm/notes/old.txt");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     // Cancel preserves file.
     key(17, 0, 'n');
     CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 1);
     // Confirm removes file.
-    r = execCommand("sdrm notes/old.txt");
+    r = execCommand("rm /mnt/sd/cyberterm/notes/old.txt");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
     CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 0);
@@ -222,16 +224,17 @@ static bool testV16(const std::string &name) {
     sdSetupHome();
     CT::Storage::simMkdir("cyberterm/empty");
     CT::Storage::simPut("cyberterm/nonempty/a.txt", "keep");
-    run("sdrm", Status::Invalid);
-    run("sdrm ../escape", Status::Invalid);
-    run("sdrm missing.txt", Status::Failed);
+    run("sdrm", Status::Denied);
+    run("sdrm ../escape", Status::Denied);
+    run("sdrm missing.txt", Status::Denied);
+    run("rm /mnt/sd/missing.txt", Status::Failed);
     // Non-empty directory must NOT be deleted.
-    auto r = execCommand("sdrm /cyberterm/nonempty");
+    auto r = execCommand("rm /mnt/sd/cyberterm/nonempty");
     CHECK(r.status == Status::Failed && page == Home);
     CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/nonempty") == 1);
     CHECK(strstr(hint, "not empty") != nullptr);
     // Empty directory can be deleted.
-    r = execCommand("sdrm /cyberterm/empty");
+    r = execCommand("rm /mnt/sd/cyberterm/empty");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
     CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/empty") == 0);

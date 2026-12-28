@@ -2,6 +2,7 @@
 #include "../config/FeaturesConfig.h"
 #include "../command/Engine.h"
 #include "Storage.h"
+#include "ConnectionTree.h"
 #include "../../Profiles.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -32,7 +33,7 @@ struct Spec {
   int accountIndex = -1;
   char localPath[Storage::MaxPath]{};
   char remotePath[MaxRemotePath]{};
-  char remoteLabel[129]{};
+  char remoteLabel[Tree::Path+13]{};
 };
 
 struct Progress {
@@ -51,7 +52,7 @@ struct Summary {
   char cleanupNote[Storage::MaxPath*2+48]{};
 };
 
-Result parseArgs(const char *args, const char *sdDir, int ctDir, Spec &out);
+Result parseArgs(const char *args, const char *cwd, Spec &out);
 State state();
 bool active();
 Result start(const Spec &spec, bool overwriteConfirmed, bool wifiOnline,

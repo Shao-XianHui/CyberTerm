@@ -1,3 +1,5 @@
+#include "src/config/Board.h"
+#if CT_RLCD_MONO
 #include "ST7305_U8g2.h"
 
 #define SPI_CLK 24000000
@@ -274,3 +276,4 @@ void ST7305_U8g2::fullInit()
   _cmd(0x38);
   _cmd(0x29);
 }
+#endif

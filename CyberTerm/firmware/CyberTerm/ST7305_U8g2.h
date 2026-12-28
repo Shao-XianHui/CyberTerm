@@ -23,7 +23,7 @@ private:
   static uint8_t u8x8_byte_custom(u8x8_t *u8x8, uint8_t msg, uint8_t arg_int, void *arg_ptr);
 
 public:
-  ST7305_U8g2(int sck = 11, int mosi = 12, int dc = 5, int cs = 40, int rst = 41);
+  ST7305_U8g2(int sck, int mosi, int dc, int cs, int rst);
   ~ST7305_U8g2();
 
   // tile_buf_height 0 means full-buffer mode, about 15 KB RAM for 300x400.

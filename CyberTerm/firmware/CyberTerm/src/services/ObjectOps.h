@@ -26,7 +26,7 @@ inline Result result(S::Error e){
 }
 // A single unquoted legacy path may contain spaces. Two operands require
 // explicit quotes around spaces. Do not interpret escapes in ordinary paths.
-inline bool operand(const char *&s,Path &out,bool pair){
+template<size_t N> inline bool operand(const char *&s,char (&out)[N],bool pair){
   while(*s==' ')++s;
   bool quoted=*s=='"';
   if(quoted)++s;
@@ -44,7 +44,7 @@ inline bool operand(const char *&s,Path &out,bool pair){
   while(*s==' ')++s;
   return n>0;
 }
-inline bool parse(const char *s,Path &a,Path *b=nullptr){
+template<size_t N> inline bool parse(const char *s,char (&a)[N],char (*b)[N]=nullptr){
   return operand(s,a,b) && (!b || operand(s,*b,true)) && !*s;
 }
 inline bool trailing(const char *s){return *s && s[strlen(s)-1]=='/';}

@@ -270,7 +270,7 @@ static bool testV194(const string &name) {
     // Must be in SD domain; CT domain rejected.
     page = Home;
     run("shell");
-    CHECK(execShellLine("scp hello.txt prod:/tmp/hello.txt").status == Status::Denied);
+    CHECK(execShellLine("scp hello.txt prod:/tmp/hello.txt").status == Status::Invalid);
 
     // Switch to SD domain.
     CHECK(execShellLine("sd").ok());

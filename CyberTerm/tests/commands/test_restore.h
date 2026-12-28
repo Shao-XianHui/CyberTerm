@@ -45,7 +45,7 @@ static bool testRestore(const string &name){
   auto &db=Profiles::db;
   auto &identity=Profiles::nameDb;
   if(name=="backup.compat"){
-    sdSetupHome();saveAccount("old");run("mkdir dir");run("cd dir");run("hostname Keep");
+    sdSetupHome();saveAccount("old");run("cd /connections");run("mkdir dir");run("cd dir");run("hostname Keep");
     const auto before=db.bytes;
     auto &file=CT::Storage::sim().files[p];
     for(int i=1;i<=3;i++){
@@ -67,7 +67,7 @@ static bool testRestore(const string &name){
     CHECK(!Profiles::ready && Profiles::hasPin() && !Profiles::verifyPin("1234"));
   }else if(name=="backup.power"){
     sdSetupHome();saveAccount("work","alice");saveAccount("home","bob");
-    run("mkdir team");run("mv work team");run("set sound");run("set language=zh_CN");
+    run("cd /connections");run("mkdir team");run("mv work team");run("set sound");run("set language=zh_CN");
     CHECK(Profiles::savePin("1234"));
     CHECK(B::save(p,version,0,"fixture")==R::Ok);
     CHECK(B::save(p,version,0,"other")==R::StorageErr);

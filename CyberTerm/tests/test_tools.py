@@ -8,6 +8,29 @@ import io
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import ct
+import firmware
+import direct
+import release
+import json
+import struct
+from datetime import date
+from types import SimpleNamespace
+
+
+def sample(board="Mono", commit="a"*40, extra=b"", flags="10", version="V2.1", padding=0):
+    data = bytearray(512 + padding)
+    data[0:2] = bytes([233,1])
+    data[12], data[23] = 9,1
+    struct.pack_into("<II", data, 24, 0x3c000020, 472 + padding)
+    data[32:36] = bytes.fromhex("3254cdab")
+    data[176:208] = bytes.fromhex(ct.digest(b"elf"))
+    tag = f"CTFW1|{version}|{board}|{commit}|0|{flags}".encode()+b"\0"+extra
+    data[224:224+len(tag)] = tag
+    checksum=0xef
+    for value in data[32:504+padding]:
+        checksum ^= value
+    data[-1] = checksum
+    return bytes(data)+bytes.fromhex(ct.digest(data))
 
 
 class Tools(unittest.TestCase):
@@ -27,6 +50,14 @@ class Tools(unittest.TestCase):
         self.assertIn(ct.digest(b"test"), plan)
         self.assertNotIn(ct.ID, plan)
         self.assertNotIn(ct.HOST, plan)
+
+    def test_tricolor_plan_is_offline(self):
+        with patch.object(ct, "application", return_value=b"test") as read, patch("sys.stdout", new_callable=io.StringIO) as output:
+            ct.main("plan-4.2c")
+        read.assert_called_once_with(ct.BUILD_42C, tricolor=True)
+        self.assertNotEqual(ct.BUILD_42C,ct.BUILD)
+        self.assertIn("ST7306",output.getvalue())
+        self.assertNotIn(ct.ID,output.getvalue())
 
     def test_checkout_without_private_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,25 +91,247 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             part=root/"CyberTerm.ino.partitions.bin"
-            part.write_bytes(b"p")
+            part.write_bytes(bytes(3072))
             args=root/"flash_args"
             args.write_text("0x10000 CyberTerm.ino.bin")
             img=root/"CyberTerm.ino.bin"
-            data=bytearray(64)
-            data[0]=233
-            data[12]=9
-            img.write_bytes(data)
-            with patch.object(ct,"PARTITION",ct.digest(b"p")):
-                self.assertEqual(ct.application(root),data)
-                part.write_bytes(b"changed")
-                with self.assertRaises(RuntimeError):ct.application(root)
-                part.write_bytes(b"p")
-                args.write_text("0x0 CyberTerm.ino.merged.bin")
-                with self.assertRaises(RuntimeError):ct.application(root)
+            img.write_bytes(sample(extra=b"ST7306"))
+            (root/"CyberTerm.ino.elf").write_bytes(b"elf")
+            (root/"CyberTerm.ino.map").write_bytes(b"map")
+            (root/"build.options.json").write_text(json.dumps({
+                "fqbn": firmware.config("Mono")["fqbn"],
+                "customBuildProperties":"flags=-DCT_RLCD_MONO=1 -DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_DIRTY=0 -DCT_GIT_REV="+"a"*40}))
+            with patch.object(firmware,"PARTITION",ct.digest(bytes(3072))):
+                _, meta=firmware.inspect(root,"Mono")
+                self.assertRaises(OSError,ct.application,root)
+                (root/"manifest.json").write_text(json.dumps(dict(meta,cli="cli",core="3.3.12",platform="platform")))
+                self.assertEqual(ct.application(root),img.read_bytes())
+                self.assertRaises(RuntimeError,ct.application,root,tricolor=True)
+                with patch.object(firmware,"revision",return_value=("a"*40,True)):
+                    self.assertRaises(RuntimeError,ct.application,root,current=True)
+                with patch.object(firmware,"revision",return_value=("b"*40,False)):
+                    self.assertRaises(RuntimeError,ct.application,root,current=True)
+                args.write_text("0x0 CyberTerm.ino.bin")
+                self.assertRaisesRegex(RuntimeError,"offset",firmware.inspect,root,"Mono")
                 args.write_text("0x10000 CyberTerm.ino.bin")
-                data[12]=0
-                img.write_bytes(data)
-                with self.assertRaises(RuntimeError):ct.application(root)
+                (root/"CyberTerm.ino.elf").write_bytes(b"unrelated")
+                self.assertRaisesRegex(RuntimeError,"ELF",firmware.inspect,root,"Mono")
+                (root/"CyberTerm.ino.elf").write_bytes(b"elf")
+                for file in (img,part,args,root/"CyberTerm.ino.elf",root/"CyberTerm.ino.map",root/"build.options.json"):
+                    original=file.read_bytes()
+                    file.write_bytes(original+b" ")
+                    self.assertRaises(RuntimeError,ct.application,root)
+                    file.write_bytes(original)
+
+    def test_target_identity(self):
+        self.assertEqual(firmware.identity(sample("4.2C"),"4.2C")["board"],"4.2C")
+        for bad in (sample("4.2C"), sample("invalid"), sample(extra=firmware.TAG), sample()[:-2], b"ST7306"):
+            self.assertRaises(RuntimeError,firmware.identity,bad,"Mono")
+        self.assertRaises(RuntimeError,ct.main,"flash")
+        self.assertRaises(RuntimeError,ct.main,"flash","4.2C")
+
+    def test_registered_port(self):
+        p=SimpleNamespace(vid=0x303a,device="COM7",serial_number="01:02:03:04:05:06")
+        serial="010203040506"
+        self.assertEqual(direct.usb_port([p],serial,""),"COM7")
+        self.assertEqual(direct.usb_port([p],serial,"com7"),"COM7")
+        for ports, expected, requested in (([p,p],serial,""),([],serial,""),([p],serial,"COM8"),
+                                           ([p],"000000000000",""),([p],"","")):
+            self.assertRaises(RuntimeError,direct.usb_port,ports,expected,requested)
+
+    def test_usb_layouts(self):
+        mono, color = b"M"*3072, b"C"*3072
+        factory = b"F"*32768
+        ota = bytearray(8192)
+        ota[0]=1
+        ota[24:32]=bytes.fromhex("ffffffff9a984347")
+        ota[4120:4128]=b"\xff"*8
+        with patch.object(firmware,"PARTITION",ct.digest(mono)), \
+             patch.object(direct,"FACTORY_TABLE",ct.digest(color)), \
+             patch.object(direct,"FACTORY_BOOT",ct.digest(factory)):
+            self.assertEqual(direct.layout("Mono",mono,ota),"app0")
+            self.assertEqual(direct.layout("4.2C",color,factory),"factory")
+            for args in (("Mono",color,ota),("4.2C",mono,factory),("4.2C",color,factory[:-1]),
+                         ("Mono",mono,bytes(8192)),("4.2C",color[:-1],factory)):
+                self.assertRaises(RuntimeError,direct.layout,*args)
+
+    def test_usb_security(self):
+        text="ESP32-S3\nMAC: 01:02:03:04:05:06\nSecure Boot: Disabled\nFlash Encryption: Disabled\nFlags: 0x00000000"
+        direct.security(text,"010203040506")
+        self.assertRaises(RuntimeError,direct.security,text,"010203040507")
+        for field in ("Secure Boot","Flash Encryption","MAC","ESP32-S3","Flags"):
+            self.assertRaises(RuntimeError,direct.security,text.replace(field,"other"),"010203040506")
+
+    def test_usb_registration(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(firmware,"LOCAL",Path(tmp)):
+            self.assertRaises(OSError,direct.registration,"4.2C")
+            for path in direct.REGISTRATION.values():
+                (Path(tmp)/path).write_text("01:02:03:04:05:06")
+            self.assertRaises(RuntimeError,direct.registration,"4.2C")
+            (Path(tmp)/"4.2c-usb.txt").write_text("112233445566")
+            self.assertEqual(direct.registration("4.2C"),"112233445566")
+            self.assertEqual(direct.registration("Mono"),"010203040506")
+
+    def test_archived_candidate(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(release,"OUT",Path(tmp)), \
+             patch.object(release,"check_table"), patch.object(firmware,"verified") as verify, \
+             patch.object(firmware,"revision",return_value=("b"*40,False)), \
+             patch.object(direct.subprocess,"run") as git:
+            git.return_value.returncode=0
+            app=sample("4.2C")
+            verify.return_value=app,firmware.identity(app,"4.2C")
+            image=Path(tmp)/"CyberTerm-V2.1-4.2C.bin"
+            image.write_bytes(app)
+            self.assertEqual(direct.source("4.2C","V2.1"),app)
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.2")
+            git.return_value.returncode=1
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.1")
+            git.return_value.returncode=0
+            image.write_bytes(sample())
+            self.assertRaises(RuntimeError,direct.source,"4.2C","V2.1")
+            direct.source("4.2C",None)
+            self.assertTrue(verify.call_args.kwargs["current"])
+
+    def test_direct_lifecycle(self):
+        import types
+        serial=MagicMock()
+        modules={"serial":serial,"serial.tools":serial.tools,"serial.tools.list_ports":serial.tools.list_ports}
+        port=SimpleNamespace(vid=0x303a,device="COM9",serial_number="01:02:03:04:05:06")
+        serial.tools.list_ports.comports.return_value=[port]
+        table=b"C"*3072
+        boot=b"B"*32768
+        app=sample("4.2C")
+        trace=[]
+        def tool(cmd,**kwargs):
+            action=cmd[cmd.index("--after")+2]
+            trace.append(action)
+            out=b""
+            if action=="get-security-info":
+                out=b"ESP32-S3\nMAC: 01:02:03:04:05:06\nSecure Boot: Disabled\nFlash Encryption: Disabled\nFlags: 0x00000000"
+            elif action=="flash-id":
+                out=b"Detected flash size: 16MB"
+            elif action=="read-flash":
+                offset=int(cmd[-3],16)
+                size=int(cmd[-2],16)
+                self.assertLessEqual(size,1024)
+                Path(cmd[-1]).write_bytes((boot+table)[offset:offset+size])
+            elif action in ("write-flash","verify-flash"):
+                self.assertEqual(cmd[-2],"0x10000")
+                self.assertEqual(Path(cmd[-1]).read_bytes(),app)
+                out=b"Hash of data verified."
+            else:
+                self.fail(action)
+            return types.SimpleNamespace(returncode=0,stdout=out)
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(sys.modules,modules), \
+             patch.object(firmware,"LOCAL",Path(tmp)),patch.object(direct,"source",return_value=app), \
+             patch.object(direct.time,"sleep"),patch.object(direct.subprocess,"run",side_effect=tool), \
+             patch.object(direct,"FACTORY_BOOT",ct.digest(boot)),patch("sys.stdout",new_callable=io.StringIO):
+            esp=Path(tmp)/"data/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
+            esp.parent.mkdir(parents=True)
+            esp.touch()
+            (Path(tmp)/"4.2c-usb.txt").write_text(port.serial_number)
+            self.assertRaises(RuntimeError,direct.deploy,"4.2C","COM8")
+            serial.Serial.assert_not_called()
+            self.assertRaisesRegex(RuntimeError,"partition",direct.deploy,"4.2C","COM9")
+            self.assertNotIn("write-flash",trace)
+            with patch.object(direct,"FACTORY_TABLE",ct.digest(table)):
+                direct.deploy("4.2C","COM9")
+            self.assertEqual(trace[-2:],["write-flash","verify-flash"])
+            self.assertEqual(trace.count("write-flash"),1)
+
+    def test_candidate_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"build"
+            root.mkdir()
+            table=root/"README.md"
+            old="|---|\n"+release.END+"\n"
+            table.write_text(old)
+            def verified(directory,board,current):
+                self.assertTrue(current)
+                return sample(board),{"features":{"CT_FEATURE_PING":1,"CT_FEATURE_SCP":0}}
+            day=date(2026,12,28)
+            with patch.object(firmware,"verified",side_effect=verified),patch.object(release,"build_metrics",return_value=(400,50)):
+                with patch.object(Path,"replace",side_effect=OSError("busy")):
+                    self.assertRaises(OSError,release.stage_pair,root,"V2.1",day)
+                self.assertEqual(list(root.glob("*.bin")),[])
+                self.assertEqual(table.read_text(),old)
+                release.stage_pair(root,"V2.1",day)
+                release.check_table(root)
+                self.assertRaises(RuntimeError,release.stage_pair,root,"V2.1.0",day)
+            color=root/"CyberTerm-V2.1-4.2C.bin"
+            color.write_bytes(sample("4.2C",flags="11"))
+            self.assertRaisesRegex(RuntimeError,"companion",release.check_table,root)
+            color.write_bytes(sample("Mono"))
+            self.assertRaisesRegex(RuntimeError,"target mismatch",release.check_table,root)
+            color.write_bytes(sample("4.2C","b"*40))
+            self.assertRaises(RuntimeError,release.check_table,root)
+            color.unlink()
+            self.assertRaises(OSError,release.check_table,root)
+
+    def test_publish_accepted_pair(self):
+        day = date(2026,12,29)
+        def pair(board, version="V2.1", padding=0):
+            app = sample(board, version=version, padding=padding)
+            return app, firmware.identity(app, board)
+        builds = {"Mono": pair("Mono"), "4.2C": pair("4.2C", padding=16)}
+        metrics = {"Mono": (400,50), "4.2C": (410,60)}
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(firmware, "verified", side_effect=lambda directory, board, **kw: builds[board]), \
+             patch.object(release, "build_metrics", side_effect=lambda app, board: metrics[board]), \
+             patch.object(release, "check_source") as source:
+            root = Path(tmp)/"build"
+            root.mkdir()
+            table = root/"README.md"
+            table.write_text("|---|\n"+release.END+"\nnotes\n", encoding="utf-8")
+            publish = lambda: release.publish_pair(root, "V2.1", day)
+            self.assertRaises(RuntimeError, publish)
+            release.stage_pair(root, "V2.1", day)
+            original = table.read_text(encoding="utf-8")
+            self.assertRaises(RuntimeError, release.check_table, root, require_published=True)
+            self.assertRaises(RuntimeError, release.publish_pair, root, "V2.2", day)
+            table.write_text(original.replace("候选","正式",1), encoding="utf-8")
+            self.assertRaisesRegex(RuntimeError, "companion", publish)
+            table.write_text(original, encoding="utf-8")
+            metrics["4.2C"] = (410,61)
+            self.assertRaisesRegex(RuntimeError, "ELF resources", publish)
+            metrics["4.2C"] = (410,60)
+            builds["4.2C"] = pair("4.2C")
+            self.assertRaisesRegex(RuntimeError, "Original build", publish)
+            builds["4.2C"] = pair("4.2C", padding=16)
+            with patch.object(Path,"replace",side_effect=OSError):
+                self.assertRaises(OSError, publish)
+            self.assertEqual(table.read_text(encoding="utf-8"), original)
+            publish()
+            source.assert_called_with("a"*40)
+            doc, _, sizes = release.check_table(root, require_published=True)
+            self.assertEqual(sizes, {"Mono":544,"4.2C":560})
+            self.assertIn("8,388,048", doc)
+            self.assertIn("| 400 | 50 |", doc)
+            self.assertIn("| 410 | 60 |", doc)
+            self.assertEqual(doc.count(") 正式 "), 2)
+            self.assertTrue(doc.endswith("\nnotes\n"))
+            self.assertRaises(RuntimeError, publish)
+            for board, (app, _) in builds.items():
+                self.assertEqual((root/f"CyberTerm-V2.1-{board}.bin").read_bytes(), app)
+            builds.update({"Mono": pair("Mono","V2.2",16), "4.2C": pair("4.2C","V2.2")})
+            release.stage_pair(root, "V2.2", day)
+            release.publish_pair(root, "V2.2", day)
+            doc, _, _ = release.check_table(root, require_published=True)
+            self.assertIn("| 560 | +16 |", doc)
+            self.assertIn("| 544 | -16 |", doc)
+
+    def test_candidate_rejects_nondefault_before_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            table=root/"README.md"
+            old="|---|\n"+release.END+"\n"
+            table.write_text(old)
+            pair=sample(flags="00"),{"features":{"CT_FEATURE_PING":0,"CT_FEATURE_SCP":0}}
+            with patch.object(firmware,"verified",return_value=pair),patch.object(release,"build_metrics") as metrics:
+                self.assertRaisesRegex(RuntimeError,"default features",release.stage_pair,root,"V2.1",date.today())
+                metrics.assert_not_called()
+            self.assertEqual(list(root.glob("*.bin")),[])
+            self.assertEqual(table.read_text(),old)
 
     def test_active_session(self):
         for procs in (["login","bash"],["vi"],["agetty","bash"],["top"]):

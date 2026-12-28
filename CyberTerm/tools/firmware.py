@@ -1,0 +1,146 @@
+"""Offline checks shared by compile, plan, release and device operations."""
+import argparse
+from functools import reduce
+import hashlib
+import json
+from operator import xor
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[2]
+LOCAL = ROOT / ".cyberterm"
+APP = 3 * 1024**2
+PARTITION = "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9"
+STEM = "CyberTerm.ino."
+TARGETS = {
+    "Mono": ("CyberTerm", "CT_RLCD_MONO", "FlashSize=16M,PSRAM=opi,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB"),
+    "4.2C": ("CyberTerm-4.2C", "CT_RLCD_42C", "FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi"),
+}
+TAG = b"CTFW1|"
+IDENTITY = re.compile(rb"CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])\x00")
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def config(board):
+    directory, flag, options = TARGETS[board]
+    return dict(directory=directory, flag=flag,
+                fqbn="esp32:esp32:esp32s3:" + options + ",USBMode=default,CDCOnBoot=cdc")
+
+
+def folder(board):
+    return LOCAL / "build" / TARGETS[board][0]
+
+
+def revision():
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(ROOT), *args], stderr=subprocess.DEVNULL).strip()
+    try:
+        return git("rev-parse", "HEAD").decode(), bool(git("status", "--porcelain"))
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown", True
+
+
+def identity(app, board):
+    """Read only a complete tag in the application's mapped DROM segment."""
+    check(208 < len(app) <= APP and app[0] == 0xe9 and 0 < app[1] <= 16
+          and app[12:14] == b"\x09\x00" and app[23] == 1
+          and app[32:36] == b"\x32\x54\xcd\xab", "Not an ESP32-S3 application")
+    check(hashlib.sha256(app[:-32]).digest() == app[-32:], "Bad application SHA256")
+    offset, checksum = 24, 0xef
+    for index in range(app[1]):
+        check(offset+8 <= len(app)-32, "Truncated segment")
+        address, size = struct.unpack_from("<II", app, offset)
+        offset += 8
+        check(offset+size <= len(app)-32, "Bad segment length")
+        data = app[offset:offset+size]
+        checksum = reduce(xor, data, checksum)
+        if index == 0:
+            check(0x3c000000 <= address < 0x3e000000, "Missing DROM")
+            match = IDENTITY.search(data)
+        offset += size
+    check((offset | 15) == len(app)-33 and app[-33] == checksum, "Bad segment checksum")
+    check(match and app.count(TAG) == 1, "Missing, malformed or duplicate firmware identity")
+    version, actual, commit, dirty, ping, scp = [s.decode() for s in match.groups()]
+    check(actual == board, "Firmware target mismatch")
+    return dict(board=actual, version=version, commit=commit, dirty=dirty=="1",
+                features={"CT_FEATURE_PING": int(ping), "CT_FEATURE_SCP": int(scp)})
+
+
+def inspect(directory, board):
+    app = (directory / (STEM+"bin")).read_bytes()
+    meta = identity(app, board)
+    opts = json.loads((directory/"build.options.json").read_text(encoding="utf8"))
+    target = config(board)
+    check(opts["fqbn"] == target["fqbn"], "Unexpected board FQBN")
+    flags = opts["customBuildProperties"].split("=", 1)[1].split()
+    check([f for f in flags if f.startswith("-DCT_RLCD_")] == ["-D"+target["flag"]+"=1"]
+          and "-DCT_GIT_REV="+meta["commit"] in flags
+          and "-DCT_GIT_DIRTY="+str(int(meta["dirty"])) in flags
+          and "-DCT_USE_RESOLVED_FEATURES=1" in flags, "Build flags mismatch")
+    args = (directory/"flash_args").read_text().split()
+    check(args[-2:] == ["0x10000", STEM+"bin"], "Unexpected app offset or file")
+    part = (directory/(STEM+"partitions.bin")).read_bytes()
+    check(len(part)==3072 and digest(part)==PARTITION, "Unexpected partition layout")
+    elf = digest((directory/(STEM+"elf")).read_bytes())
+    check(app[176:208].hex()==elf, "ELF and image differ")
+    meta.update(fqbn=opts["fqbn"], offset=0x10000, capacity=APP, partition=PARTITION,
+                size=len(app), bin=digest(app), elf=elf, map=digest((directory/(STEM+"map")).read_bytes()),
+                options=digest((directory/"build.options.json").read_bytes()),
+                flash_args=digest((directory/"flash_args").read_bytes()))
+    return app, meta
+
+
+def seal(board, cli):
+    import features  # The X5 image check runs without the host feature resolver.
+    directory = folder(board)
+    _, meta = inspect(directory, board)
+    check((meta["commit"], meta["dirty"]) == revision(), "Source changed during build")
+    resolved = features.RESOLVED_PATH.read_text(encoding="utf8")
+    for key, value in meta["features"].items():
+        check(f"#define {key} {value}" in resolved.splitlines(), "Resolved features differ from image")
+    core = LOCAL/"data/packages/esp32/hardware/esp32/3.3.12/platform.txt"
+    check(core.is_file(), "Missing ESP32 platform")
+    meta.update(cli=cli, core="3.3.12", platform=digest(core.read_bytes()))
+    tmp = directory/"manifest.tmp"
+    tmp.write_text(json.dumps(meta, indent=2, sort_keys=True)+"\n", encoding="utf8")
+    tmp.replace(directory/"manifest.json")
+
+
+def verified(directory, board, *, current=False):
+    app, meta = inspect(directory, board)
+    record = json.loads((directory/"manifest.json").read_text(encoding="utf8"))
+    check(all(record.get(k)==v for k,v in meta.items()), "Stale or mixed build artifacts")
+    check(record.get("cli") and record.get("core")=="3.3.12" and record.get("platform"),
+          "Incomplete toolchain record")
+    if current:
+        check(not meta["dirty"] and meta["commit"]!="unknown" and revision()==(meta["commit"],False),
+              "Requires current clean source and a matching clean build")
+    return app, record
+
+
+if __name__=="__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["config","seal"])
+    parser.add_argument("board", choices=TARGETS)
+    parser.add_argument("--cli")
+    args = parser.parse_args()
+    try:
+        if args.action=="config":
+            print(json.dumps(config(args.board)))
+        elif args.action=="seal":
+            check(args.cli, "Arduino CLI version required")
+            seal(args.board, args.cli)
+    except (OSError, KeyError, ValueError, IndexError, RuntimeError) as exc:
+        sys.exit(f"Firmware check failed: {exc}")

@@ -48,7 +48,6 @@ using CommandField=InputField<CT::CommandLimit+1>;
 inline CommandField cmdField;
 inline Field searchField,alias;
 inline int ctDir;
-inline CT::Namespace shellDomain=CT::Namespace::CT;
 inline int cmdHistPos=-1,helpScroll;
 inline Terminal *localTerm;
 inline uint8_t idleMin=5,stbStyle=0;

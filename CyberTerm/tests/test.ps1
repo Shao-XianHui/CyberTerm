@@ -24,14 +24,27 @@ try {
         [Environment]::SetEnvironmentVariable($key,"$drive\")
     }
     $sources=(Get-ChildItem "$src\*.c").FullName
+    foreach ($flags in @('', '-DCT_RLCD_MONO=0', '-DCT_RLCD_42C=2', '-DCT_RLCD_MONO=1 -DCT_RLCD_42C=1')) {
+        $defines=@($flags.Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+        $errors = '#include "src/config/Board.h"' | & g++.exe -std=c++17 -x c++ -fsyntax-only '-I../../../CyberTerm/firmware/CyberTerm' @defines - 2>&1
+        if (!$LASTEXITCODE -or "$errors" -notmatch 'error: #error') { throw "Missing board guard: $flags / $errors" }
+    }
+    Write-Output 'PASS missing, invalid and conflicting hardware targets rejected'
     & gcc.exe -std=gnu99 -Wno-attributes -O2 -c @sources
     if ($LASTEXITCODE) { throw 'C compilation failed' }
     $objects=$sources | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_)+'.o' }
-    & g++.exe -std=c++17 -O2 "$PSScriptRoot\console_test.cpp" @objects -o console_test.exe
+    & g++.exe -std=c++17 -O2 -DCT_RLCD_MONO=1 "$PSScriptRoot\console_test.cpp" @objects -o console_test.exe
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & .\console_test.exe
     if ($LASTEXITCODE) { throw 'Test failed' }
-    & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects
+    & g++.exe -std=c++17 -O2 -DCT_RLCD_42C=1 "$PSScriptRoot\st7306_test.cpp" @objects -o st7306_test.exe
+    if ($LASTEXITCODE) { throw 'ST7306 test build failed' }
+    & .\st7306_test.exe
+    if ($LASTEXITCODE) { throw 'ST7306 test failed' }
+    foreach ($target in '-DCT_RLCD_MONO=1','-DCT_RLCD_42C=1') {
+        Write-Output "Command regression $target"
+        & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects -TargetFlag $target
+    }
 } finally {
     foreach ($key in $savedGccTemp.Keys) {
         [Environment]::SetEnvironmentVariable($key,$savedGccTemp[$key])

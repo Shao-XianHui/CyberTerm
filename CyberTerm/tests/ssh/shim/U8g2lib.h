@@ -42,5 +42,6 @@ public:
  void setClipWindow(int,int,int,int){}
  void setMaxClipWindow(){}
  void setDrawColor(int){}
- void sendBuffer(){}
+ unsigned frames=0;
+ void sendBuffer(){++frames;}
 };

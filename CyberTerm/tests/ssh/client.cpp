@@ -77,7 +77,12 @@ int main(int argc,char **argv){
   Launcher::begin(nullptr);
   draw(&screen);assert(screen.text.find(string("CyberTerm")+Launcher::version)!=string::npos);
   tap(30);poll();assert(page==Splash);
-  since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
+  since-=3000;poll();
+#if CT_RLCD_42C
+  assert(page==Home && !Profiles::tutorSeen());
+  execCommand("tutor");
+#endif
+  assert(page==TutorPage);
   draw(&screen);assert(screen.text.find("VI QUICK START")!=string::npos);
   tap(20);assert(page==Home && Profiles::tutorSeen()); // q skips to Home and marks tut1
   draw(&screen);
@@ -549,20 +554,20 @@ int main(int argc,char **argv){
 
     // Real SFTP upload (9000 B multi-chunk)
     CT::Scp::Spec spec{};
-    assert(CT::Scp::parseArgs("big.bin loop:/up_big.bin", "", 0, spec).ok());
+    assert(CT::Scp::parseArgs("big.bin loop:/up_big.bin", "/mnt/sd", spec).ok());
     assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
     CT::Scp::Summary sum{};
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
     assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
 
     // Real SFTP upload (empty file)
-    assert(CT::Scp::parseArgs("empty.bin loop:/up_empty.bin", "", 0, spec).ok());
+    assert(CT::Scp::parseArgs("empty.bin loop:/up_empty.bin", "/mnt/sd", spec).ok());
     assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
     assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 0);
 
     // Real SFTP download (9000 B back to SD and verify exact match!)
-    assert(CT::Scp::parseArgs("loop:/up_big.bin down_big.bin", "", 0, spec).ok());
+    assert(CT::Scp::parseArgs("loop:/up_big.bin down_big.bin", "/mnt/sd", spec).ok());
     assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
     assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
@@ -570,7 +575,7 @@ int main(int argc,char **argv){
     namespace X=CT::Scp;
     auto &files=CT::Storage::sim().files;
     auto transfer=[&](std::string args,bool confirmed=false){
-      assert(X::parseArgs(args.c_str(),"",0,spec).ok());
+      assert(X::parseArgs(args.c_str(), "/mnt/sd", spec).ok());
       auto r=X::start(spec,confirmed,true,0,200000,65536);
       if(r.status==CT::Status::Denied)return X::Outcome::Denied;
       assert(r.status==CT::Status::Pending);

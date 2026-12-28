@@ -1,31 +1,50 @@
 # CyberTerm 固件发布和资源计算
 
-在有 `cyberterm.ps1` 的工作区根目录运行 PowerShell 7。当前板型是微雪 ESP32-S3-RLCD-4.2 黑白非触摸版。三色板或不同分区布局须先重新核对硬件参数和脚本，不能沿用本表的分母。
+从 V2.1 起，**每版同时发布 Mono 和 4.2C 两份应用**。在仓库根目录使用 PowerShell 7。至 V1.9.5 的历史版仅限黑白板。先看 `git status -sb` 和[唯一资源表](../../../build/README.md)。只核对已有版本时运行 `.\cyberterm.ps1 CheckReleases`，无需重编。
 
-## 选择发布镜像
+## 归档两份候选
 
-1. 查看 `git status -sb` 和 `build/README.md`。使用用户指定的版本号，格式为 `V主.次` 或 `V主.次.修订`，按数字递增。V0.6 和 V0.6.0 视作同一版。不能覆盖旧镜像或重写历史行。若用户只要对比数据，运行 CheckReleases，直接读表，无需创建版本。
-2. 新候选版本先按 [Windows 初始化指南](windows-setup.md) 准备工具，执行 `.\cyberterm.ps1 Test`、`.\cyberterm.ps1 Build`。已有验收镜像时优先用 `.\cyberterm.ps1 Plan` 复核当前应用和 SHA-256，避免重编覆盖验收产物。核对验收记录、版本、板型及分区。仅离线通过的固件不能标为实机通过。发布不触发 Flash、Install 或设备连接。
-3. Release 读取 `.cyberterm/build/CyberTerm/` 内的 `CyberTerm.ino.bin`、同名 ELF、分区表、flash_args 和 build.options.json。脚本检查目标芯片、FQBN、分区表指纹、应用地址和镜像内的 ELF 哈希。缺文件或不配套时，找回对应构建，或把新构建作为新候选重新核验。不能借用其他构建的内存数据。
-4. V0.5 是历史基线。原始实测镜像的 SHA-256 见 `CyberTerm/firmware/artifacts/rlcd42-mono/SHA256SUMS`，资源数据见 `CyberTerm/firmware/README.md`，实机验收见 `docs/verification/README.md`。迁移目录后的重编镜像多 32 B，不能替换基线。
-
-## 生成与复核
-
-以下以 V0.6 为示例，替换为实际版本。Release 不重编，执行前核对 Plan 的 SHA-256。
+确认版本号与固件源码一致，格式为 `V主.次` 或 `V主.次.修订`，按数字递增，缺省修订号按 0。完成源码提交后保持工作区干净。按[工具说明](../../../CyberTerm/tools/README.md)执行以下步骤。已有实测候选时直接进入下一节，避免覆盖原构建。
 
 ~~~powershell
-$v = 'V0.6'
-$image = "build/CyberTerm-$v.bin"
+$v = Read-Host '本次待发布版本号'
+$images = @("build/CyberTerm-$v-Mono.bin","build/CyberTerm-$v-4.2C.bin")
 .\cyberterm.ps1 CheckReleases
-.\cyberterm.ps1 Plan
-.\cyberterm.ps1 Release -Version $v
+.\cyberterm.ps1 SshTest
+foreach ($target in 'Mono','4.2C') {
+    .\cyberterm.ps1 Build -Board $target -DefaultFeatures
+    .\cyberterm.ps1 Plan -Board $target
+}
+.\cyberterm.ps1 Release -Candidate -Board Mono,4.2C -Version $v
 .\cyberterm.ps1 CheckReleases
-Get-FileHash -Algorithm SHA256 -LiteralPath $image
+Get-FileHash -Algorithm SHA256 -LiteralPath $images
 git diff -- build/README.md
 git status --short --untracked-files=all -- build
 ~~~
 
-任何一步失败都先排查。核对发布镜像哈希与候选镜像一致，旧行不变，表格末尾标记前只新增一行。仓库根目录 `build/` 平铺各版应用镜像，只用一份 `build/README.md`。不建版本子目录，不另存单版报告、校验清单、ELF、合并镜像或编译日志。用户只要准备文件时到此结束。
+任一步失败先排查。两份应用必须来自同一干净提交、同一版本与默认 Feature。脚本分别核验应用、分区、选项、配套 ELF 和清单，校验全部通过后才入表。检查末尾只按 Mono、4.2C 顺序增加两行。保留两板的本机构建目录和清单，直到正式发布结束。`build/` 平铺应用和共享表，不放 ELF、日志、合并镜像或其他报告。
+
+按授权逐项提交候选，确认没有无关文件、私有配置或本机资料。
+
+~~~powershell
+git add -- build/README.md $images
+git diff --cached --stat
+git diff --cached --check -- build/README.md
+git commit --only -m "Stage CyberTerm $v candidates" -- build/README.md $images
+~~~
+
+## 逐板验收与正式发布
+
+1. 依照[证据分级](../../../docs/quality/测试验收与证据分级.md)逐板留证。烧写须另获授权，按[实际布局](../../../docs/hardware/README.md)核对身份、启动条件与分区。直连写入核验和实机功能验收各自记录。两块板均确认通过后才执行下列命令。发布脚本不连接设备，无法代替人工验收。
+2. 继续使用原版本号 `$v`。先提交候选并保持工作区干净。脚本只接受表尾配对的候选，核对固件源码与原提交一致，分别逐字节比对归档应用，并从各自的 ELF 复算程序和静态 RAM。缺任一原构建或任一值不符时停止。不同镜像必须重新验收。
+
+~~~powershell
+.\cyberterm.ps1 Release -Board Mono,4.2C -Version $v
+.\cyberterm.ps1 CheckReleases
+git diff -- build/
+~~~
+
+3. 确认两份 BIN 均无变化，仅两行转为正式状态并记录发布日期。按授权提交资源表和验收报告。发布工具不自动提交、推送、打标签或创建远程 Release。旧镜像及其记录不得覆盖。V0.5 的原始实测依据见[固件基线](../../../CyberTerm/firmware/README.md)和[实机档案](../../../docs/verification/README.md)。
 
 ## 统计口径
 
@@ -33,26 +52,11 @@ git status --short --untracked-files=all -- build
 
 | 列 | 取值或计算 |
 |---|---|
-| 固件、日期、SHA-256 | 链接指向相同版本的 .bin，取本地发布日期和完整应用文件的 SHA-256 |
-| 镜像 B、较上版 B | 应用 .bin 实际长度 N，含头部、对齐与校验。增量为 N 减上一版镜像长度，保留正负号，首版写 — |
-| 占 APP、APP 剩余 B | 当前 app0 从 0x10000 开始，大小 0x300000。占比为 N ÷ 3,145,728，剩余为 3,145,728 − N。不能合计两个 OTA 槽 |
+| 固件、日期、SHA-256 | 链接指向相同版本的 .bin，候选取归档日期，正式版取发布日期和完整应用文件的 SHA-256 |
+| 镜像 B、较上版 B | 应用 .bin 实际长度 N，含头部、对齐与校验。增量为 N 减同板上一正式版镜像长度，保留正负号，首版写 — |
+| 占 APP、APP 剩余 B | 两板均按 3,145,728 B 编译上限计算，Mono 的 app0 同此值。4.2C 正式行斜线后另按已核验的 8,388,608 B factory 计算。占比为 N ÷ 容量，剩余为容量 − N。不能合计多个槽 |
 | 占 Flash | N ÷ 16,777,216。只计算本镜像对板载 Flash 的占用 |
 | 程序 B、静态 RAM B | 用 xtensa-esp-elf-size -A 读取相配的 ELF，按 ESP32 Arduino 3.3.12 的 platform.txt 中 recipe.size.regex 和 recipe.size.regex.data 分别求和，与同次构建摘要核对 |
 | 占 RAM 预算、占片内 SRAM | 静态 RAM 字节数 R 分别除以 boards.txt 的 esp32s3.upload.maximum_data_size（327,680）和物理 SRAM（524,288）。均不能表示运行时剩余堆 |
 
 [微雪规格](https://docs.waveshare.net/ESP32-S3-RLCD-4.2/)为 16 MiB Flash、512 KiB SRAM、8 MiB PSRAM。程序统计值与实际写入长度不同。不能把运行时 PSRAM、任务栈或堆的未测值填成零。CheckReleases 复算文件长度、增量、占比、校验和及版本顺序，历史 ELF 不随固件发布，故不能独立还原历史程序和静态 RAM 数值。
-
-## 提交版本库
-
-用户要求提交时，逐项检查暂存区，只提交本版镜像和共享表。首版需确认 .gitignore 放行版本镜像及共享表，.gitattributes 将镜像视为二进制。不要执行 git add .，保留无关修改。
-
-~~~powershell
-git add -- build/README.md $image
-git diff --cached --stat
-git diff --cached --check -- build/README.md
-git commit --only -m "Release CyberTerm $v" -- build/README.md $image
-git show --stat -1
-.\cyberterm.ps1 CheckReleases
-~~~
-
-核对提交只涉及预期文件，报告本地提交号、镜像大小、占比及相对上一版的变化。仅在用户要求时推送、打标签或创建远程发布。

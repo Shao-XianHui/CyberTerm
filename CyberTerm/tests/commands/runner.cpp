@@ -1,5 +1,8 @@
 // One process per case. Link the same Launcher and registry as the board.
 #include "LauncherState.h"
+#if CT_RLCD_42C
+#include "ST7306.h"
+#endif
 #include "src/services/Operation.h"
 #include "fake_remote.h"
 #include <vector>
@@ -44,12 +47,18 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_options.h"
 #include "test_tree.h"
 #include "test_restore.h"
+#include "src/services/Nodes.h"
 #include "test_objects.h"
 #include "test_v194.h"
 #include "test_v195.h"
 #include "test_feedback.h"
+#include "test_v197.h"
 
 int main(int argc,char **argv){
+#if CT_RLCD_42C
+  static CT::ST7306::Ink mask;
+  CT::ST7306::ink=&mask;
+#endif
   CHECK(argc==2);
   std::string name=argv[1];
   CHECK(CT::commands.valid());
@@ -92,7 +101,28 @@ int main(int argc,char **argv){
   }
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
+  if(name=="boot.pin" || name=="boot.first"){
+    U8G2 panel;
+    page=Splash;splashShown=false;
+    if(name=="boot.pin")CHECK(Profiles::savePin("4821"));
+    draw(&panel);fakeTime+=2999;poll();CHECK(page==Splash);
+    fakeTime++;poll();
+    if(name=="boot.pin"){
+      CHECK(page==PinUnlock);
+      run("version",Status::Denied);
+      for(char c:string("4821"))key(0,0,c);
+      key(40,0,0);
+    }
+#if CT_RLCD_42C
+    CHECK(page==Home && !Profiles::tutorSeen());
+    run("tutor");
+#endif
+    CHECK(page==TutorPage);
+    key(20,0,'q');CHECK(page==Home && Profiles::tutorSeen());
+    return 0;
+  }
   page=Home;
+  if(testV197(name))return 0;
   if(testFeedback(name))return 0;
   if(testV195(name))return 0;
   if(testIdentity(name))return 0;
@@ -104,7 +134,7 @@ int main(int argc,char **argv){
   static const Case navigation[]={
     {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},
     {"q",Info,Settings},{"quit",Info,Settings},{"q!",Info,Settings},
-    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Accounts},
+    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Home},
     {"info",Home,Info},{"i",Home,Info},{"in",Home,Info},{"intro",Home,Intro},{"key",Accounts,KeyInfo},{"bt",Home,Bluetooth},{"wifi",Home,Wireless},
     {"tutor",Home,TutorPage},{"vimtutor",Home,TutorPage},
     {"sleep",Settings,StandbyPage},{"clock",Settings,StandbyPage},{"pin",Home,PinSetup}

@@ -20,7 +20,7 @@ static bool testFeedback(const string &name){
     CHECK(start!=string::npos);
     return out.substr(start+2);
   };
-  const string ct="ct:/> ",sd="sd:/> ";
+  const string ct="ct:/> ",sd="ct:/mnt/sd> ",connections="ct:/connections> ";
   if(name=="feedback.machine" || name=="feedback.human"){
     bool api=name=="feedback.machine";
     CHECK(setPcMode(true,api?PcOutput::Protocol:PcOutput::Human));
@@ -38,7 +38,7 @@ static bool testFeedback(const string &name){
     check("sd",ok+sd);
     string versionOut=send("version\r");human(versionOut);
     CHECK(versionOut.find(CT_VERSION)!=string::npos && versionOut.find(sd)!=string::npos);
-    check("exit",ct);
+    check("ct",ok+ct);
     check("exit",ok);
     CHECK(page==Home);
     check(":sound off",ok);
@@ -48,14 +48,15 @@ static bool testFeedback(const string &name){
     check(":set idle?",api?"OK idle=10\r\n":"idle=10\r\n");
     CHECK(send(":tty\r").find(api?"ERROR ":"ERR: ")!=string::npos && page==Home);
     check(":shell",ct+ok);
-    check("mkdir work",ok+ct);
-    check("cd work",ok+"ct:/work> ");
-    check("touch draft",ok+"ct:/work> ");
-    check("cp draft clone",ok+"ct:/work> ");
-    check("mv clone spare",ok+"ct:/work> ");
+    check("cd /connections",ok+connections);
+    check("mkdir work",ok+connections);
+    check("cd work",ok+"ct:/connections/work> ");
+    check("touch draft",ok+"ct:/connections/work> ");
+    check("cp draft clone",ok+"ct:/connections/work> ");
+    check("mv clone spare",ok+"ct:/connections/work> ");
     check("rm spare",api?"Check item on device. y deletes, Esc cancels.\r\n":
                          string(CT_TEXT(ConfirmDeleteOnDevice))+"\r\n");
-    CHECK(send("y")==ok+"ct:/work> ");
+    CHECK(send("y")==ok+"ct:/connections/work> ");
     check("cd /",ok+ct);
     check("sd",ok+sd);
     check("touch text",ok+sd);
@@ -78,8 +79,8 @@ static bool testFeedback(const string &name){
     send("rm new\r");CHECK(send("y")==ok+sd);
     CHECK(send("cat missing\r").find("ERR: ")!=string::npos);
     check("ct",ok+ct);
-    check("touch literal",ok+ct);
-    CHECK(send("cat literal\r").find("HostName")!=string::npos);
+    check("touch /connections/literal",ok+ct);
+    CHECK(send("cat /connections/literal\r").find("HostName")!=string::npos);
     check("alias literal renamed",api?string(CT_TEXT(AliasUpdated))+"\r\n"+ct:ct);
     S::simPut("cyberterm/literal","OK\nPENDING\n");
     check("sd",ok+sd);
@@ -94,14 +95,13 @@ static bool testFeedback(const string &name){
       CHECK(result("ls").find(CT_TEXT(SdTruncated))!=string::npos);
       S::sim().inserted=false;
       string error=result("ls");
-      CHECK(error.find("ERR: ")==0 && error.find(ct)!=string::npos && error.find(ct)==error.rfind(ct));
+      CHECK(error.find("ERR: ")==0 && error.find("ct:/mnt> ")!=string::npos);
       S::sim().inserted=true;
-      check("shell",ct);
+      check("ct",ct);check("shell",ct);
       check("clear","\x1b[2J\x1b[H"+ct);
       check("cls","\x1b[2J\x1b[H"+ct);
       for(auto cmd:{"q","quit","q!"}){check(cmd,"");CHECK(page==Home);check(":sh",ct);}
       check("sd",sd);
-      CHECK(send("\x04").find("\r\n"+ct)!=string::npos);
       human(send("\x04"));CHECK(page==Home);
     }
     CHECK(setPcMode(false) && !pcFeedback.protocol() && drainPc().empty());
@@ -123,12 +123,12 @@ static bool testFeedback(const string &name){
     queue.emitRaw("OK\r\n");
     CHECK(queue.drain(buf,sizeof buf)==4 && !memcmp(buf,"OK\r\n",4));
     run("shell");
-    viText("sd\rversion\rexit\r");
+    viText("sd\rversion\rcd /connections\r");
     CHECK(shellScreenText().find("OK")==string::npos);
     viText("mkdir work\rcd work\rtouch demo\rcp demo next\rmv next copy\rset idle=10\ralias demo changed\r");
     string text=shellScreenText();
     CHECK(text.find("OK")==string::npos && text.find("ERR:")==string::npos);
-    CHECK(text.find("ct:/work> ct:/work>")==string::npos);
+    CHECK(text.find("ct:/connections/work> ct:/connections/work>")==string::npos);
     viText("exit\r");CHECK(page==Home && !pcMode());
     return true;
   }
@@ -151,29 +151,32 @@ static bool testFeedback(const string &name){
   Page target=LocalShellPage;
   if(cmd=="sd")expected=sd;
   else if(cmd=="ct")CHECK(result("sd")==sd);
-  else if(cmd=="mkdir" || cmd=="touch")args=" work";
-  else if(cmd=="cd"){CHECK(result("mkdir work")==ct);args=" work";expected="ct:/work> ";}
-  else if(cmd=="mv" || cmd=="cp" || cmd=="alias")args=" prod lab";
+  else if(cmd=="mkdir" || cmd=="touch")args=" /connections/work";
+  else if(cmd=="cd"){CHECK(result("mkdir /connections/work")==ct);args=" /connections/work";expected="ct:/connections/work> ";}
+  else if(cmd=="mv" || cmd=="cp")args=" /connections/prod /connections/lab";
+  else if(cmd=="alias")args=" prod lab";
   else if(cmd=="language")args=zh?" en_US":" zh_CN";
   else if(cmd=="set")args=" idle=10";
   else if(cmd=="sound")args=" off";
   else if(cmd=="hostname")args=" Lab";
   else if(cmd=="shell" || cmd=="scroll")expected=ct;
   else if(cmd=="pwd")expected="/\r\n"+ct;
+  else if(cmd=="man")part=CT_TEXT(UsageMan);
   else if(cmd=="version")part=CT_VERSION;
   else if(cmd=="uname")expected="CyberTerm\r\n"+ct;
   else if(cmd=="intro")part=CT_VERSION;
   else if(cmd=="help")part=CT_TEXT(ClearExitCtrlCShiftPgup);
   else if(cmd=="info")part="ESP32-S3";
-  else if(cmd=="ls" || cmd=="accounts")part="prod";
-  else if(cmd=="cat"){args=" prod";part="HostName";}
+  else if(cmd=="ls")part="connections/";
+  else if(cmd=="accounts")part="prod";
+  else if(cmd=="cat"){args=" /connections/prod";part="HostName";}
   else if(cmd=="view"){args=" note";part="sample";}
   else if(cmd=="bt")part="BLE:";
   else if(cmd=="wifi")part="Wi-Fi:";
   else if(cmd=="ps" || cmd=="b")part=CT_TEXT(NoSessions);
   else if(cmd=="bg")part="#1";
   else if(cmd=="ssh-keygen")part="SHA256:";
-  else if(cmd=="ed"){args=" prod";expected="ed> ";}
+  else if(cmd=="ed"){args=" /connections/prod";expected="ed> ";}
   else if(cmd=="tty")part="ERR: ";
   else if(cmd=="ping"){
 #if CT_FEATURE_PING
@@ -201,8 +204,9 @@ static bool testFeedback(const string &name){
     else if(cmd=="ssh"){onlineWifi();args=" prod";target=Connecting;part=CT_TEXT(PcWaiting);}
     else if(cmd=="kill" || cmd=="ssh-copy-id"){
       args=cmd=="kill"?" 1":" prod";target=SessionConfirm;part=CT_TEXT(ConfirmOnDevice);
-    }else if(cmd=="del" || cmd=="rm" || cmd=="sdrm"){
-      args=cmd=="sdrm"?" note":" prod";target=cmd=="sdrm"?SdDeleteConfirm:Forget;
+    }else if(cmd=="sdrm"){args=" note";part="ERR: ";}
+    else if(cmd=="del" || cmd=="rm"){
+      args=cmd=="rm"?" /connections/prod":" prod";target=Forget;
       expected=string(CT_TEXT(ConfirmDeleteOnDevice))+"\r\n";
     }else if(cmd=="source"){args=" run.ct";target=ScriptConfirm;part=CT_TEXT(ConfirmOnDevice);}
     else if(cmd=="history"){args=" -c";target=HistoryConfirm;part=CT_TEXT(ConfirmOnDevice);}

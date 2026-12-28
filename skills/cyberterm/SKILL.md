@@ -1,6 +1,6 @@
 ---
 name: cyberterm
-description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命令命名、Windows 初始化、微雪 ESP32-S3-RLCD-4.2 固件开发与发布、跨版本资源统计、K99/通用 BLE 蓝牙输入、Wi-Fi 与独立 SSH 终端、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
+description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命令命名、Windows 初始化、微雪 ESP32-S3-RLCD-4.2 与 ESP32-S3-Touch-RLCD-4.2C 双目标固件开发与发布、跨版本资源统计、K99/通用 BLE 蓝牙输入、Wi-Fi 与独立 SSH 终端、RDK X5 串口登录及 MIPI 实屏验证。普通微雪示例用 waveshare-rlcd。
 ---
 
 # CyberTerm 工程技能（按任务加载路由）
@@ -25,7 +25,8 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 ## 一、本地交互、DSL 与架构要点
 
 - **DSL 优先**：任何功能增改前先核对 `AGENTS.md` 九问与 `Modules.h`。菜单直接提交结构化 `Request` / `LocalOp`（严禁拼命令字符串再解析），保留 `Origin`/`Context`/`Result` 隔离与脚本白名单。纯显示、算法或驱动适配不增加 DSL。
-- **当前 V1.9.5 基线事实**：
+- 开发版先读 [V2.1 验收报告](../../docs/V2.1.md)、[V1.9.7 记录](../../docs/V1.9.7.md) 和[硬件档案](../../docs/hardware/README.md)，按统一路径、Tab 与 man 验证；黑白板和三色板禁止混刷。
+- **V1.9.5 发布基线事实**：
   - 四级静态 Feature 框架（L0/L1/L2 `ping=1`/L3 `scp=0`），默认源在 `src/config/Features.h.example`，本地 `Features.h` 与 `FeatureResolved.h` 由 Git 忽略，官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`；
   - CT/SD 显式域共享 `touch`/`cat`/`cp`/`ed`/`ls`/`cd`/`pwd`/`mkdir`/`mv`/`rm`，`touch` 在 CT 只创建草稿，`cp` 经受保护存储完整复制口令与指纹，`ed` 独占输入不入历史，SCP 双向硬上限 1 MiB 且默认关闭；
   - Vi 与 Shell 共享 100 条本地命令历史（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history`，`history -c` 确认清除）；
@@ -38,11 +39,11 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 ## 二、构建、测试、发布与烧录纪律
 
 - **平台限制**：仅支持 Windows x64 + PowerShell 7 + Python 3.12 x64。本机依赖与产物统一隔离于 `.cyberterm/`；正式镜像与唯一资源表在根目录 `build/`。清理缓存只清 `.cyberterm/build/`，勿删 `.cyberterm/`。
-- **无设备验证**：仅编译用 `.\cyberterm.ps1 Init -BuildOnly`；一般开发用 `Init`；X5 联调用 `Init -WithX5`。随后执行 `Doctor`、`Test`（涉 SSH/网络/输入分流用 `SshTest`）与 `Build`。切勿以 `Flash` 或 `Install` 验证新检出。
-- **发布纪律**：按 [releases.md](references/releases.md) 执行 `Plan` → `Release -Version V...` → `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
+- **无设备验证**：仅编译用 `.\cyberterm.ps1 Init -BuildOnly`；一般开发用 `Init`；X5 联调用 `Init -WithX5`。随后执行 `Doctor`、`Test`（涉 SSH/网络/输入分流用 `SshTest`）与两次 `Build -Board Mono -DefaultFeatures`、`Build -Board 4.2C -DefaultFeatures`，逐板 Plan。Test 和 SshTest 自动覆盖两板。板型仅在 Board.h、显示边界及驱动选择，禁止作为 Feature 或在应用中判断。切勿以 `Flash` 或 `Install` 验证新检出。
+- **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，每版用 `Release -Candidate -Board Mono,4.2C -Version $v` 归档同一干净提交的默认配置。保留原构建，双板分别验收后用 `Release -Board Mono,4.2C -Version $v` 正式登记并逐板复核资源，两个阶段均执行 `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
 - **烧录与安全授权**：
-  - 仅在用户**明确要求更新板端**并确认退出活动终端/编辑会话后才执行 `Flash`（经 X5）或 `FlashDirect -Port COMx`（USB 直连）；
-  - 仅适用微雪 **ESP32-S3-RLCD-4.2 黑白非触摸屏**，必须校验设备序列号与 3072 B 分区表指纹，仅写 `0x10000` 保留 NVS；**绝不用于三色屏**；
+  - 仅在用户**明确要求更新板端**并确认退出活动终端/编辑会话后才执行 `Flash -Board Mono`（经 X5）或逐板 `FlashDirect -Board <Mono|4.2C> -Port COMx`（须按[工具说明](../../CyberTerm/tools/README.md)私下登记并复核身份）；
+  - 两板直连分别校验应用板型、登记 USB 身份、芯片、分区与启动条件。Mono 对应 app0，4.2C 对应原厂 factory。仅写 `0x10000` 保留 NVS，禁止混刷。使用原始归档须指定 `-Candidate -Version V2.1` 并核验原构建。X5 仅绑定黑白板。
   - 禁止自动接受陌生 SSH 主机密钥；禁止把密码、PIN、私钥或未脱敏私有日志写入仓库或照片；禁止用清空整个 NVS 代替删除单条记录。
 
 ---

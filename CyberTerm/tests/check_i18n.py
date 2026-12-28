@@ -37,6 +37,36 @@ def main():
         ids.add(key)
         chars.update(c for c in zh if ord(c) > 127)
     assert len(ids) > 0
+    registry = (MESSAGES.parent.parent / "modules/Modules.h").read_text(encoding="utf8")
+    manuals = re.findall(
+        r'^\{"([^"]+)","[^"]*",CT::I18n::TextId::(\w+),([^,]+),[^\n]+\n "([^"]+)"\},$',
+        registry, re.M)
+    assert len(manuals) == registry.count("CT::I18n::TextId::") - registry.count("NotBuilt")
+    names = {name for name, *_ in manuals}
+    assert len(names) == len(manuals)
+    for name, usage, policy, entry in manuals:
+        example, en, zh = entry.split(r"\0")
+        assert usage in ids and example and en and zh and en != zh, name
+        verb, _, args = example.partition(" ")
+        assert verb in names and verb == ("rm" if name == "sdrm" else name), name
+        assert "NoArgs" not in policy or not args, name
+        if verb in {"cat", "cd", "cp", "mv", "ed", "mkdir", "rm", "touch", "source", "view", "ssh"}:
+            paths = args.split()
+            assert len(paths) == (2 if verb in {"cp", "mv"} else 1), name
+            assert all(path.split("/")[1] in {"connections", "dev", "proc", "mnt"} for path in paths)
+            if len(paths) == 2:
+                assert paths[0].split("/")[1] == paths[1].split("/")[1], name
+        if verb == "man":
+            assert args in names
+        if verb in {"history", "ping", "set", "language", "sound"}:
+            grammar = {"history": "-c", "ping": r"-c [1-9][0-9]? [a-z.]+",
+                       "set": "idle=(0|3|5|10|15)", "language": "en_US|zh_CN", "sound": "on|off|toggle"}
+            assert re.fullmatch(grammar[verb], args), name
+        if verb == "scp":
+            assert re.fullmatch(r"/mnt/sd/\S+ [a-z]+:/\S+", args)
+        assert not any(secret in example for secret in ("@", "-----", "passwd ", "pin ")), name
+        chars.update(c for c in zh if ord(c) > 127)
+    print(f"PASS {len(manuals)} bilingual manuals")
     if not FONTS.exists():
         print("SKIP font check: board libraries not installed")
         return

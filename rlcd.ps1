@@ -8,9 +8,19 @@ param(
     [switch]$Flash,
     [switch]$Monitor,
     [switch]$DefaultFeatures,
-    [string[]]$FeatureOverride
+    [string[]]$FeatureOverride,
+    [ValidateSet('Mono','4.2C')][string]$TargetBoard='Mono'
 )
 $ErrorActionPreference = "Stop"
+$tricolor = $TargetBoard -eq '4.2C'
+if (($Flash -or $Monitor -or $ReadSeconds) -and
+    ((Split-Path $Sketch.TrimEnd('/','\') -Leaf) -in 'CyberTerm','CyberTerm.ino')) {
+    throw 'Use the guarded CyberTerm entry point for device operations'
+}
+if ($tricolor -and ($Flash -or $Monitor -or $ReadSeconds -or $Setup -or $Check -or $Report -or
+                    (Split-Path $Sketch -Leaf) -ne 'CyberTerm')) {
+    throw 'RLCD-4.2C supports offline CyberTerm compilation only'
+}
 $localHome=Join-Path $PSScriptRoot '.cyberterm'
 function Show-RlcdUpload([string]$Path) {
     $log = Get-Content -LiteralPath $Path -Raw
@@ -66,6 +76,12 @@ function Read-RlcdSerial {
     } finally { $serial.Dispose() }
 }
 if ($ReadSeconds -and !$Flash -and !$Monitor) { Read-RlcdSerial; return }
+# Serialize shared generated headers, build folders and drive mapping.
+$buildLock=$null
+try {
+if ((Split-Path $Sketch.TrimEnd('/','\') -Leaf) -in 'CyberTerm','CyberTerm.ino') {
+    $buildLock=[IO.File]::Open((Join-Path $localHome 'build.lock'),'OpenOrCreate','ReadWrite','None')
+}
 # Keep all compiler and linker paths ASCII, including paths inside response files.
 $drive = 90..68 | ForEach-Object { "$([char]$_):" } | Where-Object { !(Test-Path "$_\") } | Select-Object -First 1
 if (!$drive) { throw "No free drive letter" }
@@ -122,15 +138,24 @@ try {
     $Sketch = (Resolve-Path -LiteralPath $Sketch).Path.Replace("$PSScriptRoot\","$drive\")
     $fqbn = $board.fqbn
     $build = Join-Path $root "build\$(Split-Path $Sketch -Leaf)"
-    if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
-        $fqbn = $fqbn -replace 'USBMode=hwcdc', 'USBMode=default'
+    $isCT=(Split-Path $Sketch -Leaf) -eq 'CyberTerm'
+    if ($isCT) {
+        if (!$buildLock -or $Flash) { throw 'Use the CyberTerm build entry point' }
+        $py = Join-Path $PSScriptRoot '.cyberterm/tools/ct-venv/Scripts/python.exe'
+        if (!(Test-Path -LiteralPath $py)) { $py = 'python.exe' }
+        $firmware=Join-Path $PSScriptRoot 'CyberTerm/tools/firmware.py'
+        $target=& $py -B -X utf8 $firmware config $TargetBoard | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$target.directory) { throw 'Unknown board' }
+        $build=Join-Path $root "build/$($target.directory)"
+        $fqbn=$target.fqbn
+        # Invalidate the previous candidate before resolving features.
+        $manifest=Join-Path $build 'manifest.json'
+        if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest }
+        $ssh=Join-Path $root 'libraries/ssh-client/LibSSH_ESP32-5.10.0'
+        if (!(Test-Path "$ssh/client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
     }
     $options = @("compile","--fqbn",$fqbn,"--build-path",$build,"--jobs","8")
-    if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
-        $ssh=Join-Path $root 'libraries\ssh-client\LibSSH_ESP32-5.10.0'
-        if (!(Test-Path "$ssh\client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
-        $py = Join-Path $PSScriptRoot '.cyberterm\tools\ct-venv\Scripts\python.exe'
-        if (!(Test-Path -LiteralPath $py)) { $py = 'python.exe' }
+    if ($isCT) {
         $featArgs = @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'CyberTerm\tools\features.py'), '--resolve')
         if ($DefaultFeatures) { $featArgs += '--use-defaults' }
         foreach ($ov in $FeatureOverride) {
@@ -142,20 +167,27 @@ try {
             Remove-Item -LiteralPath $resolvedHeader -ErrorAction SilentlyContinue
             throw 'Feature configuration resolution failed'
         }
-        $gitHash = 'unknown'
-        $gitDirty = 0
-        try {
-            $h = (& git -C $PSScriptRoot rev-parse --short HEAD 2>$null | Select-Object -First 1)
-            if ($LASTEXITCODE -eq 0 -and $h) { $gitHash = $h.Trim() }
-            $st = @(& git -C $PSScriptRoot status --porcelain 2>$null)
-            if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty = 1 }
-        } catch {}
-        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty")
+        $revision=& git -C $PSScriptRoot rev-parse HEAD
+        $gitDirty=1
+        if ($LASTEXITCODE -or !$revision) { $revision='unknown' }
+        else {
+            $changes=@(& git -C $PSScriptRoot status --porcelain)
+            if (!$LASTEXITCODE -and !$changes.Count) { $gitDirty=0 }
+        }
+        $gitHash=$revision.Substring(0,7)
+        $flags="-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_REV=$revision -DCT_GIT_DIRTY=$gitDirty -D$($target.flag)=1"
+        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=$flags")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })
     & $cli @options $Sketch 2>&1 | Tee-Object -FilePath $logPath
     if ($LASTEXITCODE) { throw "Arduino CLI failed ($LASTEXITCODE)" }
+    if ($isCT) {
+        $cliVersion=& $cli version
+        if ($LASTEXITCODE) { throw 'Missing CLI version' }
+        & $py -B -X utf8 $firmware seal $TargetBoard --cli "$cliVersion"
+        if ($LASTEXITCODE) { throw 'Candidate validation failed' }
+    }
     if ($Flash) { Show-RlcdUpload $logPath; Start-Sleep -Seconds 2 }
     if ($ReadSeconds) { Read-RlcdSerial }
     if ($Monitor) { & $cli monitor -p $Port --config baudrate=115200 }
@@ -165,4 +197,7 @@ try {
         if ($null -eq $previous[$key]) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
         else { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }
     }
+}
+} finally {
+    if ($buildLock) { $buildLock.Dispose() }
 }

@@ -2,14 +2,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "src/vterm/vterm.h"
+#include "TerminalColor.h"
 
 // All calls are made from the console task. No local echo or debug channel.
 class Terminal {
 public:
   static constexpr int rows=18, cols=50, scrollMax=1000;
   enum : uint32_t { Wide=1UL<<21, Reverse=1UL<<22, Underline=1UL<<23,
-                    Cursor=1UL<<24, Bold=1UL<<25, Glyph=Wide-1 };
+                    Cursor=1UL<<24, Bold=1UL<<25, RedFg=CT::TerminalColor::RedFg,
+                    RedBg=CT::TerminalColor::RedBg, Glyph=Wide-1 };
   void begin(VTermAllocatorFunctions *allocator=nullptr){
     allocFn=allocator;
     vt=vterm_new_with_allocator(rows,cols,allocator,nullptr);
@@ -142,10 +143,7 @@ public:
   uint32_t cell(int r,int col) const{
     VTermScreenCell c{};
     vterm_screen_get_cell(screen,VTermPos{r,col},&c);
-    if(c.chars[0]==UINT32_MAX)return 0;
-    return (c.chars[0]?c.chars[0]:32) | (c.width==2?Wide:0) |
-      (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
-      (c.attrs.bold?Bold:0);
+    return packCell(c);
   }
   // Consume row extents once per rendered frame, not per receive chunk.
   struct Span {
@@ -218,6 +216,7 @@ private:
   static uint32_t packCell(const VTermScreenCell &c){
     if(c.chars[0]==UINT32_MAX)return 0;
     return (c.chars[0]?c.chars[0]:32) | (c.width==2?Wide:0) |
+      CT::TerminalColor::attributes(c) |
       (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
       (c.attrs.bold?Bold:0);
   }

@@ -1,6 +1,6 @@
 # 从克隆到第一次贡献
 
-当前正式发布固件为 [V1.9.5](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
+当前正式发布固件为 [V2.1 Mono 与 4.2C](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
 
 ## 1. 获取代码
 
@@ -19,10 +19,13 @@ Set-Location CyberTerm-dev
 
 ~~~powershell
 .\cyberterm.ps1 Init -BuildOnly
-.\cyberterm.ps1 Build
+foreach ($board in 'Mono','4.2C') {
+    .\cyberterm.ps1 Build -Board $board -DefaultFeatures
+    .\cyberterm.ps1 Plan -Board $board
+}
 ~~~
 
-首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，本地应用位于 `.cyberterm/build/CyberTerm/CyberTerm.ino.bin`。同一源码重编哈希可能不同。不要覆盖根目录 `build/` 的历史镜像。
+首轮联网下载微雪源码、SSH 客户端、Arduino CLI 和 ESP32 工具链，保存在忽略目录 `.cyberterm/`。本机仅工具包缓存就约 1.87 GiB，解压和构建还需额外空间。以后通常只需 Build。成功时输出应用大小、地址 `0x10000` 和 SHA-256，Mono 与 4.2C 的 `CyberTerm.ino.bin` 分别位于 `.cyberterm/build/CyberTerm/` 和 `.cyberterm/build/CyberTerm-4.2C/`。自 V2.1 起执行[双板成对发布](skills/cyberterm/references/releases.md)，两板开发写入按各自真实分区核验。同一源码重编哈希可能不同。不要覆盖根目录 `build/` 的历史镜像。
 
 V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/config/Features.h.example` 纳入版本管理，首次 `Init` 或 `Build` 在本地缺失时自动复制为忽略文件 `Features.h`（绝不覆盖已有本地配置）。修改 `Features.h` 中的 `0/1` 开关即可裁剪 L2/L3 扩展；需要忽略本机配置按官方默认构建时使用 `.\cyberterm.ps1 Build -DefaultFeatures`，临时单次覆盖可使用 `-FeatureOverride CT_FEATURE_PING=0,CT_FEATURE_SCP=1`。
 
@@ -30,9 +33,13 @@ V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/con
 
 如果 Arduino CLI 下载中断，重新运行 Init 即可。也可从上面指南的官方链接另行下载相同版本的 Windows 64 位压缩包，放到 `.cyberterm/downloads/cli.zip` 后重试。脚本会校验再解压。若 ESP32 包下载失败且已有 `.cyberterm/data/package_esp32_index.json`，先运行 `.\rlcd-cache.ps1` 再重试 Init。
 
-## 3. 在匹配的黑白板上体验正式发布版（可选，会覆盖当前应用）
+## 3. 选择发布镜像与恢复旧版
 
-仅适用于已有匹配引导程序、从 `app0` 启动的 **ESP32-S3-RLCD-4.2 黑白非触摸版**。空白板、三色板、未知引导布局或启用 Flash 加密的设备**严禁执行**。先确认原应用有可用的恢复镜像。退出活动会话，关闭串口软件，直连一块目标板，核对设备管理器中的端口。下列命令分两段执行（示例以当前正式版 `CyberTerm-V1.9.5.bin` 为例，亦可在回退时替换为 `CyberTerm-V1.0.bin` 等对应历史镜像）。
+从[资源表](build/README.md)按板型下载正式版并核对 SHA-256。Mono 使用 app0，4.2C 使用原厂 factory。请按[工具说明](CyberTerm/tools/README.md)核验身份、分区和启动条件。维护者使用原始构建配套文件验证归档，单独下载的 BIN 缺少这些文件。
+
+### 仅供历史黑白版回退（会覆盖当前应用）
+
+仅适用于已有匹配引导程序、从 `app0` 启动的 **ESP32-S3-RLCD-4.2 黑白非触摸版**。空白板、三色板、未知引导布局或启用 Flash 加密的设备**严禁执行**。先确认原应用有可用的恢复镜像。退出活动会话，关闭串口软件，直连一块目标板，核对设备管理器中的端口。下列命令分两段执行（示例以历史版 `CyberTerm-V1.9.5.bin` 为例，亦可在回退时替换为 `CyberTerm-V1.0.bin` 等对应历史镜像）。
 
 **准备工具并只读核对分区**。读分区会复位设备。已完成第 2 节时直接使用本地工具，否则仅安装独立 esptool 环境。
 
@@ -69,7 +76,7 @@ Get-FileHash $table
 
 确认写入校验通过，复位后应出现 CyberTerm 启动画面。没有蓝牙键盘时参考 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)，在首页按住 KEY 1–3 秒松开进入 `PC keys / COM`，F12 → 2 配网，首页 2 进入 SSH。回退旧版时注意 V1.9.5 草稿/带点别名降级限制，重新核对板型、端口和分区后重复本节。保留 NVS 意味着原配置仍可能存在。
 
-已编译本机候选版且确认直连端口后，也可使用 `.\cyberterm.ps1 FlashDirect -Port COMx`（自动 1200 bps 进下载模式、校验分区表、仅写 `0x10000` 保留 NVS）。`cyberterm.ps1 Flash` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
+上述历史应用流程只适用于黑白板。V2.1 两板开发须单独授权并先[核实并私下登记设备身份](CyberTerm/tools/README.md)。直连用 FlashDirect 显式指定板型与端口。Mono 核验 app0，4.2C 核验 factory。均只写应用。`cyberterm.ps1 Flash -Board Mono` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
 
 ## 4. 修改、测试和提交
 
@@ -87,4 +94,4 @@ git diff --check
 git status -sb
 ~~~
 
-4. 按文件暂存，检查 `git diff --cached` 后提交。在有权限的仓库或个人分支发起合并请求。说明复现步骤、改动、测试结果、文件归属检查和未测项。性能提交附同条件前后数据，严格区分模拟、回环与实机。不要附真实按键、凭据、主机指纹、设备标识、私人照片或原始日志。维护者单独登记正式发布镜像。
+4. 按文件暂存，检查 `git diff --cached` 后提交。在有权限的仓库或个人分支发起合并请求。说明复现步骤、改动、测试结果、文件归属检查和未测项。性能提交附同条件前后数据，严格区分模拟、回环与实机。不要附真实按键、凭据、主机指纹、设备标识、私人照片或原始日志。维护者按[发布流程](skills/cyberterm/references/releases.md)归档两份候选，逐板验收后执行 `Release -Board Mono,4.2C -Version $v` 和 `CheckReleases`。

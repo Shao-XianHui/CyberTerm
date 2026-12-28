@@ -1,4 +1,5 @@
 #include "TextRenderer.h"
+#include "src/config/Board.h"
 #pragma once
 #include "src/services/I18n.h"
 #include <U8g2lib.h>
@@ -48,7 +49,7 @@ inline bool isShiftOnly(uint8_t m){return (m&0x22) && !(m&0x55);}
 
 inline const char *t5LogLine(int idx){
   static const char *const logs[t5Lines]={
-    "01 [BOOT] RLCD 400x300 ST7305 OK",
+    "01 [BOOT] RLCD 400x300 " CT_CONTROLLER " OK",
     "02 [BOOT] PSRAM 8192 KiB verified",
     "03 [BLE ] HID keyboard link ready",
     "04 [WIFI] Scanning 2.4 GHz band...",

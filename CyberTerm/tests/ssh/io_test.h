@@ -9,8 +9,12 @@ static int digitalRead(int pin){assert(pin==18);return level;}
 static void pinMode(int,int){}
 static void delay(int){}
 static bool psramFound(){return true;}
-static bool failAllocation;
-static void *ps_calloc(size_t n,size_t len){return failAllocation?nullptr:calloc(n,len);}
+static bool failPanel,failAllocation;
+static size_t allocations,firstBytes;
+static void *ps_calloc(size_t n,size_t len){
+  if(!allocations++)firstBytes=n*len;
+  return failAllocation?nullptr:calloc(n,len);
+}
 static struct Port {
   std::string in,out;
   bool attached=true;
@@ -30,14 +34,55 @@ static struct Port {
   int write(uint8_t *p,int n){out.append((char*)p,n);return n;}
 } Serial;
 #include "Console.cpp"
+#if CT_RLCD_42C
+U8G2 *CT::ST7306::begin(){
+  if(failPanel)return nullptr;
+  static U8G2 panel;
+  static Ink mask;
+  ink=&mask;
+  return &panel;
+}
+#else
 ST7305_U8g2::ST7305_U8g2(int,int,int,int,int){}
 ST7305_U8g2::~ST7305_U8g2(){}
-bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return true;}
+bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return !failPanel;}
+#endif
 void startKeyboard(){}
 bool pollKeyboard(KeySink){return false;}
 static void testRefresh(){
   Launcher::page=Launcher::Cable;
   render();
+  U8G2 probe;
+  for(int n:{250,251}){
+    CT::Display::Damage damage;
+    for(int r=0;r<5;++r)damage.row(r,0,50);
+    damage.row(5,0,n-250);
+    probe.areas.clear();probe.frames=0;
+    damage.submit(&probe,false);
+#if CT_RLCD_42C
+    assert(probe.frames==1 && probe.areas.empty());
+#else
+    assert(probe.frames==unsigned(n>250) && probe.areas.size()==(n>250?0:5));
+#endif
+  }
+#if CT_RLCD_42C
+  auto marked=[](int x,int y){
+    return CT::ST7306::ink->bits[x/8*304+299-y] & (1u<<(x%8));
+  };
+  CT::Display::clear(&probe);
+  CT::Display::homeFocus(54);
+  assert(marked(12,54) && !marked(20,54));
+  CT::Display::terminalBattery(true);assert(marked(320,1));
+  CT::Display::terminalBattery(false);assert(!marked(320,1));
+  CT::Display::clear(&probe);assert(!marked(12,54));
+  assert(CT::Display::cellInverse(0,12,16,Terminal::RedBg));
+  assert(marked(15,12));
+  assert(!CT::Display::cellInverse(0,12,16,Terminal::RedBg|Terminal::Reverse));
+  CT::Display::cellInverse(0,12,16,0);assert(!marked(15,12));
+  // Repaint after the independent mask test.
+  Launcher::page=Launcher::Home;render();
+  Launcher::page=Launcher::Cable;render();
+#endif
   auto frame=[](const std::string &s){
     if(!s.empty())term.receive(s.data(),s.size());
     cellReads=0;
@@ -54,15 +99,31 @@ static void testRefresh(){
   };
   frame("\x1b[2J\x1b[H");
   g->areas.clear();
+  g->frames=0;
+  frame("");
+  assert(!g->frames && g->areas.empty());
   unsigned single=frame("a");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==1);
+#else
   assert(g->areas.size()==1 && g->areas[0].x==34 && g->areas[0].w==2);
+#endif
   g->areas.clear();
   unsigned jump=frame("\x1b[18;1H");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==2);
+#else
   assert(g->areas.size()==2 && g->areas[0].x==34 && g->areas[1].x==0 && g->areas[1].w==2);
+#endif
   g->areas.clear();
   barDirty=true;
   unsigned bar=frame("");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==3);
+#else
   assert(g->areas.size()==1 && g->areas[0].x==36 && g->areas[0].w==2 && g->areas[0].h==50);
+  assert(!g->frames);
+#endif
   frame("\x1b[?25l");frame("\x1b[?25h");
   frame("\x1b[?1049h\x1b[H\x1b[7mwide \xe5");
   frame("\xbe\xae\xe9\x9b\xaa\x1b[0m");
@@ -90,19 +151,26 @@ static void testRefresh(){
   Launcher::page=Launcher::Home;render();
 }
 static void testConsoleRouting(){
+  failPanel=true;
+  startConsole();pollConsole();
+  assert(!started && !g && !shown && !allocations);
+  failPanel=false;
   failAllocation=true;
   startConsole();pollConsole();
-  assert(!started && !shown);
+  assert(!started && g && !shown && allocations==1 && firstBytes==3600);
   failAllocation=false;
-  startConsole();assert(started && shown);
+  allocations=0;
+  startConsole();assert(started && shown && firstBytes==3600 && allocations>=1);
   // The bytes for F12, menu item 2 and Enter must not take over the UI.
   Serial.in="\x1b[24~2\r\x1b[5;1H\x1b[6n";
   pollConsole();
   assert(Serial.out=="\x1b[5;1R" && !Launcher::pcMode());
   Serial.out.clear();
   Launcher::since-=3000;pollConsole();
+#if !CT_RLCD_42C
   assert(Launcher::page==Launcher::TutorPage);
   Launcher::key(20,0,'q');
+#endif
   assert(Launcher::page==Launcher::Home);
   level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
   assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
@@ -142,7 +210,12 @@ static void testConsoleRouting(){
   assert(Launcher::pcMode()); // deferred while editing
   for(char c:"Q\r")if(c)Launcher::key(c=='\r'?40:0,0,c=='\r'?0:c);
   pollConsole();
-  assert(!Launcher::pcMode()); // switched to BLE once idle
+  // Leaving ed returns to the Shell. Only an idle Home can change sources.
+  assert(Launcher::pcMode() && Launcher::page==Launcher::LocalShellPage);
+  Serial.in="exit\r";pollConsole();
+  assert(Launcher::page==Launcher::Home);
+  pollConsole();
+  assert(!Launcher::pcMode());
   CT::Storage::simReset();
   // BLE disconnects while USB plugged -> auto back to PC human mode; KEY 1s overrides to TTY.
   fakeBleReady=false;pollConsole();
