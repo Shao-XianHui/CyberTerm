@@ -212,7 +212,9 @@ class Tools(unittest.TestCase):
                 out=b"Detected flash size: 16MB"
             elif action=="read-flash":
                 offset=int(cmd[-3],16)
-                Path(cmd[-1]).write_bytes(table if offset==0x8000 else boot[offset:offset+4096])
+                size=int(cmd[-2],16)
+                self.assertLessEqual(size,1024)
+                Path(cmd[-1]).write_bytes((boot+table)[offset:offset+size])
             elif action in ("write-flash","verify-flash"):
                 self.assertEqual(cmd[-2],"0x10000")
                 self.assertEqual(Path(cmd[-1]).read_bytes(),app)

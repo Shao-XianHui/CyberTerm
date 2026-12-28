@@ -122,10 +122,10 @@ def deploy(board, requested, candidate=None):
         scratch = Path(work)/"sector.bin"
 
         def read(offset,length):
-            # Limit each transfer to one sector on USB Serial/JTAG.
+            # USB Serial/JTAG can stall on a full sector of bootloader data.
             data = bytearray()
-            for pos in range(offset,offset+length,4096):
-                size = min(4096,offset+length-pos)
+            for pos in range(offset,offset+length,1024):
+                size = min(1024,offset+length-pos)
                 tool(f"read-{pos:x}","read-flash",hex(pos),hex(size),str(scratch))
                 chunk = scratch.read_bytes()
                 scratch.unlink()
