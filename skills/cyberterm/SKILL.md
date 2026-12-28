@@ -40,10 +40,10 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 
 - **平台限制**：仅支持 Windows x64 + PowerShell 7 + Python 3.12 x64。本机依赖与产物统一隔离于 `.cyberterm/`；正式镜像与唯一资源表在根目录 `build/`。清理缓存只清 `.cyberterm/build/`，勿删 `.cyberterm/`。
 - **无设备验证**：仅编译用 `.\cyberterm.ps1 Init -BuildOnly`；一般开发用 `Init`；X5 联调用 `Init -WithX5`。随后执行 `Doctor`、`Test`（涉 SSH/网络/输入分流用 `SshTest`）与两次 `Build -Board Mono -DefaultFeatures`、`Build -Board 4.2C -DefaultFeatures`，逐板 Plan。Test 和 SshTest 自动覆盖两板。板型仅在 Board.h、显示边界及驱动选择，禁止作为 Feature 或在应用中判断。切勿以 `Flash` 或 `Install` 验证新检出。
-- **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，按需用 `Release -Candidate -Board Mono,4.2C -Version V2.1` 归档同一干净提交的默认配置，再执行 `CheckReleases`。候选不代表正式发布。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
+- **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，每版用 `Release -Candidate -Board Mono,4.2C -Version $v` 归档同一干净提交的默认配置。保留原构建，双板分别验收后用 `Release -Board Mono,4.2C -Version $v` 正式登记并逐板复核资源，两个阶段均执行 `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
 - **烧录与安全授权**：
   - 仅在用户**明确要求更新板端**并确认退出活动终端/编辑会话后才执行 `Flash -Board Mono`（经 X5）或逐板 `FlashDirect -Board <Mono|4.2C> -Port COMx`（须按[工具说明](../../CyberTerm/tools/README.md)私下登记并复核身份）；
-  - 两板直连分别校验应用板型、登记 USB 身份、芯片、分区与启动条件。Mono 对应 app0，4.2C 对应原厂 factory。仅写 `0x10000` 保留 NVS，禁止混刷。归档候选须指定 `-Candidate -Version V2.1` 并核验原构建。X5 仅绑定黑白板。
+  - 两板直连分别校验应用板型、登记 USB 身份、芯片、分区与启动条件。Mono 对应 app0，4.2C 对应原厂 factory。仅写 `0x10000` 保留 NVS，禁止混刷。使用原始归档须指定 `-Candidate -Version V2.1` 并核验原构建。X5 仅绑定黑白板。
   - 禁止自动接受陌生 SSH 主机密钥；禁止把密码、PIN、私钥或未脱敏私有日志写入仓库或照片；禁止用清空整个 NVS 代替删除单条记录。
 
 ---
