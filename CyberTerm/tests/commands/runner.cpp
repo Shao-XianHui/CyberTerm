@@ -1,5 +1,8 @@
 // One process per case. Link the same Launcher and registry as the board.
 #include "LauncherState.h"
+#if CT_RLCD_42C
+#include "ST7306.h"
+#endif
 #include "src/services/Operation.h"
 #include "fake_remote.h"
 #include <vector>
@@ -52,6 +55,10 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_v197.h"
 
 int main(int argc,char **argv){
+#if CT_RLCD_42C
+  static CT::ST7306::Ink mask;
+  CT::ST7306::ink=&mask;
+#endif
   CHECK(argc==2);
   std::string name=argv[1];
   CHECK(CT::commands.valid());
@@ -94,6 +101,26 @@ int main(int argc,char **argv){
   }
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
+  if(name=="boot.pin" || name=="boot.first"){
+    U8G2 panel;
+    page=Splash;splashShown=false;
+    if(name=="boot.pin")CHECK(Profiles::savePin("4821"));
+    draw(&panel);fakeTime+=2999;poll();CHECK(page==Splash);
+    fakeTime++;poll();
+    if(name=="boot.pin"){
+      CHECK(page==PinUnlock);
+      run("version",Status::Denied);
+      for(char c:string("4821"))key(0,0,c);
+      key(40,0,0);
+    }
+#if CT_RLCD_42C
+    CHECK(page==Home && !Profiles::tutorSeen());
+    run("tutor");
+#endif
+    CHECK(page==TutorPage);
+    key(20,0,'q');CHECK(page==Home && Profiles::tutorSeen());
+    return 0;
+  }
   page=Home;
   if(testV197(name))return 0;
   if(testFeedback(name))return 0;

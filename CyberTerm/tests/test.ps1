@@ -27,7 +27,7 @@ try {
     & gcc.exe -std=gnu99 -Wno-attributes -O2 -c @sources
     if ($LASTEXITCODE) { throw 'C compilation failed' }
     $objects=$sources | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_)+'.o' }
-    & g++.exe -std=c++17 -O2 "$PSScriptRoot\console_test.cpp" @objects -o console_test.exe
+    & g++.exe -std=c++17 -O2 -DCT_RLCD_MONO=1 "$PSScriptRoot\console_test.cpp" @objects -o console_test.exe
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & .\console_test.exe
     if ($LASTEXITCODE) { throw 'Test failed' }
@@ -35,7 +35,10 @@ try {
     if ($LASTEXITCODE) { throw 'ST7306 test build failed' }
     & .\st7306_test.exe
     if ($LASTEXITCODE) { throw 'ST7306 test failed' }
-    & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects
+    foreach ($target in '-DCT_RLCD_MONO=1','-DCT_RLCD_42C=1') {
+        Write-Output "Command regression $target"
+        & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects -TargetFlag $target
+    }
 } finally {
     foreach ($key in $savedGccTemp.Keys) {
         [Environment]::SetEnvironmentVariable($key,$savedGccTemp[$key])

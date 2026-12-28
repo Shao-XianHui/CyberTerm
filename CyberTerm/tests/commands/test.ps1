@@ -1,5 +1,5 @@
 # Invoked from the host build directory, after compiling the shared vterm objects.
-param([string]$Python,[string]$Case,[string[]]$Objects)
+param([string]$Python,[string]$Case,[string[]]$Objects,[string]$TargetFlag)
 $ErrorActionPreference='Stop'
 $src='../../../CyberTerm/firmware/CyberTerm'
 $tests='../../../CyberTerm/tests'
@@ -14,6 +14,7 @@ try {
     if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty=1 }
 } catch {}
 $flags=@('-std=c++17','-O1','-DCT_FAKE_TIME',"-DCT_GIT_HASH=$gitHash","-DCT_GIT_DIRTY=$gitDirty","-I$tests/ssh/shim","-I$tests/commands","-I$src")
+$flags+=$TargetFlag
 $modules=Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' |
     Where-Object { $_.Name -notin 'Builtins.cpp','Ping.cpp','Scp.cpp','Storage.cpp' } |
     ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) }

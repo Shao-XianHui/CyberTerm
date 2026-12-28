@@ -77,7 +77,12 @@ int main(int argc,char **argv){
   Launcher::begin(nullptr);
   draw(&screen);assert(screen.text.find(string("CyberTerm")+Launcher::version)!=string::npos);
   tap(30);poll();assert(page==Splash);
-  since-=3000;poll();assert(page==TutorPage); // First run opens interactive Vi tutor
+  since-=3000;poll();
+#if CT_RLCD_42C
+  assert(page==Home && !Profiles::tutorSeen());
+  execCommand("tutor");
+#endif
+  assert(page==TutorPage);
   draw(&screen);assert(screen.text.find("VI QUICK START")!=string::npos);
   tap(20);assert(page==Home && Profiles::tutorSeen()); // q skips to Home and marks tut1
   draw(&screen);

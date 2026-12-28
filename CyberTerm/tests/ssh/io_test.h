@@ -30,9 +30,18 @@ static struct Port {
   int write(uint8_t *p,int n){out.append((char*)p,n);return n;}
 } Serial;
 #include "Console.cpp"
+#if CT_RLCD_42C
+U8G2 *CT::ST7306::begin(){
+  static U8G2 panel;
+  static Ink mask;
+  ink=&mask;
+  return &panel;
+}
+#else
 ST7305_U8g2::ST7305_U8g2(int,int,int,int,int){}
 ST7305_U8g2::~ST7305_U8g2(){}
 bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return true;}
+#endif
 void startKeyboard(){}
 bool pollKeyboard(KeySink){return false;}
 static void testRefresh(){
@@ -54,15 +63,31 @@ static void testRefresh(){
   };
   frame("\x1b[2J\x1b[H");
   g->areas.clear();
+  g->frames=0;
+  frame("");
+  assert(!g->frames && g->areas.empty());
   unsigned single=frame("a");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==1);
+#else
   assert(g->areas.size()==1 && g->areas[0].x==34 && g->areas[0].w==2);
+#endif
   g->areas.clear();
   unsigned jump=frame("\x1b[18;1H");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==2);
+#else
   assert(g->areas.size()==2 && g->areas[0].x==34 && g->areas[1].x==0 && g->areas[1].w==2);
+#endif
   g->areas.clear();
   barDirty=true;
   unsigned bar=frame("");
+#if CT_RLCD_42C
+  assert(g->areas.empty() && g->frames==3);
+#else
   assert(g->areas.size()==1 && g->areas[0].x==36 && g->areas[0].w==2 && g->areas[0].h==50);
+  assert(!g->frames);
+#endif
   frame("\x1b[?25l");frame("\x1b[?25h");
   frame("\x1b[?1049h\x1b[H\x1b[7mwide \xe5");
   frame("\xbe\xae\xe9\x9b\xaa\x1b[0m");
@@ -101,8 +126,10 @@ static void testConsoleRouting(){
   assert(Serial.out=="\x1b[5;1R" && !Launcher::pcMode());
   Serial.out.clear();
   Launcher::since-=3000;pollConsole();
+#if !CT_RLCD_42C
   assert(Launcher::page==Launcher::TutorPage);
   Launcher::key(20,0,'q');
+#endif
   assert(Launcher::page==Launcher::Home);
   level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
   assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
