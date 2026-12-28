@@ -1,10 +1,11 @@
 #include "TextRenderer.h"
+#include "src/config/Board.h"
 #include "src/services/I18n.h"
 #if CT_RLCD_42C
 #include "ST7306.h"
 #else
 #include "ST7305_U8g2.h"
-static ST7305_U8g2 lcd(11,12,5,40,41);
+static ST7305_U8g2 lcd(CT::Board::sck,CT::Board::mosi,CT::Board::dc,CT::Board::cs,CT::Board::rst);
 #endif
 #include "Keyboard.h"
 #include "Terminal.h"
@@ -19,7 +20,7 @@ static bool haveHost,dirty,barDirty,started;
 static uint32_t lastFrame;
 static uint8_t tx[128];
 static size_t sent,used;
-static constexpr uint8_t userKey=18; // Waveshare KEY, active low
+static constexpr uint8_t userKey=CT::Board::key; // active low
 static SerialKeys pcKeys;
 
 static void *allocate(size_t size,void*){return ps_calloc(1,size);}

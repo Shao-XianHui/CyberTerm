@@ -1,3 +1,4 @@
+#include "src/config/Board.h"
 #if CT_RLCD_42C
 #include <Arduino.h>
 #include <SPI.h>
@@ -6,7 +7,11 @@
 
 namespace CT::ST7306 {
 namespace {
-constexpr int sck=11, mosi=12, dc=5, cs=40, rst=41;
+using Board::sck;
+using Board::mosi;
+using Board::dc;
+using Board::cs;
+using Board::rst;
 constexpr uint32_t clockHz=40000000;
 SPIClass bus(HSPI);
 U8G2 display;

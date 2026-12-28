@@ -1,4 +1,5 @@
-#if !CT_RLCD_42C
+#include "src/config/Board.h"
+#if CT_RLCD_MONO
 #include "ST7305_U8g2.h"
 
 #define SPI_CLK 24000000

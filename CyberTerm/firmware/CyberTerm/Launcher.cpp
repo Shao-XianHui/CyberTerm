@@ -3719,12 +3719,7 @@ void poll(){
   if(page==Splash){
     if(!splashShown || millis()-since<3000)return;
     touchActivity();
-#if CT_RLCD_42C
-    // Only idle Home can auto-attach PC input. Keep :tutor opt-in on 4.2C.
-    constexpr Page first=Home;
-#else
-    Page first=Profiles::tutorSeen()?Home:TutorPage;
-#endif
+    const Page first=CT::Board::firstRunTutor && !Profiles::tutorSeen()?TutorPage:Home;
     if(Profiles::hasPin())startPinLock(first);
     else if(first==TutorPage)startTutor();
     else go(Home);

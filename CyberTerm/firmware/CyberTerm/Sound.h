@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "src/config/Board.h"
 #include <cstdint>
 #ifdef ARDUINO_ARCH_ESP32
 #include <cmath>
@@ -16,7 +17,7 @@ namespace Sound {
 enum Tone : uint8_t { None=0, Move=1, Confirm=2, Back=3, Error=4 };
 
 #ifdef ARDUINO_ARCH_ESP32
-static constexpr int pinSda=13,pinScl=14,pinMclk=16,pinBclk=9,pinWs=45,pinDout=8,pinPa=46;
+static constexpr int pinMclk=16,pinBclk=9,pinWs=45,pinDout=8,pinPa=46;
 static constexpr uint8_t es8311Addr=0x18;
 static constexpr uint32_t sampleRate=16000;
 
@@ -69,7 +70,7 @@ inline bool initHardware(){
   if(failed)return false;
   pinMode(pinPa,OUTPUT);
   digitalWrite(pinPa,LOW);
-  Wire.begin(pinSda,pinScl,400000);
+  Wire.begin(CT::Board::sda,CT::Board::scl,CT::Board::wireHz);
   // Configure I2S0 TX master with MCLK = 256 * 16000 = 4,096,000 Hz.
   i2s_chan_config_t chanCfg=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);
   chanCfg.dma_desc_num=4;

@@ -18,6 +18,9 @@ $oldPath=$env:Path
 $savedTemp=@{}
 Push-Location $PSScriptRoot
 try {
+    if ($Action -in 'Flash','FlashDirect','Release' -and !$PSBoundParameters.ContainsKey('Board')) {
+        throw 'Explicit -Board required for writing or release'
+    }
     if ($Board -eq '4.2C' -and $Action -notin 'Build','Plan') {
         throw 'RLCD-4.2C supports offline Build and Plan only'
     }

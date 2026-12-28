@@ -13,6 +13,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $tricolor = $TargetBoard -eq '4.2C'
+if (($Flash -or $Monitor -or $ReadSeconds) -and
+    ((Split-Path $Sketch.TrimEnd('/','\') -Leaf) -in 'CyberTerm','CyberTerm.ino')) {
+    throw 'Use the guarded CyberTerm entry point for device operations'
+}
 if ($tricolor -and ($Flash -or $Monitor -or $ReadSeconds -or $Setup -or $Check -or $Report -or
                     (Split-Path $Sketch -Leaf) -ne 'CyberTerm')) {
     throw 'RLCD-4.2C supports offline CyberTerm compilation only'
@@ -161,7 +165,8 @@ try {
             $st = @(& git -C $PSScriptRoot status --porcelain 2>$null)
             if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty = 1 }
         } catch {}
-        $boardFlag = if ($tricolor) { ' -DCT_RLCD_42C=1' } else { '' }
+        if ($Flash) { throw 'CyberTerm requires app-only flashing through cyberterm.ps1' }
+        $boardFlag = if ($tricolor) { ' -DCT_RLCD_42C=1' } else { ' -DCT_RLCD_MONO=1' }
         $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty$boardFlag")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }

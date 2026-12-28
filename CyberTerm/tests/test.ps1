@@ -24,6 +24,12 @@ try {
         [Environment]::SetEnvironmentVariable($key,"$drive\")
     }
     $sources=(Get-ChildItem "$src\*.c").FullName
+    foreach ($flags in @('', '-DCT_RLCD_MONO=0', '-DCT_RLCD_42C=2', '-DCT_RLCD_MONO=1 -DCT_RLCD_42C=1')) {
+        $defines=@($flags.Split(' ',[StringSplitOptions]::RemoveEmptyEntries))
+        $errors = '#include "src/config/Board.h"' | & g++.exe -std=c++17 -x c++ -fsyntax-only '-I../../../CyberTerm/firmware/CyberTerm' @defines - 2>&1
+        if (!$LASTEXITCODE -or "$errors" -notmatch 'error: #error') { throw "Missing board guard: $flags / $errors" }
+    }
+    Write-Output 'PASS missing, invalid and conflicting hardware targets rejected'
     & gcc.exe -std=gnu99 -Wno-attributes -O2 -c @sources
     if ($LASTEXITCODE) { throw 'C compilation failed' }
     $objects=$sources | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_)+'.o' }

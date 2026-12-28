@@ -1,5 +1,6 @@
 #pragma once
 #include "Vfs.h"
+#include "../config/Board.h"
 #include "../../Version.h"
 #ifdef ARDUINO_ARCH_ESP32
 #include <Wire.h>
@@ -23,7 +24,7 @@ inline Status sensorStatus=Status::Failed;
 #endif
 inline Status measure(bool temp,int &tenths){
 #ifdef ARDUINO_ARCH_ESP32
-  if(!Wire.begin(13,14,400000))return Status::Failed;
+  if(!Wire.begin(Board::sda,Board::scl,Board::wireHz))return Status::Failed;
   auto send=[](uint16_t op){
     Wire.beginTransmission(0x70);
     Wire.write(uint8_t(op>>8));Wire.write(uint8_t(op));
