@@ -96,6 +96,9 @@ static Result bluetooth(const Request &r,const Context &ctx){
 #ifndef CT_GIT_HASH
 #define CT_GIT_HASH unknown
 #endif
+#ifndef CT_GIT_REV
+#define CT_GIT_REV unknown
+#endif
 #ifndef CT_GIT_DIRTY
 #define CT_GIT_DIRTY 0
 #endif
@@ -106,13 +109,17 @@ static Result clearHistory(const Request &r,const Context &ctx){
 }
 
 const char *buildVersion(){
-  static const char info[]=
+  // One linked DROM record. Only the suffix is exposed on screen or CDC.
+#define CT_BUILD_RECORD "CTFW1|" CT_SOFTWARE_VERSION "|" CT_BOARD_NAME "|" CT_STR(CT_GIT_REV) \
+  "|" CT_STR(CT_GIT_DIRTY) "|" CT_STR(CT_FEATURE_PING) CT_STR(CT_FEATURE_SCP) "\0"
+  static const char info[]=CT_BUILD_RECORD
 #if CT_GIT_DIRTY
     CT_VERSION " " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;
 #else
     CT_VERSION " " CT_STR(CT_GIT_HASH) " " __DATE__ " " __TIME__;
 #endif
-  return info;
+  return info+sizeof(CT_BUILD_RECORD)-1;
+#undef CT_BUILD_RECORD
 }
 static Result versionInfo(const Request &,const Context &ctx){
   auto info=buildVersion();

@@ -50,6 +50,7 @@ idle
 echo 'ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9  partitions.bin' | sha256sum -c -
 sleep 3
 idle
+printf '%s  CyberTerm.bin\n' "$expected" | sha256sum -c -
 safe=0
 "$tool" --chip esp32s3 --port "$port" --baud 921600 write-flash 0x10000 CyberTerm.bin >flash.log 2>&1 || { tail -c 500 flash.log; exit 1; }
 grep -q 'Hash of data verified' flash.log

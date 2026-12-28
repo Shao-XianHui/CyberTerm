@@ -3,15 +3,27 @@
 param(
     [Parameter(Mandatory)][string]$Port,
     [Parameter(Mandatory)][string]$Python,
-    [string]$Image = ".\.cyberterm\build\CyberTerm\CyberTerm.ino.bin"
+    [ValidateSet('Mono')][string]$Board
 )
 $ErrorActionPreference = 'Stop'
-if ($Port -notmatch '^COM[0-9]+$') { throw "Expected COM port like COM11, got: $Port" }
-if (!(Test-Path -LiteralPath $Image)) { throw "Missing firmware image: $Image. Run .\cyberterm.ps1 Build first." }
-if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Image).Path)).Contains('ST7306')) {
-    throw 'ST7306 images are incompatible with the monochrome flasher'
+if ($Board -ne 'Mono') { throw 'Explicit -Board Mono required' }
+if ($Port -notmatch '^COM[0-9]+$') { throw 'Expected a COM port' }
+$Image = Join-Path $PSScriptRoot '../../.cyberterm/build/CyberTerm/CyberTerm.ino.bin'
+$expectedImage = & $Python -B -X utf8 "$PSScriptRoot/firmware.py" direct Mono
+if ($LASTEXITCODE -or $expectedImage -notmatch '^[a-f0-9]{64}$') { throw 'Unverified Mono image' }
+$registration = Join-Path $PSScriptRoot '../../.cyberterm/mono-usb.txt'
+if (!(Test-Path -LiteralPath $registration)) { throw 'Missing private Mono USB registration' }
+function Get-VerifiedMonoPort([string]$Requested) {
+    $result = & $Python -B -X utf8 -c @"
+import sys, serial.tools.list_ports
+sys.path.insert(0,sys.argv[3])
+from pathlib import Path
+from firmware import mono_port
+print(mono_port(serial.tools.list_ports.comports(), Path(sys.argv[1]).read_text(encoding='utf-8-sig').strip(), sys.argv[2]))
+"@ $registration "port:$Requested" $PSScriptRoot
+    if ($LASTEXITCODE -or $result -notmatch '^COM[0-9]+$') { throw 'Cannot bind the registered Mono device' }
+    return $result
 }
-
 $esp = '.\.cyberterm\data\packages\esp32\tools\esptool_py\5.3.1\esptool.exe'
 if (!(Test-Path -LiteralPath $esp)) { throw "Missing esptool at $esp. Run .\cyberterm.ps1 Init -BuildOnly first." }
 
@@ -20,21 +32,19 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logDir = (New-Item -ItemType Directory -Force -Path ".\.cyberterm\CyberTerm\verification\direct-$stamp").FullName
 
 # Trigger 1200 bps touch when the board is running TinyUSB CDC (no-op if already in bootloader).
-$loaderPort = & $Python -B -X utf8 -c @"
+$Port = Get-VerifiedMonoPort $Port
+& $Python -B -X utf8 -c @"
 import sys, time, serial, serial.tools.list_ports
 port = sys.argv[1]
 try:
     s = serial.Serial(port, 1200, timeout=0.5)
     s.close()
 except serial.SerialException as e:
-    if 'PermissionError' in str(e) or '拒绝访问' in str(e):
-        sys.exit(f'Port {port} is busy. Close PuTTY or other serial apps first.')
+    sys.exit('Cannot open the selected port')
 time.sleep(1.5)
-ports = [p.device for p in serial.tools.list_ports.comports() if '303A' in (p.hwid or '').upper()]
-print(ports[0] if len(ports) == 1 else port)
 "@ $Port
 if ($LASTEXITCODE) { throw "Failed preparing bootloader port from $Port" }
-$loaderPort = ($loaderPort | Select-Object -Last 1).Trim()
+$loaderPort = Get-VerifiedMonoPort ''
 Write-Output "Target bootloader port: $loaderPort"
 
 $partFile = Join-Path $logDir 'partitions.bin'
@@ -49,10 +59,13 @@ if ($partHash -ne $expectedPartition) {
     throw "Partition table mismatch ($partHash). Refusing app0 write."
 }
 
+if ((Get-VerifiedMonoPort $loaderPort) -ne $loaderPort -or
+    (Get-FileHash -LiteralPath $Image -Algorithm SHA256).Hash -ne $expectedImage) {
+    throw 'Device or image changed after partition check'
+}
 $flashLog = Join-Path $logDir 'flash.log'
 & $esp --chip esp32s3 --port $loaderPort --before no-reset write-flash 0x10000 $Image 2>&1 | Tee-Object -FilePath $flashLog
-if ($LASTEXITCODE) {
-    & $esp --chip esp32s3 --port $loaderPort write-flash 0x10000 $Image 2>&1 | Tee-Object -FilePath $flashLog
-    if ($LASTEXITCODE) { throw "Flash failed. See $flashLog" }
+if ($LASTEXITCODE -or !(Select-String -LiteralPath $flashLog -Pattern 'Hash of data verified|at 0x00010000 verified' -Quiet)) {
+    throw "Write failed or verification missing. Re-check the device before retrying. Logs: $logDir"
 }
 Write-Output "OK: Verified app0 write on $loaderPort (NVS preserved). Logs: $logDir"

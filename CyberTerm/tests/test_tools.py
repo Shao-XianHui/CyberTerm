@@ -8,6 +8,28 @@ import io
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import ct
+import firmware
+import release
+import json
+import struct
+from datetime import date
+from types import SimpleNamespace
+
+
+def sample(board="Mono", commit="a"*40, extra=b""):
+    data = bytearray(512)
+    data[0:2] = bytes([233,1])
+    data[12], data[23] = 9,1
+    struct.pack_into("<II", data, 24, 0x3c000020, 472)
+    data[32:36] = bytes.fromhex("3254cdab")
+    data[176:208] = bytes.fromhex(ct.digest(b"elf"))
+    tag = f"CTFW1|V2.1|{board}|{commit}|0|10".encode()+b"\0"+extra
+    data[224:224+len(tag)] = tag
+    checksum=0xef
+    for value in data[32:504]:
+        checksum ^= value
+    data[-1] = checksum
+    return bytes(data)+bytes.fromhex(ct.digest(data))
 
 
 class Tools(unittest.TestCase):
@@ -68,30 +90,69 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             part=root/"CyberTerm.ino.partitions.bin"
-            part.write_bytes(b"p")
+            part.write_bytes(bytes(3072))
             args=root/"flash_args"
             args.write_text("0x10000 CyberTerm.ino.bin")
             img=root/"CyberTerm.ino.bin"
-            data=bytearray(64)
-            data[0]=233
-            data[12]=9
-            img.write_bytes(data)
-            with patch.object(ct,"PARTITION",ct.digest(b"p")):
-                self.assertEqual(ct.application(root),data)
-                with self.assertRaisesRegex(RuntimeError,"controller"):ct.application(root,tricolor=True)
-                img.write_bytes(data+b"ST7306")
-                with self.assertRaisesRegex(RuntimeError,"controller"):ct.application(root)
-                self.assertEqual(ct.application(root,tricolor=True),data+b"ST7306")
-                img.write_bytes(data)
-                part.write_bytes(b"changed")
-                with self.assertRaises(RuntimeError):ct.application(root)
-                part.write_bytes(b"p")
-                args.write_text("0x0 CyberTerm.ino.merged.bin")
-                with self.assertRaises(RuntimeError):ct.application(root)
-                args.write_text("0x10000 CyberTerm.ino.bin")
-                data[12]=0
-                img.write_bytes(data)
-                with self.assertRaises(RuntimeError):ct.application(root)
+            img.write_bytes(sample(extra=b"ST7306"))
+            (root/"CyberTerm.ino.elf").write_bytes(b"elf")
+            (root/"CyberTerm.ino.map").write_bytes(b"map")
+            (root/"build.options.json").write_text(json.dumps({
+                "fqbn": firmware.config("Mono")["fqbn"],
+                "customBuildProperties":"flags=-DCT_RLCD_MONO=1 -DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_DIRTY=0 -DCT_GIT_REV="+"a"*40}))
+            with patch.object(firmware,"PARTITION",ct.digest(bytes(3072))):
+                _, meta=firmware.inspect(root,"Mono")
+                self.assertRaises(OSError,ct.application,root)
+                (root/"manifest.json").write_text(json.dumps(dict(meta,cli="cli",core="3.3.12",platform="platform")))
+                self.assertEqual(ct.application(root),img.read_bytes())
+                self.assertRaises(RuntimeError,ct.application,root,tricolor=True)
+                with patch.object(firmware,"revision",return_value=("a"*40,True)):
+                    self.assertRaises(RuntimeError,ct.application,root,current=True)
+                for file in (img,part,args,root/"CyberTerm.ino.elf",root/"CyberTerm.ino.map",root/"build.options.json"):
+                    original=file.read_bytes()
+                    file.write_bytes(original+b" ")
+                    self.assertRaises(RuntimeError,ct.application,root)
+                    file.write_bytes(original)
+
+    def test_target_identity(self):
+        self.assertEqual(firmware.identity(sample("4.2C"),"4.2C")["board"],"4.2C")
+        for bad in (sample("4.2C"), sample("invalid"), sample(extra=firmware.TAG), sample()[:-2], b"ST7306"):
+            self.assertRaises(RuntimeError,firmware.identity,bad,"Mono")
+        self.assertRaises(RuntimeError,ct.main,"flash")
+        self.assertRaises(RuntimeError,ct.main,"flash","4.2C")
+
+    def test_registered_port(self):
+        p=SimpleNamespace(vid=0x303a,device="COM7",serial_number="01:02:03:04:05:06")
+        serial="010203040506"
+        self.assertEqual(firmware.mono_port([p],serial,"port:"),"COM7")
+        for ports, expected, requested in (([p,p],serial,"port:"),([],serial,"port:"),([p],serial,"port:COM8"),
+                                           ([p],"000000000000","port:"),([p],"","port:")):
+            self.assertRaises(RuntimeError,firmware.mono_port,ports,expected,requested)
+
+    def test_candidate_pair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"build"
+            root.mkdir()
+            table=root/"README.md"
+            old="|---|\n"+release.END+"\n"
+            table.write_text(old)
+            def verified(directory,board,current):
+                self.assertTrue(current)
+                return sample(board),{"features":{"CT_FEATURE_PING":1,"CT_FEATURE_SCP":0}}
+            day=date(2026,12,28)
+            with patch.object(firmware,"verified",side_effect=verified),patch.object(release,"build_metrics",return_value=(400,50)):
+                with patch.object(Path,"replace",side_effect=OSError("busy")):
+                    self.assertRaises(OSError,release.stage_pair,root,"V2.1",day)
+                self.assertEqual(list(root.glob("*.bin")),[])
+                self.assertEqual(table.read_text(),old)
+                release.stage_pair(root,"V2.1",day)
+                release.check_table(root)
+                self.assertRaises(RuntimeError,release.stage_pair,root,"V2.1.0",day)
+            color=root/"CyberTerm-V2.1-4.2C.bin"
+            color.write_bytes(sample("4.2C","b"*40))
+            self.assertRaises(RuntimeError,release.check_table,root)
+            color.unlink()
+            self.assertRaises(OSError,release.check_table,root)
 
     def test_active_session(self):
         for procs in (["login","bash"],["vi"],["agetty","bash"],["top"]):

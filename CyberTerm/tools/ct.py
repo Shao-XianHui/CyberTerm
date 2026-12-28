@@ -1,7 +1,6 @@
 """CyberTerm 4.2 workstation CLI. The 4.2C target is offline only."""
 import argparse
 import getpass
-import hashlib
 import importlib.util
 import io
 import os
@@ -12,41 +11,31 @@ import sys
 import time
 from datetime import datetime
 
+import firmware
+from firmware import check, digest
+
 CT = Path(__file__).resolve().parents[1]
 ROOT = CT.parent
 LOCAL = ROOT / ".cyberterm"
-BUILD = LOCAL / "build/CyberTerm"
-BUILD_42C = LOCAL / "build/CyberTerm-4.2C"
+BUILD = firmware.folder("Mono")
+BUILD_42C = firmware.folder("4.2C")
 HOST = "192.168.128.10"
 KNOWN = LOCAL / "RDK-X5-RLCD-Terminal/known_hosts"
 ID = "44:B1:76:A3:2C:08"
 PORT = "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_" + ID + "-if00"
-PARTITION = "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9"
 REMOTE = "/root/cyberterm-rlcd"
 ESPTOOL = "/root/rdk-x5-rlcd-link/esptool"
 CONFIG = ("install.sh", "cyberterm-getty@.service", "90-cyberterm.rules")
 ACTIONS = ("doctor", "plan", "plan-4.2c", "status", "flash", "install", "capture", "pairshots")
 
 
-def check(condition, message):
-    if not condition:
-        raise RuntimeError(message)
-
-
-def digest(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def application(folder=BUILD, *, tricolor=False):
-    name = "CyberTerm.ino.bin"
-    app = (folder / name).read_bytes()
-    check((b"ST7306" in app) == tricolor, "Display controller does not match requested board")
-    check(24 < len(app) <= 3 * 1024**2 and app[0] == 0xe9 and
-          int.from_bytes(app[12:14], "little") == 9, "Not an ESP32-S3 application")
-    args = (folder / "flash_args").read_text().split()
-    check(args[-2:] == ["0x10000", name], "Unexpected app offset or file")
-    check(digest((folder / "CyberTerm.ino.partitions.bin").read_bytes()) == PARTITION,
-          "Partition layout changed. Refusing app-only update")
+def application(folder=BUILD, *, tricolor=False, current=False):
+    board = "4.2C" if tricolor else "Mono"
+    app, meta = firmware.verified(folder, board, current=current)
+    head, dirty = firmware.revision()
+    same = head == meta["commit"] and not dirty and not meta["dirty"]
+    print(meta["version"], board, meta["commit"], "dirty" if meta["dirty"] else "clean",
+          meta["features"], "current" if same else "not verified as current")
     return app
 
 
@@ -158,6 +147,7 @@ PY""")
 
 def flash(client, tty, app):
     check(port_users(client,tty) in ([],["agetty"]), "Active terminal session. Save and log out first")
+    firmware.identity(app, "Mono")
     image = LOCAL / "tools/esptool-linux-aarch64/esptool"
     check(run(client,"sha256sum "+ESPTOOL).split()[0]==digest(image.read_bytes()),
           "Remote esptool differs from validated tool")
@@ -212,13 +202,15 @@ def capture_frame(client,fg):
     print("Verified JPEG",path,checksum)
 
 
-def main(action):
+def main(action, board=None):
+    if action=="flash":
+        check(board=="Mono", "Explicit --board Mono required for X5 flash")
     if action=="doctor":
         doctor()
         return
     if action in ("plan","plan-4.2c","flash"):
         color = action == "plan-4.2c"
-        app = application(BUILD_42C, tricolor=True) if color else application()
+        app = application(BUILD_42C, tricolor=True) if color else application(current=action=="flash")
         board = "RLCD-4.2C ST7306 (no touch)" if color else "RLCD-4.2 mono"
         target = f" {ID} | X5 {HOST}" if action == "flash" else ""
         print(f"{board}{target} | app only 0x10000 | {len(app)} bytes")
@@ -257,6 +249,8 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=ACTIONS)
     try:
-        main(parser.parse_args().action)
+        parser.add_argument("--board", choices=["Mono"])
+        args=parser.parse_args()
+        main(args.action, args.board)
     except Exception as exc:
         sys.exit(f"CyberTerm: {exc}")

@@ -11,7 +11,8 @@ param(
     [string]$Port,
     [switch]$DefaultFeatures,
     [string[]]$FeatureOverride,
-    [ValidateSet('Mono','4.2C')][string]$Board='Mono'
+    [switch]$Candidate,
+    [ValidateSet('Mono','4.2C')][string[]]$Board=@('Mono')
 )
 $ErrorActionPreference='Stop'
 $oldPath=$env:Path
@@ -21,12 +22,18 @@ try {
     if ($Action -in 'Flash','FlashDirect','Release' -and !$PSBoundParameters.ContainsKey('Board')) {
         throw 'Explicit -Board required for writing or release'
     }
-    if ($Board -eq '4.2C' -and $Action -notin 'Build','Plan') {
+    if ($Action -eq 'Release') {
+        if (!$Candidate -or ($Board -join ',') -ne 'Mono,4.2C') {
+            throw 'Only paired offline staging is enabled: Release -Candidate -Board Mono,4.2C -Version V2.1'
+        }
+    } elseif ($Candidate -or $Board.Count -ne 1) { throw 'Expected one board; -Candidate is for Release only' }
+    $targetBoard=if ($Board[0] -eq '4.2C') { '4.2C' } else { 'Mono' }
+    if ($targetBoard -eq '4.2C' -and $Action -notin 'Build','Plan') {
         throw 'RLCD-4.2C supports offline Build and Plan only'
     }
     if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
-    if (($Action -eq 'Release') -ne [bool]$Version) { throw 'Use -Version only with Release, e.g. Release -Version V0.6' }
+    if (($Action -eq 'Release') -ne [bool]$Version) { throw 'Use -Version only with Release -Candidate -Board Mono,4.2C' }
     if (($Action -eq 'FlashDirect') -ne [bool]$Port) { throw 'Use -Port only with FlashDirect, e.g. FlashDirect -Port COM11' }
     if ($Action -notin 'Doctor','Plan','Status','CheckReleases') {
         $tempDir=(New-Item -ItemType Directory -Force -Path "$PSScriptRoot\.cyberterm\tmp").FullName
@@ -44,7 +51,7 @@ try {
     $Python = (Get-Command -Name $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     if ($Action -in 'Release','CheckReleases') {
         $releaseArgs = @()
-        if ($Action -eq 'Release') { $releaseArgs = @('--version',$Version) }
+        if ($Action -eq 'Release') { $releaseArgs = @('--candidate',$Version,'--boards','Mono','4.2C') }
         & $Python -B -X utf8 .\CyberTerm\tools\release.py @releaseArgs
         if ($LASTEXITCODE) { throw 'Release check failed' }
         return
@@ -63,8 +70,9 @@ try {
         return
     }
     function Invoke-CyberTermTool([string]$Task) {
-        if ($Board -eq '4.2C' -and $Task -eq 'plan') { $Task='plan-4.2c' }
-        & $Python -B -X utf8 .\CyberTerm\tools\ct.py $Task
+        if ($targetBoard -eq '4.2C' -and $Task -eq 'plan') { $Task='plan-4.2c' }
+        $extra=if ($Task -eq 'flash') { @('--board','Mono') } else { @() }
+        & $Python -B -X utf8 .\CyberTerm\tools\ct.py $Task @extra
         if ($LASTEXITCODE) { throw "CyberTerm $Task failed ($LASTEXITCODE)" }
     }
     if ($Action -eq 'Doctor') {
@@ -85,11 +93,11 @@ try {
     }
     if ($Action -eq 'FlashDirect') {
         Invoke-CyberTermTool plan
-        & .\CyberTerm\tools\direct-flash.ps1 -Port $Port -Python $Python
+        & .\CyberTerm\tools\direct-flash.ps1 -Board Mono -Port $Port -Python $Python
         return
     }
     if ($Action -in 'Build','Flash') {
-        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -TargetBoard $Board -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
+        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -TargetBoard $targetBoard -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
         if (!$?) { throw 'Compilation failed' }
         Invoke-CyberTermTool plan
         if ($Action -eq 'Build') { return }

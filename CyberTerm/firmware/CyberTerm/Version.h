@@ -1,6 +1,6 @@
 #pragma once
-#if CT_RLCD_42C
-#define CT_VERSION "V2.0-dev-ST7306"
-#else
-#define CT_VERSION "V1.9.7-dev"
-#endif
+#include "src/config/Board.h"
+
+#define CT_SOFTWARE_VERSION "V2.1"
+#define CT_VERSION CT_SOFTWARE_VERSION "-" CT_BOARD_NAME
+static_assert(sizeof(CT_VERSION)<=16,"Version must fit the backup header");
