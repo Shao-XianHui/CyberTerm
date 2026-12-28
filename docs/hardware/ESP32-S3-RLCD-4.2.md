@@ -32,8 +32,8 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 ## SDK、依赖与示例
 CT 使用 Arduino ESP32 3.3.12。对照厂商 05_I2C_SHTC3 和 10_U8G2_Test。第一方 Apache-2.0，第三方库和字体分别核对。
 
-## CT 适配、实验与待验证项
-V2.1 使用 `-Board Mono`，与三色板共享应用，保留首次教程和 ST7305 局刷。维护者确认[实机验收通过](../V2.1.md)。
+## CT 适配与验证状态
+自 V2.1 起使用 `-Board Mono`，与三色板共享应用，保留首次教程和 ST7305 局刷。V2.1 正式版与当前 V2.2 源码均已由维护者确认实机验证通过（见 [V2.1 验收报告](../V2.1.md) 与 [V2.2 详细设计](../V2.2详细设计.md)）。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-RLCD-4.2)、[原理图](https://files.waveshare.com/wiki/ESP32-S3-RLCD-4.2/ESP32-S3-RLCD-4.2-schematic.pdf)、[厂商仓库](https://gitee.com/waveshare/ESP32-S3-RLCD-4.2)，本机检出 f7ba4c49773d4a285491916a797783b82cb8ef6f。

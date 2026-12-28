@@ -25,14 +25,15 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 ## 一、本地交互、DSL 与架构要点
 
 - **DSL 优先**：任何功能增改前先核对 `AGENTS.md` 九问与 `Modules.h`。菜单直接提交结构化 `Request` / `LocalOp`（严禁拼命令字符串再解析），保留 `Origin`/`Context`/`Result` 隔离与脚本白名单。纯显示、算法或驱动适配不增加 DSL。
-- 开发版先读 [V2.1 验收报告](../../docs/V2.1.md)、[V1.9.7 记录](../../docs/V1.9.7.md) 和[硬件档案](../../docs/hardware/README.md)，按统一路径、Tab 与 man 验证；黑白板和三色板禁止混刷。
-- **V1.9.5 发布基线事实**：
+- 当前源码版本为 **V2.2**，先读 [V2.2 详细设计](../../docs/V2.2详细设计.md)、[V2.1 验收报告](../../docs/V2.1.md) 和[硬件档案](../../docs/hardware/README.md)，按 Vi/Shell 严格分离、统一 VFS、Tab 与 `man` 分页器验证；黑白板和三色板禁止混刷。
+- **V2.2 当前源码基线事实（`build/` 正式归档镜像仍以 [V2.1](../../build/README.md) 为最新）**：
   - 四级静态 Feature 框架（L0/L1/L2 `ping=1`/L3 `scp=0`），默认源在 `src/config/Features.h.example`，本地 `Features.h` 与 `FeatureResolved.h` 由 Git 忽略，官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`；
-  - CT/SD 显式域共享 `touch`/`cat`/`cp`/`ed`/`ls`/`cd`/`pwd`/`mkdir`/`mv`/`rm`，`touch` 在 CT 只创建草稿，`cp` 经受保护存储完整复制口令与指纹，`ed` 独占输入不入历史，SCP 双向硬上限 1 MiB 且默认关闭；
-  - Vi 与 Shell 共享 100 条本地命令历史（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history`，`history -c` 确认清除）；
-  - 在首页（或教程/PIN 解锁页，USB 处于默认非 PC 传输态且无活动 SSH）按住 `KEY` 1–3 s 进入 PC 人工键盘（与 BLE 共享静默成功规则），按满 3 s 进入 `PC API / COM`（保留旧机器协议）；检查静默成功时必须分别断言屏幕、人工串口原文与协议串口。
-  - **三基线注意**：`build/CyberTerm-V1.9.5.bin` 对应 `2c3ad45`（56 主名 / 206 矩阵）；`e0a8d9c` 源码新增了 `reboot`（57 主名 / 210 矩阵）、中文 `无线网络` 与 BLE/PC 自动切换（其待修缺陷见 `00-precheck-review.md`），修改或评审时务必核对检出提交与 `LauncherState.h`、`Launcher.cpp`、`Modules.h`。
-- **历史键位隔离**：`docs/history/` 与 `docs/verification/` 中的旧版键位（如 V1.1 两入口首页或 V1.9.1 单字符前缀）仅用于复现对应历史版本，严禁当作当前规范。
+  - 统一 VFS 命名空间（`/`、`/connections`、`/mnt/sd`、`/dev`、`/proc`），`ct`/`sd`/`sdrm` 均已 `LegacyBlocked` 封禁；文件与对象操作（`ls`/`cd`/`pwd`/`mkdir`/`touch`/`cat`/`cp`/`ed`/`mv`/`rm`）与会话/网络操作（`ps`/`fg`/`kill`/`uname`/`ssh-keygen`/`ssh-copy-id`/`ping`/`scp`/`exit`/`clear`/`passwd`）归属 Local Shell，`clear` 别名 `cls`，`touch` 在 `/connections` 只创建草稿，`cp` 经受保护存储完整复制口令与指纹，`ed` 与 `passwd` 独占输入不入历史，SCP 双向硬上限 1 MiB 且默认关闭；
+  - Vi 与 Local Shell 严格入口分离：仅 Vi 支持 ≥2 字符唯一前缀；Shell 禁用前缀缩写与前导 `:` 且不继承 Vi 别名，Shell `man` 走双端同步终端分页器；
+  - Vi 与 Shell 共享 100 条环形存储并按模式标签逻辑隔离（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history` 采用 `CTH2` 格式，遇旧 `CTH1` 重置不猜测，`history -c` 按当前模式确认清除）；
+  - 在首页（或教程/PIN 解锁页，USB 处于默认非 PC 传输态且无活动 SSH）按住 `KEY` 1–3 s 进入 PC 人工键盘（与 BLE 共享静默成功规则），按满 3 s 进入 `PC API / COM`（保留旧机器协议）；检查静默成功时必须分别断言屏幕、人工串口原文与协议串口；
+  - **版本状态注意**：`Version.h` 与 Git 标签已为 `V2.2`（`8d88610`，58 活跃主名 + 3 封禁占位 / 224 兼容矩阵 / 794 双语文案 / 523 非 ASCII 字形）；`build/` 正式归档双板镜像仍为 `V2.1`（`9931ec6`），归档 V2.2 镜像前不得将源码版本号误称为 `build/` 已发布正式版。
+- **历史键位隔离**：`docs/history/` 与 `docs/verification/` 中的旧版键位（如 V1.1 两入口首页、V1.9.1 单字符前缀或 V1.9.5 CT/SD 双域）仅用于复现对应历史版本，严禁当作当前规范。
 
 ---
 

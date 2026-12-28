@@ -51,14 +51,14 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 
 ### DSL 影响分析（DSL Impact）
 
-板型由开发者在构建时指定。核对 Modules.h 后沿用 `:version` 和 `cat /proc/version` 查询 `V2.1-4.2C`（V2.0 原为 `V2.0-dev-ST7306`）。版本字符串及引用它的输出随目标变化。命令名、别名、缩写、结果状态、脚本范围、输入归属与确认策略均不变。无运行时换板操作，无需增加命令或持久化配置。
+板型由开发者在构建时指定。核对 Modules.h 后沿用 `:version` / `version` 和 `cat /proc/version` 查询 `V2.2-4.2C`（已归档的 V2.1 正式镜像为 `V2.1-4.2C`，V2.0 原为 `V2.0-dev-ST7306`）。版本字符串及引用它的输出随目标变化。无运行时换板操作，无需为板型增加命令或持久化配置。
 
 ### 显示和验收
 
 - [驱动](../../CyberTerm/firmware/CyberTerm/ST7306.cpp)按厂商初始化序列和 40 MHz SPI 模式 0 工作。保留 U8g2 R1 单色画布，另用 15,200 B PSRAM 标记红色区域。R1 的纵向倒序已包含厂商 BSP 的 Y 镜像。每次有变化时通过一次 RAMWR 顺序发送 50 段各 600 B，未启用面板局刷。
 - 红色用于选中条左缘、确认页顶栏、低电量和终端光标。终端保留 ANSI 红色、亮红色、256 色纯红阶和偏红 RGB 的前景或背景，其他颜色沿用黑白映射。保留反白、文字与回滚。红色不承担唯一提示。
 - [离线回归](../../CyberTerm/tests/st7306_test.cpp)按厂商四像素掩码对照整帧，覆盖三种纯色、四角、非对齐色块、宽字符和回滚。此测试不测 SPI 电气时序。
-- V2.1 已在该样机完成应用写入与摘要校验，维护者确认实机通过。未提供滚屏延迟、残影、功耗与内存余量等专项数据。详见[验收报告](../V2.1.md)。
+- V2.1 正式版与当前 V2.2 源码均已在该样机完成应用写入与摘要校验，维护者确认双板键盘版实机验证通过。详见 [V2.1 验收报告](../V2.1.md) 与 [V2.2 详细设计](../V2.2详细设计.md)。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-Touch-RLCD-4.2C)、[原理图](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/hardware/schematic/ESP32-S3-Touch-RLCD-4.2.pdf)、[代码 da661b2](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/tree/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries)。

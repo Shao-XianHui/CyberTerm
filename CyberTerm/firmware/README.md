@@ -1,6 +1,6 @@
 # CyberTerm 独立串口终端 · 黑白屏首版
 
-> **历史基线说明**：下文记录 **V0.5** 串口基线架构与实板切换步骤，当前已演进至 **V1.9.5**（见 [系统架构与工程契约](../../docs/architecture/系统架构与工程契约.md) 与 [用户操作指南](../../docs/独立联网终端.md)）。编译当前固件请先运行 `.\cyberterm.ps1 Init -BuildOnly`，再运行 `.\cyberterm.ps1 Build`。
+> **历史基线说明**：下文记录 **V0.5** 黑白屏串口基线架构与实板切换步骤，当前源码已演进至 **V2.2** 双板同源构建（见 [系统架构与工程契约](../../docs/architecture/系统架构与工程契约.md)、[V2.2 详细设计](../../docs/V2.2详细设计.md) 与 [用户操作指南](../../docs/独立联网终端.md)）。编译当前固件请先运行 `.\cyberterm.ps1 Init -BuildOnly`，再分别运行 `.\cyberterm.ps1 Build -Board Mono -DefaultFeatures` 与 `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures`。
 
 目标是接上 RDK X5 就能用 K99 操作 Ubuntu 登录、Bash 和交互式 top。首版以昨天的 50 列 × 18 行为基准，400×300 横屏，底部 12 像素常驻键盘和串口状态。仅针对 ESP32-S3-RLCD-4.2 黑白非触摸板，三色屏需另做显示驱动。
 

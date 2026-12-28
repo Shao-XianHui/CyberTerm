@@ -10,7 +10,9 @@
 <工作区根目录>/                         # 运行时由实际检出路径发现，禁止硬编码盘符
 ├── AGENTS.md                           # AI 智能体最小强制契约、DSL 九问、文件归属门禁与导航
 ├── CONTRIBUTING.md                     # 贡献者从克隆、初始化、构建、测试、安全烧录到 PR 指南
-├── README.md                           # 项目总览与任务式入口导航
+├── README.md                           # 项目总览与任务式入口导航（English）
+├── README.zh-CN.md                     # 项目总览与任务式入口导航（简体中文）
+├── TheHolyGrail/                       # 脱敏设备与实屏展示照片（供根 README 引用）
 ├── cyberterm.ps1                       # 统一工程命令行入口（PowerShell 7）
 ├── rlcd.ps1 / rlcd-cache.ps1           # 固件构建与 ESP32 缓存辅助脚本
 ├── .gitignore / .gitattributes         # Git 忽略规则、行尾与二进制属性
@@ -41,13 +43,13 @@
 │   ├── 产品策划书.md                    # 当前产品定位、哲学与非目标
 │   ├── 技术开发路线图.md                # 正式中期路线图（止于 V3.0，V4.0 候选，V5.0+ 未定义）
 │   ├── 探索与创意.md                    # 独立创意池（与正式路线图隔离）
-│   ├── 独立联网终端.md                  # 当前 V1.9.5 用户操作指南（含 #笔记本键盘模式）
+│   ├── 独立联网终端.md                  # 当前 V2.2 用户操作指南（含 #笔记本键盘模式）
 │   ├── 开发环境.md                      # 当前硬件支持矩阵、验证状态与换板铁律
 │   ├── 设备标识.md                      # 三层设备标识契约
 │   ├── 国际化.md                        # 双语界面与字库契约
 │   ├── 功能设计模板.md                  # 8 节功能设计与 DSL 影响分析模板
 │   ├── render_docs.py                  # 历史 PDF 生成脚本（按需保留）
-│   ├── V1.9.5*.md / V1.9.6详细设计.md / V1.9.7*.md / V2.1*.md   # 当前活跃版本文档（其中 V1.9.5交互审计.md 与 V1.9.5命令兼容矩阵.md 为 run.py 硬编码读取路径，严禁移动）
+│   ├── V1.9.5*.md / V1.9.6详细设计.md / V1.9.7*.md / V2.0*.md / V2.1*.md / V2.2详细设计.md   # 版本契约与设计文档（其中 V1.9.5交互审计.md 与 V1.9.5命令兼容矩阵.md 为 run.py 硬编码读取路径，严禁移动）
 │   ├── hardware/                       # README 平台索引与证据规则，每种板型一份 Markdown 硬件档案
 │   ├── architecture/                   # 当前有效架构、控制/数据面、持久化/安全契约与三层工程知识
 │   ├── quality/                        # 当前有效验收规范、五级证据边界、已知局限与未决问题
@@ -63,7 +65,8 @@
 
 | 目录 | 主职责 | 允许文件类型 | 明确禁止 |
 |---|---|---|---|
-| **根目录** | 项目入口、顶层工程契约与统一启动脚本 | `README.md`、`AGENTS.md`、`CONTRIBUTING.md`、顶层 `.ps1`、`.gitignore`、`.gitattributes`、未来 `LICENSE` | 堆放临时草稿、测试日志、二进制镜像、散落设计文档、私有配置 |
+| **根目录** | 项目入口、顶层工程契约与统一启动脚本 | `README.md`、`README.zh-CN.md`、`AGENTS.md`、`CONTRIBUTING.md`、顶层 `.ps1`、`.gitignore`、`.gitattributes`、未来 `LICENSE` | 堆放临时草稿、测试日志、二进制镜像、散落设计文档、私有配置 |
+| **`TheHolyGrail/`** | 项目对外展示的脱敏设备与实屏照片 | 脱敏 `.webp`/`.jpg`/`.png` 展示图 | 未脱敏私拍、包含密码/PIN/配对码/私密屏幕内容的截图 |
 | **`build/`** | 历史正式应用、双板正式版及候选与唯一跨版本资源表 | `README.md`、旧版 `CyberTerm-V<主>.<次>[.<修>].bin`、V2.1 起成对的 `CyberTerm-V<ver>-Mono.bin` 与 `CyberTerm-V<ver>-4.2C.bin` | 版本子目录、单版报告、`.elf`、`.map`、合并镜像、编译日志、覆写历史行 |
 | **`CyberTerm/firmware/`** | 正式 ESP32-S3 固件源码与 V0.5 校验基线 | `.ino`/`.h`/`.cpp`/`.c`、`Features.h.example`、`LICENSE`、`SHA256SUMS`、`README.md` | 个人本地 `Features.h`、`FeatureResolved.h`、`.bin`/`.elf`、凭据或硬编码密码 |
 | **`CyberTerm/tests/`** | 离线单元测试、命令回归与本机回环测试 | `.cpp`/`.h`/`.py`/`.ps1`/`.inc` | 真实用户凭据、真实服务器地址/私钥、编译生成的 `.exe`/`.o`/`.dll` |

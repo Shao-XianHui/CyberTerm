@@ -2,7 +2,7 @@
 
 首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
 
-在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。V2.1 共用一套源码。Build 和 Plan 每次选一板，省略目标兼容 Mono。两块板均支持独立的 FlashDirect。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前源码版本为 **V2.2**，`build/` 最新已归档正式版为 V2.1）。Build 和 Plan 每次选一板，省略目标兼容 Mono。两块板均支持独立的 FlashDirect。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
 
 | 命令 | 用途 | 操作范围 |
 |---|---|---|
