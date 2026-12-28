@@ -42,7 +42,7 @@ static bool testV195(const string &name){
       CHECK(sh(cmd).status==Status::Invalid);
     CHECK(!Remote::starts && !Profiles::ssh.count);
     S::simPut("cyberterm/temp.ct","ssh -p 2222 root@vimer.top\n");
-    CHECK(!sh("source /cyberterm/temp.ct").ok() && !Remote::starts);
+    CHECK(!sh("source /mnt/sd/cyberterm/temp.ct").ok() && !Remote::starts);
     for(auto cmd:{"ssh root@192.168.10.1","ssh root@vimer.top","connect root@vimer.top:65535",
                   "ssh -p 1 root@192.168.10.1","ssh -p 2222 root@192.168.10.1"}){
       auto r=sh(cmd);CHECK(r.status==Status::Pending);
@@ -84,7 +84,7 @@ static bool testV195(const string &name){
     sdSetupHome();saveAccount("Vimer");
     SerialKeys keys;
     CHECK(setPcMode(true));
-    feedPc(keys,":shell\rcp Vimer Vimer.top\r");
+    feedPc(keys,":shell\rcd /connections\rcp Vimer Vimer.top\r");
     string out=drainPc();
     CHECK(out.find("ERR:")==string::npos && out.find("\nOK")==string::npos);
     CHECK(Profiles::accountByAlias("vimer.TOP")>=0);
@@ -93,7 +93,7 @@ static bool testV195(const string &name){
     run("add -a my.lab ops@lab.local:2222");
     CHECK(page==Address && !strcmp(alias.text,"my.lab") && !strcmp(host.text,"lab.local"));
     viText("\x1b");
-    run("shell");
+    run("shell");CHECK(sh("cd /connections").ok());
     viText("cp Vimer Vimer_top\rls\r");
     out=shellScreenText();
     CHECK(out.find("Vimer.top")!=string::npos && out.find("Vimer_top")!=string::npos);
@@ -116,17 +116,17 @@ static bool testV195(const string &name){
     CHECK(!strcmp(a.finger,b.finger) && !strcmp(a.password,b.password));
 #if CT_FEATURE_SCP
     CT::Scp::Spec spec{};
-    CHECK(CT::Scp::parseArgs("Vimer.top:/tmp/a a","",T::Root,spec).ok());
+    CHECK(CT::Scp::parseArgs("Vimer.top:/tmp/a a", "/mnt/sd", spec).ok());
     CHECK(spec.accountIndex==Profiles::accountByAlias("Vimer.top"));
 #endif
     CHECK(sh("cat work/x.y").ok() && sh("ed Vimer.top").ok());viText("q\r");
     onlineWifi();
     S::simPut("cyberterm/dots.ct","ssh Vimer.top\n");
-    CHECK(sh("source /cyberterm/dots.ct").status==Status::Confirm);
+    CHECK(sh("source /mnt/sd/cyberterm/dots.ct").status==Status::Confirm);
     CHECK(!strcmp(scriptPlan.target.alias,"Vimer.top"));viText("n");
     CHECK(sh("ssh ./Vimer.top").status==Status::Pending && !strcmp(alias.text,"Vimer.top"));
   }else if(name=="cat"){
-    sdSetupHome();run("shell");
+    sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());
     viText("touch development\rmkdir work\rmv development work\rcd work\rls\rca development\r");
     auto text=shellScreenText();
     CHECK(text.find("HostName")!=string::npos && text.find("[not saved]")!=string::npos);
@@ -136,9 +136,9 @@ static bool testV195(const string &name){
     CHECK(sh("ssh-copy-id development").status==Status::Denied);
     CHECK(!sh("touch /work").ok() && !sh("cat /work").ok());
     CHECK(!sh("touch /development").ok() && !sh("cp development /").ok());
-    CHECK(sh("cp development stage").ok() && sh("mv stage /").ok());
+    CHECK(sh("cp development stage").ok() && sh("mv stage /connections").ok());
     Profiles::begin();CHECK(Profiles::ssh.count==2 && !T::damaged);
-    CHECK(sh("rm /stage").status==Status::Confirm);viText("y");
+    CHECK(sh("rm /connections/stage").status==Status::Confirm);viText("y");
     CHECK(Profiles::ssh.count==1 && shellScreenText().find("Deleted")==string::npos);
     CHECK(sh("sd").ok());
     S::sim().files["text"]=string(191,'x')+"中文\nend\x1b[2J";
@@ -149,10 +149,10 @@ static bool testV195(const string &name){
     S::sim().files["big"]=string(65537,'x');CHECK(!sh("cat big").ok());
     for(auto cmd:{"cat text","ed text","cp text new","touch p"}){
       S::simPut("cyberterm/bad.ct",cmd);
-      CHECK(sh("source /cyberterm/bad.ct").status==Status::Invalid);
+      CHECK(sh("source /mnt/sd/cyberterm/bad.ct").status==Status::Invalid);
     }
   }else if(name=="cp"){
-    sdSetupHome();saveAccount("production");run("shell");
+    sdSetupHome();saveAccount("production");run("shell");CHECK(sh("cd /connections").ok());
     CHECK(sh("touch draft").ok() && sh("cp production testing").ok());
     CHECK(!sh("cp production testing").ok() && !sh("cp production sd:/bad").ok());
     CHECK(sh("cat testing").ok() && shellScreenText().find("test-only")==string::npos);
@@ -179,7 +179,7 @@ static bool testV195(const string &name){
     CHECK(sh("touch empty").ok());r=sh("cp empty zero");poll();
     CHECK(operationResult(r.operation).ok() && f.count("zero") && f["zero"].empty());
     // Two logins share host, port and user. Make the other alias most recent.
-    CHECK(sh("ct").ok() && sh("cp production mirror").ok());
+    CHECK(sh("cd /connections").ok() && sh("cp production mirror").ok());
     CHECK(sh("ed mirror").ok());viText("passwd\rsecond-value\rw\rq\r");
     CHECK(sh("mv production primary").ok());
     onlineWifi();CHECK(sh("ssh mirror").status==Status::Pending);
@@ -189,7 +189,7 @@ static bool testV195(const string &name){
     CHECK(get("primary",a) && get("mirror",b) && !strcmp(a.password,"test-only"));
     CHECK(!strcmp(b.password,"second-value") && !strcmp(a.finger,b.finger));
   }else if(name=="ed"){
-    sdSetupHome();run("shell");CHECK(!sh("ed dev").ok());
+    sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());CHECK(!sh("ed dev").ok());
     CHECK(sh("touch dev").ok() && sh("ed dev").ok());
     viText("1,$n\r1c\rHostName example.org\r.\r3c\rUser dev\r.\rpasswd\rhidden-value\rq\r");
     CHECK(shellScreenText().find("hidden-value")==string::npos);
@@ -219,7 +219,7 @@ static bool testV195(const string &name){
     for(int n=0;n<100;n++){
       CHECK(sh("ed f").ok());viText("1d\rQ\r");
     }
-    CHECK(f["f"]=="keep" && sh("ct").ok());
+    CHECK(f["f"]=="keep" && sh("cd /connections").ok());
     onlineWifi();CHECK(sh("ssh dev").status==Status::Pending);
     Remote::current=Remote::CheckKey;poll();CHECK(page==Verify);
     viText("\r");CHECK(page==Verify && Remote::current==Remote::CheckKey);
@@ -229,7 +229,7 @@ static bool testV195(const string &name){
   }else if(name=="ed.copylogin"){
     sdSetupHome();saveAccount("production");
     CHECK(setPcMode(true));SerialKeys keys;onlineWifi();
-    feedPc(keys,":shell\rcp production testing\rcat testing\red testing\r");
+    feedPc(keys,":shell\rcd /connections\rcp production testing\rcat testing\red testing\r");
     string out=drainPc();
     CHECK(out.find("HostName lab.local")!=string::npos && out.find("test-only")==string::npos);
     CHECK(out.find("OK\r\n")==string::npos && out.find("ed> ")!=string::npos);
@@ -252,7 +252,7 @@ static bool testV195(const string &name){
     sdSetupHome();onlineWifi();
     for(auto s:{"one","two","three","four"})saveAccount(s,s);
     for(auto s:{"one","two","three","four"})openFakeSsh(s);
-    key(69,0,0);run("shell");
+    key(69,0,0);run("shell");CHECK(sh("cd /connections").ok());
     CHECK(sh("ed one").status==Status::Busy && sh("cp one other").status==Status::Busy);
     CHECK(sh("touch extra").status==Status::Busy && sh("cat one").ok());
     CHECK(sh("sd").ok());auto &files=S::sim().files;
@@ -268,7 +268,7 @@ static bool testV195(const string &name){
     }
     run("b 1");checkLiveKeys(*remote);
   }else if(name=="ed.guards"){
-    sdSetupHome();CHECK(setPcMode(true));run("shell");
+    sdSetupHome();CHECK(setPcMode(true));run("shell");CHECK(sh("cd /connections").ok());
     auto &f=S::sim().files;
     CHECK(sh("touch draft").ok() && sh("ed draft").ok());
     viText("passwd\rtest-private\r");key(69,0,0);
@@ -288,7 +288,8 @@ static bool testV195(const string &name){
     viText("w\r");CHECK(f["file"]=="old" && f.size()==1);
     S::sim().failCommit=false;viText("w\rq\r");CHECK(f["file"]=="new");
     CHECK(sh("ed file").ok());viText("1d\r");S::unmount();viText("w\rQ\r");CHECK(f["file"]=="new");
-    CHECK(sh("ed file").ok());viText("1d\r");
+    CHECK(!sh("ed file").ok() && !strcmp(sh("pwd").message,"/mnt"));
+    CHECK(sh("cd sd").ok() && sh("ed file").ok());viText("1d\r");
     S::sim().failCommit=S::sim().failRollback=true;
     viText("w\rQ\r");CHECK(!f.count("file") && f.size()==1 && f.begin()->second=="new");
     CHECK(drainPc().find(f.begin()->first)!=string::npos);
@@ -297,7 +298,7 @@ static bool testV195(const string &name){
     CHECK(sh("ed file").ok());viText("1d\rw\rq\rQ\r");
     CHECK(f["file"].empty() && f.size()==3 && drainPc().find(".old")!=string::npos);
   }else if(name=="cp.guards"){
-    sdSetupHome();run("shell");
+    sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());
     for(int i=0;i<16;i++)CHECK(sh(("touch a"+std::to_string(i)).c_str()).ok());
     CHECK(!sh("touch overflow").ok() && !sh("cp a0 overflow").ok() && sh("touch a0").ok());
     CHECK(sh("sd").ok());auto &f=S::sim().files;
@@ -318,7 +319,7 @@ static bool testV195(const string &name){
     auto &sim=X::sim();auto &files=S::sim().files;
     X::Spec spec;X::Summary summary;
     auto begin=[&](const char *args){
-      CHECK(X::parseArgs(args,"",0,spec).ok());
+      CHECK(X::parseArgs(args, "/mnt/sd", spec).ok());
       return X::start(spec,false,true,0,200000,65536).status;
     };
     auto finish=[&](){
@@ -390,7 +391,7 @@ static bool testV195(const string &name){
     CHECK(execCommand("history -c extra").status==Status::Invalid);
     sdSetupHome();
     S::simPut("cyberterm/clear.ct","history -c\n");
-    CHECK(execCommand("source /cyberterm/clear.ct").status==Status::Invalid);
+    CHECK(execCommand("source /mnt/sd/cyberterm/clear.ct").status==Status::Invalid);
     CHECK(Profiles::savePin("4821"));
     run("lock");CHECK(page==PinUnlock);
     CHECK(execCommand("history -c").status==Status::Denied);
@@ -589,13 +590,13 @@ static bool testV195(const string &name){
       if(page!=LocalShellPage)page=LocalShellPage;
     }
     // ed text & passwd never recorded.
-    CHECK(sh("touch sec").ok() && sh("ed sec").ok());
+    CHECK(sh("touch /connections/sec").ok() && sh("ed /connections/sec").ok());
     viText("1c\rHostName h.local\r.\rpasswd\rtop-secret-pw\rw\rq\r");
     // Script steps never recorded.
     S::simPut("cyberterm/s.ct","sound on\n");
-    CHECK(sh("source /cyberterm/s.ct").status==Status::Confirm);
+    CHECK(sh("source /mnt/sd/cyberterm/s.ct").status==Status::Confirm);
     viText("y");
-    // Only safe commands (source /cyberterm/s.ct, ed sec, touch sec, shell) should be in history.
+    // Only safe commands (source /mnt/sd/cyberterm/s.ct, ed sec, touch sec, shell) should be in history.
     CHECK(H::count()==4);
     for(int i=0;i<H::count();++i){
       const char *e=H::at(i);
@@ -629,7 +630,7 @@ static bool testV195(const string &name){
     CHECK(execCommand("reboot now").status==Status::Invalid && !ESP.restarts);
     sdSetupHome();
     S::simPut("cyberterm/rb.ct","reboot\n");
-    CHECK(execCommand("source /cyberterm/rb.ct").status==Status::Invalid && !ESP.restarts);
+    CHECK(execCommand("source /mnt/sd/cyberterm/rb.ct").status==Status::Invalid && !ESP.restarts);
     CHECK(Profiles::savePin("4821"));
     run("lock");CHECK(page==PinUnlock && execCommand("reboot").status==Status::Denied);
     viText("4821\r");CHECK(page==Home);

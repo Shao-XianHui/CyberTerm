@@ -16,6 +16,16 @@ template<unsigned Size> struct InputField {
     if(pos>=sizeof text)pos=sizeof text-1;
     memcpy(text,s,pos);
   }
+  unsigned previous(unsigned at) const {
+    if(at)--at;
+    while(at && (text[at]&0xc0)==0x80)--at;
+    return at;
+  }
+  unsigned following(unsigned at) const {
+    if(text[at])++at;
+    while((text[at]&0xc0)==0x80)++at;
+    return at;
+  }
   void edit(uint8_t key,uint8_t mods,char c,unsigned limit=96){
     unsigned n=strlen(text);
     if(mods&0x11){
@@ -23,7 +33,7 @@ template<unsigned Size> struct InputField {
       if(key==4){pos=0;return;} // Ctrl+A
       if(key==8){pos=n;return;} // Ctrl+E
       if(key==14){text[pos]=0;return;} // Ctrl+K
-      if(key==11 && pos){memmove(text+pos-1,text+pos,n-pos+1);--pos;return;} // Ctrl+H
+      if(key==11 && pos){unsigned prev=previous(pos);memmove(text+prev,text+pos,n-pos+1);pos=prev;return;} // Ctrl+H
       if(key==26 && pos){ // Ctrl+W: delete previous word
         unsigned end=pos;
         while(pos && text[pos-1]==' ')--pos;
@@ -33,12 +43,12 @@ template<unsigned Size> struct InputField {
       return;
     }
     if(mods&0x44)return;
-    if(key==80 && pos){pos--;return;}
-    if(key==79 && pos<n){pos++;return;}
+    if(key==80 && pos){pos=previous(pos);return;}
+    if(key==79 && pos<n){pos=following(pos);return;}
     if(key==74){pos=0;return;}
     if(key==77){pos=n;return;}
-    if(key==42 && pos){--pos;key=76;}
-    if(key==76 && pos<n){memmove(text+pos,text+pos+1,n-pos);return;}
+    if(key==42 && pos){pos=previous(pos);key=76;}
+    if(key==76 && pos<n){unsigned next=following(pos);memmove(text+pos,text+next,n-next+1);return;}
     if(c>=32 && c<=126 && n<limit && n<sizeof text-1){
       memmove(text+pos+1,text+pos,n-pos+1);text[pos++]=c;
     }
@@ -48,8 +58,10 @@ template<unsigned Size> struct InputField {
     if(width>44)width=44;
     unsigned edge=width>2?width-2:0;
     unsigned start=pos>edge?pos-edge:0;
+    while(start<pos && (text[start]&0xc0)==0x80)++start;
     unsigned n=strlen(text)-start;
     if(n>width)n=width;
+    while(n && (text[start+n]&0xc0)==0x80)--n;
     if(hide)memset(line,'*',n);
     else memcpy(line,text+start,n);
     line[n]=0;

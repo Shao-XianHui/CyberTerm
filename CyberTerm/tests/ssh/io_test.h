@@ -142,7 +142,12 @@ static void testConsoleRouting(){
   assert(Launcher::pcMode()); // deferred while editing
   for(char c:"Q\r")if(c)Launcher::key(c=='\r'?40:0,0,c=='\r'?0:c);
   pollConsole();
-  assert(!Launcher::pcMode()); // switched to BLE once idle
+  // Leaving ed returns to the Shell. Only an idle Home can change sources.
+  assert(Launcher::pcMode() && Launcher::page==Launcher::LocalShellPage);
+  Serial.in="exit\r";pollConsole();
+  assert(Launcher::page==Launcher::Home);
+  pollConsole();
+  assert(!Launcher::pcMode());
   CT::Storage::simReset();
   // BLE disconnects while USB plugged -> auto back to PC human mode; KEY 1s overrides to TTY.
   fakeBleReady=false;pollConsole();

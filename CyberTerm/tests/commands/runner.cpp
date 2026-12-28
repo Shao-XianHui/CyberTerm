@@ -44,10 +44,12 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_options.h"
 #include "test_tree.h"
 #include "test_restore.h"
+#include "src/services/Nodes.h"
 #include "test_objects.h"
 #include "test_v194.h"
 #include "test_v195.h"
 #include "test_feedback.h"
+#include "test_v197.h"
 
 int main(int argc,char **argv){
   CHECK(argc==2);
@@ -93,6 +95,7 @@ int main(int argc,char **argv){
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
   page=Home;
+  if(testV197(name))return 0;
   if(testFeedback(name))return 0;
   if(testV195(name))return 0;
   if(testIdentity(name))return 0;
@@ -104,7 +107,7 @@ int main(int argc,char **argv){
   static const Case navigation[]={
     {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},
     {"q",Info,Settings},{"quit",Info,Settings},{"q!",Info,Settings},
-    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Accounts},
+    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Home},
     {"info",Home,Info},{"i",Home,Info},{"in",Home,Info},{"intro",Home,Intro},{"key",Accounts,KeyInfo},{"bt",Home,Bluetooth},{"wifi",Home,Wireless},
     {"tutor",Home,TutorPage},{"vimtutor",Home,TutorPage},
     {"sleep",Settings,StandbyPage},{"clock",Settings,StandbyPage},{"pin",Home,PinSetup}

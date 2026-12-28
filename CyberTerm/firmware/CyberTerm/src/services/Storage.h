@@ -35,7 +35,7 @@ bool isMounted();
 uint32_t cardSerial(); // Zero when detached. Never used as an authentication token.
 
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated);
+              size_t &outCount, bool &truncated, bool preview=false);
 Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp=nullptr);
 Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
                 size_t &outRead, size_t &fileSize);

@@ -1,2 +1,2 @@
 #pragma once
-#define CT_VERSION "V1.9.5"
+#define CT_VERSION "V1.9.7-dev"

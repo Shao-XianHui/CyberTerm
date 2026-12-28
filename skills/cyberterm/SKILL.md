@@ -25,7 +25,8 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 ## 一、本地交互、DSL 与架构要点
 
 - **DSL 优先**：任何功能增改前先核对 `AGENTS.md` 九问与 `Modules.h`。菜单直接提交结构化 `Request` / `LocalOp`（严禁拼命令字符串再解析），保留 `Origin`/`Context`/`Result` 隔离与脚本白名单。纯显示、算法或驱动适配不增加 DSL。
-- **当前 V1.9.5 基线事实**：
+- 开发版先读 [V1.9.7 记录](../../docs/V1.9.7.md) 和[硬件档案](../../docs/hardware/README.md)，按统一路径、Tab 与 man 验证；黑白板和三色板禁止混刷。
+- **V1.9.5 发布基线事实**：
   - 四级静态 Feature 框架（L0/L1/L2 `ping=1`/L3 `scp=0`），默认源在 `src/config/Features.h.example`，本地 `Features.h` 与 `FeatureResolved.h` 由 Git 忽略，官方默认构建用 `.\cyberterm.ps1 Build -DefaultFeatures`；
   - CT/SD 显式域共享 `touch`/`cat`/`cp`/`ed`/`ls`/`cd`/`pwd`/`mkdir`/`mv`/`rm`，`touch` 在 CT 只创建草稿，`cp` 经受保护存储完整复制口令与指纹，`ed` 独占输入不入历史，SCP 双向硬上限 1 MiB 且默认关闭；
   - Vi 与 Shell 共享 100 条本地命令历史（优先 PSRAM，SD 空闲合批至 `/cyberterm/.history`，`history -c` 确认清除）；

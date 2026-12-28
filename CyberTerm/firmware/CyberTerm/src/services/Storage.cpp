@@ -6,6 +6,7 @@
 
 #ifdef ARDUINO_ARCH_ESP32
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <dirent.h>
 #include <errno.h>
 #include <unistd.h>
@@ -206,7 +207,7 @@ void unmount() {
   }
 }
 
-Error ensureMounted() {
+static Error mountCard(bool preview) {
   if(detachPending)return Error::NoCard;
   if (sCard) {
     if (sdmmc_get_status(sCard) != ESP_OK) {
@@ -233,7 +234,12 @@ Error ensureMounted() {
       sCard = nullptr;
       return Error::NoCard;
     }
-    // Auto-initialize /cyberterm/ home directory if absent.
+  }
+  // A Tab preview must not create a directory. Complete initialization on
+  // the first normal access, even when the card is already mounted.
+  static uint32_t prepared=UINT32_MAX;
+  if(!preview && prepared!=generation){
+    prepared=generation;
     struct stat st {};
     if (stat(HomeDir, &st) != 0) {
       mkdir(HomeDir, 0755);
@@ -242,14 +248,16 @@ Error ensureMounted() {
   return Error::Ok;
 }
 
+Error ensureMounted(){return mountCard(false);}
+
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated) {
+              size_t &outCount, bool &truncated, bool preview) {
   outCount = 0;
   truncated = false;
   static char full[MaxPath + 32];
   static char child[MaxPath + MaxName + 34];
   if (!buildFullPath(relDir ? relDir : "", full, sizeof full)) return Error::InvalidPath;
-  Error m = ensureMounted();
+  Error m = mountCard(preview);
   if (m != Error::Ok) return m;
 
   DIR *dir = opendir(full);
@@ -264,7 +272,9 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
   }
 
   struct dirent *ent = nullptr;
+  const int64_t start=esp_timer_get_time();
   while ((ent = readdir(dir)) != nullptr) {
+    if(preview && esp_timer_get_time()-start>50000){truncated=true;break;}
     if (!ent->d_name[0] || ent->d_name[0] == '.') continue;
     if (outCount >= maxEntries) {
       truncated = true;
@@ -274,7 +284,10 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
     int n = snprintf(child, sizeof child, "%s/%s", full, ent->d_name);
     if (n <= 0 || size_t(n) >= sizeof child) continue;
     struct stat st {};
-    if (stat(child, &st) != 0) continue;
+    if (stat(child, &st) != 0) {
+      if(preview){closedir(dir);outCount=0;return Error::IoError;}
+      continue;
+    }
     if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) continue;
     Entry &e = entries[outCount++];
     snprintf(e.name, sizeof e.name, "%s", ent->d_name);
@@ -665,6 +678,8 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
 
 #else // Host simulation for desktop tests
 static SimState sSim;
+static uint32_t simMountedSerial;
+static bool simPrepared;
 SimState &sim() { return sSim; }
 void simReset() { sSim = SimState{}; }
 void simMkdir(const char *relDir) {
@@ -693,7 +708,7 @@ bool isMounted() { return sSim.mounted; }
 uint32_t cardSerial(){return sSim.mounted?sSim.serial:0;}
 void unmount() { if(sSim.mounted)++generation; sSim.mounted = false; }
 
-Error ensureMounted() {
+static Error mountCard(bool preview) {
   if (!sSim.inserted) {
     unmount();
     return Error::NoCard;
@@ -702,9 +717,14 @@ Error ensureMounted() {
     unmount();
     return Error::IoError;
   }
+  if(sSim.mounted && simMountedSerial!=sSim.serial){unmount();return Error::NoCard;}
   if (!sSim.mounted) {
+    simMountedSerial=sSim.serial;simPrepared=false;
     sSim.mounted = true;
-    // Auto-initialize /cyberterm/ on mount if absent.
+  }
+  if(!preview && !simPrepared){
+    simPrepared=true;
+    // Simulate the normal mount's home directory.
     if (!sSim.files.count("cyberterm")) {
       sSim.dirs.insert("cyberterm");
       sSim.hasHome = true;
@@ -713,13 +733,15 @@ Error ensureMounted() {
   return Error::Ok;
 }
 
+Error ensureMounted(){return mountCard(false);}
+
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated) {
+              size_t &outCount, bool &truncated, bool preview) {
   outCount = 0;
   truncated = false;
   char norm[MaxPath];
   if (!normalizePath(relDir ? relDir : "", norm, sizeof norm)) return Error::InvalidPath;
-  Error m = ensureMounted();
+  Error m = mountCard(preview);
   if (m != Error::Ok) return m;
   std::string prefix(norm);
   if (!prefix.empty()) {

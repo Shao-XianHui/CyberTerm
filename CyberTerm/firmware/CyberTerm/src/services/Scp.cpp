@@ -1,4 +1,5 @@
 #include "Scp.h"
+#include "Vfs.h"
 #if CT_FEATURE_SCP
 
 #include "ObjectOps.h"
@@ -42,10 +43,10 @@ static bool hasUrlScheme(const char *s) {
   return s && strstr(s, "://") != nullptr;
 }
 
-Result parseArgs(const char *args, const char *sdDir, int ctDir, Spec &out) {
+Result parseArgs(const char *args, const char *cwd, Spec &out) {
   out = Spec{};
   if (!args || !*args) return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
-  Objects::Path a{}, b{};
+  Vfs::Path a{}, b{};
   if (!Objects::parse(args, a, &b) || !*a || !*b)
     return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
   if (a[0] == '-' || b[0] == '-')
@@ -81,11 +82,13 @@ Result parseArgs(const char *args, const char *sdDir, int ctDir, Spec &out) {
 
   if (hasUnsafeChars(localArg, true) || Objects::trailing(localArg))
     return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
-  if (!Objects::sdPath(sdDir ? sdDir : "", localArg, out.localPath) || !out.localPath[0])
-    return {Status::Invalid, CT_TEXT(InvalidSdPath)};
+  Vfs::Target local;
+  if (!local.resolve(cwd,localArg) || local.kind!=Vfs::Kind::Sd || !*local.relative())
+    return {Status::Invalid, CT_TEXT(VfsPath)};
+  strcpy(out.localPath,local.relative());
 
   int idx = strchr(out.remoteLabel, '/')
-                ? Tree::accountIndex(Tree::resolve(ctDir, out.remoteLabel))
+                ? Vfs::connection(cwd,out.remoteLabel)
                 : Profiles::accountByAlias(out.remoteLabel);
   if (idx < 0) return {Status::Failed, CT_TEXT(UnknownAlias)};
   out.accountIndex = idx;

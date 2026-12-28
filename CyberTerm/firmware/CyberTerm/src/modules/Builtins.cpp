@@ -105,13 +105,17 @@ static Result clearHistory(const Request &r,const Context &ctx){
   return {Status::Invalid,CT_TEXT(UsageHistoryClear)};
 }
 
-static Result versionInfo(const Request &,const Context &ctx){
+const char *buildVersion(){
   static const char info[]=
 #if CT_GIT_DIRTY
     CT_VERSION " " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;
 #else
     CT_VERSION " " CT_STR(CT_GIT_HASH) " " __DATE__ " " __TIME__;
 #endif
+  return info;
+}
+static Result versionInfo(const Request &,const Context &ctx){
+  auto info=buildVersion();
   if(ctx.perform)return ctx.perform(Action::Version,info);
   return {Status::Ok,info};
 }

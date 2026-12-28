@@ -16,7 +16,7 @@ struct Result {
   bool ok() const {return status==Status::Ok;}
 };
 constexpr size_t CommandLimit=400;
-enum class Namespace : uint8_t { CT, SD };
+const char *buildVersion();
 enum class Origin : uint8_t { Vi, Menu, Script, Shell };
 enum class Action : uint8_t {
   Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, Version, DeviceKey,
@@ -27,7 +27,7 @@ enum class Action : uint8_t {
   CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
   Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
-  BackupSave, BackupLoad, Hostname, History, Reboot
+  BackupSave, BackupLoad, Hostname, History, Reboot, Man
 };
 namespace Options { struct Change; }
 struct Context {
@@ -57,6 +57,8 @@ struct CommandSpec {
   CommandUsage usage;
   uint8_t policy;
   Handler execute;
+  // Flash strings: example, English, Chinese. Usage and policy stay authoritative.
+  const char *manual=nullptr;
 };
 enum class Local : uint8_t;
 struct Registry {

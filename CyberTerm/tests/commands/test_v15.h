@@ -59,7 +59,7 @@ static bool testV15(const std::string &name) {
     // Simulate card pulled before opening folder.
     CT::Storage::sim().inserted = false;
     key(40, 0, 0); // Enter on cyberterm/
-    CHECK(page == Accounts && strstr(hint, "No SD card"));
+    CHECK(page == Home && strstr(hint, "Card changed"));
     key(20, 0, 'q'); // Exit browser
     CHECK(page == Home);
     // Re-insert card and retry.
@@ -105,11 +105,11 @@ static bool testV15(const std::string &name) {
     CT::Storage::sim().inserted = true;
     run("mkdir", Status::Invalid);
     run("sd");
-    run("mkdir missing/child", Status::Failed);
-    run("mkdir /logs");
+    run("mkdir /mnt/sd/missing/child", Status::Failed);
+    run("mkdir /mnt/sd/logs");
     run("mkdir ~/notes");run("mkdir ~/notes/sub");
-    run("mkdir /logs", Status::Failed); // already exists
-    run("sd /logs");
+    run("mkdir /mnt/sd/logs", Status::Failed); // already exists
+    run("cd /mnt/sd/logs");
     CHECK(page == SdBrowser && !strcmp(sdDir, "logs") && sdCount == 0);
     // Relative mkdir inside SdBrowser creates under current dir and refreshes list!
     run("mkdir daily");
@@ -121,9 +121,9 @@ static bool testV15(const std::string &name) {
     run("touch missing/child", Status::Invalid);
     run("sd");
     run("mkdir ~/notes");
-    run("touch /hello.txt");
+    run("touch /mnt/sd/hello.txt");
     run("touch ~/notes/todo.txt");
-    run("touch /hello.txt"); // idempotent
+    run("touch /mnt/sd/hello.txt"); // idempotent
     run("touch ~/notes", Status::Failed); // cannot touch directory
     run("sd ~/notes");
     CHECK(page == SdBrowser && sdCount == 1 && !strcmp(sdEntries[0].name, "todo.txt"));
@@ -142,7 +142,7 @@ static bool testV15(const std::string &name) {
     run("view ~/notes/keys.txt");
     CHECK(page == SdViewer && !strcmp(viewPath, "cyberterm/notes/keys.txt"));
     CT::Storage::simPut("root.txt", "Root file\n");
-    run("view /root.txt");
+    run("view /mnt/sd/root.txt");
     CHECK(page == SdViewer && !strcmp(viewPath, "root.txt"));
   } else if (name == "view.long") {
     CT::Storage::sim().inserted = true;
@@ -172,7 +172,7 @@ static bool testV15(const std::string &name) {
     run("view ../secret.txt", Status::Invalid);
     run("view /../secret.txt", Status::Invalid);
     run("view notes/../../x", Status::Invalid);
-    run("view ~/../x", Status::Invalid);
+    run("view ~/../x", Status::Failed); // Normalizes to /mnt/sd/x, which is absent.
     run("source ../evil.ct", Status::Invalid);
     CHECK(page == Home);
   } else if (name == "source" || name == "source.ctrc") {
