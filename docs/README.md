@@ -21,6 +21,7 @@
 
 - [仓库结构与文件归属规范](REPOSITORY_STRUCTURE.md) — 全仓库目录职责、允许/禁止类型、新建文件归属决策表与维护流程（唯一权威）
 - [AGENTS.md](../AGENTS.md) — AI 智能体最小强制契约：DSL 优先审查九问、文件归属门禁与安全边界
+- [架构思想与设计准则](architecture/架构思想与设计准则.md) — 长期设计取舍依据：克制、统一语义、硬件抽象、源码统一与独立构建、视觉及工程原则
 - [系统架构与工程契约](architecture/系统架构与工程契约.md) — **三层工程知识**（通用 / 嵌入式终端 / CyberTerm 专属）、数据/控制面、四级 Feature 框架、连接树与 `.ctbak` 备份恢复、SD/ed/SCP/命令历史边界
 - [本地交互设计原则](../skills/cyberterm/references/interaction.md) — Vi Mode、Buffer 模型、静默成功与缩写规范（唯一权威）
 - [功能设计模板](功能设计模板.md) — 新功能 8 节设计与 DSL 影响分析标准模板
