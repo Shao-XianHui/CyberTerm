@@ -1,6 +1,6 @@
 # CyberTerm 固件开发
 
-V2.1 同源构建 [Mono 和 4.2C](../docs/hardware/README.md)，均为键盘输入。三色板仅离线。V0.5 通过 USB CDC 与 X5 串口登录服务交互。V1.0 增加 [笔记本键盘模式、K99 菜单、Wi-Fi 和 SSH](../docs/独立联网终端.md)，可由屏端直接连接服务器。串口在 Local TTY 和 PC 键盘模式中互斥使用。
+V2.1 同源构建 [Mono 和 4.2C](../docs/hardware/README.md)，均为键盘输入。三色板已核分区，未写入 V2.1。V0.5 通过 USB CDC 与 X5 串口登录服务交互。V1.0 增加 [笔记本键盘模式、K99 菜单、Wi-Fi 和 SSH](../docs/独立联网终端.md)，可由屏端直接连接服务器。串口在 Local TTY 和 PC 键盘模式中互斥使用。
 
 | 目录 | 内容 |
 |---|---|

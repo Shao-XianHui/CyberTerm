@@ -58,7 +58,7 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 - [驱动](../../CyberTerm/firmware/CyberTerm/ST7306.cpp)按厂商初始化序列和 40 MHz SPI 模式 0 工作。保留 U8g2 R1 单色画布，另用 15,200 B PSRAM 标记红色区域。R1 的纵向倒序已包含厂商 BSP 的 Y 镜像。每次有变化时通过一次 RAMWR 顺序发送 50 段各 600 B，未启用面板局刷。
 - 红色用于选中条左缘、确认页顶栏、低电量和终端光标。终端保留 ANSI 红色、亮红色、256 色纯红阶和偏红 RGB 的前景或背景，其他颜色沿用黑白映射。保留反白、文字与回滚。红色不承担唯一提示。
 - [离线回归](../../CyberTerm/tests/st7306_test.cpp)按厂商四像素掩码对照整帧，覆盖三种纯色、四角、非对齐色块、宽字符和回滚。此测试不测 SPI 电气时序。
-- 待实测项目包括 PCB 修订、原厂恢复条件、实际分区、四角方向、中文字形、反白光标、滚屏延迟、红色残影、功耗、堆与栈余量、键盘、网络及 SD。尚无烧录及实机证据。
+- 待实测项目包括 PCB 修订、实际恢复演练、四角方向、中文字形、反白光标、滚屏延迟、红色残影、功耗、堆与栈余量、键盘、网络及 SD。本次只核验身份、引导和分区，未写入 V2.1。详见[验收报告](../V2.1.md)。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-Touch-RLCD-4.2C)、[原理图](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/hardware/schematic/ESP32-S3-Touch-RLCD-4.2.pdf)、[代码 da661b2](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/tree/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries)。
