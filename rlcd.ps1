@@ -8,9 +8,15 @@ param(
     [switch]$Flash,
     [switch]$Monitor,
     [switch]$DefaultFeatures,
-    [string[]]$FeatureOverride
+    [string[]]$FeatureOverride,
+    [ValidateSet('Mono','4.2C')][string]$TargetBoard='Mono'
 )
 $ErrorActionPreference = "Stop"
+$tricolor = $TargetBoard -eq '4.2C'
+if ($tricolor -and ($Flash -or $Monitor -or $ReadSeconds -or $Setup -or $Check -or $Report -or
+                    (Split-Path $Sketch -Leaf) -ne 'CyberTerm')) {
+    throw 'RLCD-4.2C supports offline CyberTerm compilation only'
+}
 $localHome=Join-Path $PSScriptRoot '.cyberterm'
 function Show-RlcdUpload([string]$Path) {
     $log = Get-Content -LiteralPath $Path -Raw
@@ -122,6 +128,11 @@ try {
     $Sketch = (Resolve-Path -LiteralPath $Sketch).Path.Replace("$PSScriptRoot\","$drive\")
     $fqbn = $board.fqbn
     $build = Join-Path $root "build\$(Split-Path $Sketch -Leaf)"
+    if ($tricolor) {
+        # Waveshare 4.2C product.json @ da661b2, with CyberTerm TinyUSB CDC.
+        $fqbn = 'esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi,USBMode=default,CDCOnBoot=cdc'
+        $build = Join-Path $root 'build\CyberTerm-4.2C'
+    }
     if ((Split-Path $Sketch -Leaf) -eq 'CyberTerm') {
         $fqbn = $fqbn -replace 'USBMode=hwcdc', 'USBMode=default'
     }
@@ -150,7 +161,8 @@ try {
             $st = @(& git -C $PSScriptRoot status --porcelain 2>$null)
             if ($LASTEXITCODE -eq 0 -and $st.Count -gt 0) { $gitDirty = 1 }
         } catch {}
-        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty")
+        $boardFlag = if ($tricolor) { ' -DCT_RLCD_42C=1' } else { '' }
+        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_DIRTY=$gitDirty$boardFlag")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })

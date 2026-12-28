@@ -1,4 +1,4 @@
-"""Workstation CLI for the verified CyberTerm 4.2 monochrome board."""
+"""CyberTerm 4.2 workstation CLI. The 4.2C target is offline only."""
 import argparse
 import getpass
 import hashlib
@@ -16,6 +16,7 @@ CT = Path(__file__).resolve().parents[1]
 ROOT = CT.parent
 LOCAL = ROOT / ".cyberterm"
 BUILD = LOCAL / "build/CyberTerm"
+BUILD_42C = LOCAL / "build/CyberTerm-4.2C"
 HOST = "192.168.128.10"
 KNOWN = LOCAL / "RDK-X5-RLCD-Terminal/known_hosts"
 ID = "44:B1:76:A3:2C:08"
@@ -24,7 +25,7 @@ PARTITION = "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9"
 REMOTE = "/root/cyberterm-rlcd"
 ESPTOOL = "/root/rdk-x5-rlcd-link/esptool"
 CONFIG = ("install.sh", "cyberterm-getty@.service", "90-cyberterm.rules")
-ACTIONS = ("doctor", "plan", "status", "flash", "install", "capture", "pairshots")
+ACTIONS = ("doctor", "plan", "plan-4.2c", "status", "flash", "install", "capture", "pairshots")
 
 
 def check(condition, message):
@@ -36,9 +37,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def application(folder=BUILD):
+def application(folder=BUILD, *, tricolor=False):
     name = "CyberTerm.ino.bin"
     app = (folder / name).read_bytes()
+    check((b"ST7306" in app) == tricolor, "Display controller does not match requested board")
     check(24 < len(app) <= 3 * 1024**2 and app[0] == 0xe9 and
           int.from_bytes(app[12:14], "little") == 9, "Not an ESP32-S3 application")
     args = (folder / "flash_args").read_text().split()
@@ -214,12 +216,14 @@ def main(action):
     if action=="doctor":
         doctor()
         return
-    if action in ("plan","flash"):
-        app=application()
+    if action in ("plan","plan-4.2c","flash"):
+        color = action == "plan-4.2c"
+        app = application(BUILD_42C, tricolor=True) if color else application()
+        board = "RLCD-4.2C ST7306 (no touch)" if color else "RLCD-4.2 mono"
         target = f" {ID} | X5 {HOST}" if action == "flash" else ""
-        print(f"RLCD-4.2 mono{target} | app only 0x10000 | {len(app)} bytes")
+        print(f"{board}{target} | app only 0x10000 | {len(app)} bytes")
         print("SHA256",digest(app))
-        if action=="plan":
+        if action != "flash":
             print("Offline plan only. On-device layout and session not checked")
             return
     check(KNOWN.is_file(), "Missing verified X5 host key at " + str(KNOWN))

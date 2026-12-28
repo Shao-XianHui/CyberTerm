@@ -8,6 +8,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Port -notmatch '^COM[0-9]+$') { throw "Expected COM port like COM11, got: $Port" }
 if (!(Test-Path -LiteralPath $Image)) { throw "Missing firmware image: $Image. Run .\cyberterm.ps1 Build first." }
+if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $Image).Path)).Contains('ST7306')) {
+    throw 'ST7306 images are incompatible with the monochrome flasher'
+}
 
 $esp = '.\.cyberterm\data\packages\esp32\tools\esptool_py\5.3.1\esptool.exe'
 if (!(Test-Path -LiteralPath $esp)) { throw "Missing esptool at $esp. Run .\cyberterm.ps1 Init -BuildOnly first." }

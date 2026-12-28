@@ -31,6 +31,10 @@ try {
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & .\console_test.exe
     if ($LASTEXITCODE) { throw 'Test failed' }
+    & g++.exe -std=c++17 -O2 -DCT_RLCD_42C=1 "$PSScriptRoot\st7306_test.cpp" @objects -o st7306_test.exe
+    if ($LASTEXITCODE) { throw 'ST7306 test build failed' }
+    & .\st7306_test.exe
+    if ($LASTEXITCODE) { throw 'ST7306 test failed' }
     & "$PSScriptRoot\commands\test.ps1" -Python $Python -Case $Case -Objects $objects
 } finally {
     foreach ($key in $savedGccTemp.Keys) {

@@ -1,12 +1,16 @@
 #include "TextRenderer.h"
 #include "src/services/I18n.h"
+#if CT_RLCD_42C
+#include "ST7306.h"
+#else
 #include "ST7305_U8g2.h"
+static ST7305_U8g2 lcd(11,12,5,40,41);
+#endif
 #include "Keyboard.h"
 #include "Terminal.h"
 #include "Launcher.h"
 #include "SerialKeys.h"
 
-static ST7305_U8g2 lcd(11,12,5,40,41);
 static U8G2 *g;
 static Terminal term;
 using DisplayRow = uint32_t[Terminal::cols];
@@ -26,6 +30,11 @@ static void drawCell(int row,int col,uint32_t cell){
   if(!cell)return; // second half of a double-width glyph
   int x=8*col,y=12+row*16,w=(cell&Terminal::Wide)?16:8;
   bool inv=bool(cell&Terminal::Reverse)^bool(cell&Terminal::Cursor);
+#if CT_RLCD_42C
+  // White on red for a red background. Reverse and cursor still toggle contrast.
+  inv^=bool(cell&Terminal::RedBg);
+  CT::ST7306::ink->mark(x,y,w,16,cell&(Terminal::RedFg|Terminal::RedBg|Terminal::Cursor));
+#endif
   uint32_t cp=cell&Terminal::Glyph;
   g->setDrawColor(inv);
   g->drawBox(x,y,w,16);
@@ -52,6 +61,9 @@ static void render(){
   Terminal &active=view==Launcher::Usb?term:Launcher::shell();
   bool full=(view!=last) || (&active!=lastTerm);
   if(full){
+#if CT_RLCD_42C
+    CT::ST7306::ink->clear();
+#endif
     memset(shown,0xff,Terminal::rows*sizeof(DisplayRow));g->clearBuffer();
     barDirty=true;last=view;lastTerm=&active;
   }
@@ -83,6 +95,9 @@ static void render(){
   }
   previousCursor=cursor;
   if(barDirty){
+#if CT_RLCD_42C
+    CT::ST7306::ink->mark(320,1,32,10,!scrolling && Launcher::batteryLow());
+#endif
     g->setDrawColor(1);g->drawBox(0,0,400,12);
     g->setDrawColor(0);g->setFont(u8g2_font_6x10_tf);
     char sbuf[68];
@@ -106,6 +121,9 @@ static void render(){
     g->drawStr(364,10,Launcher::clockText());
     g->setDrawColor(1);
   }
+#if CT_RLCD_42C
+  if(span || barDirty)g->sendBuffer();
+#else
   if(span>250)g->sendBuffer();
   else {
     for(int r=0;r<Terminal::rows;r++)if(right[r]){
@@ -114,6 +132,7 @@ static void render(){
     }
     if(barDirty)g->updateDisplayArea(36,0,2,50);
   }
+#endif
   dirty=barDirty=false;
   Launcher::frameSent();
   lastFrame=millis();
@@ -227,8 +246,14 @@ void startConsole(){
   Serial.begin(115200);
   Serial.setDebugOutput(false);
   Serial.setTxTimeoutMs(0);
+#if CT_RLCD_42C
+  g=CT::ST7306::begin();
+  if(!g)return;
+#else
   if(!lcd.begin(0,U8G2_R1))return;
-  g=lcd.getU8g2();g->clearBuffer();g->setFontMode(1);
+  g=lcd.getU8g2();
+#endif
+  g->clearBuffer();g->setFontMode(1);
   if(psramFound() && ESP.getFreePsram()>=256*1024)
     shown=static_cast<DisplayRow*>(ps_calloc(Terminal::rows,sizeof(DisplayRow)));
   if(!shown){

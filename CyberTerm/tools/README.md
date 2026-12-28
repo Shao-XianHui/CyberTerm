@@ -15,6 +15,8 @@
 | `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
 | `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，不检查实物和源码新旧 |
+| `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures` | 编译 [V2.0 三色屏开发版](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)，不含触控 | 仅写本机 `.cyberterm/build/CyberTerm-4.2C/` 等开发缓存 |
+| `.\cyberterm.ps1 Plan -Board 4.2C` | 检查三色屏镜像、编译分区和 SHA256 | 仅离线，不能确认板上实际分区 |
 | `.\cyberterm.ps1 Release -Version V0.6` | 示例版本号。用已选定的本机应用和配套 ELF 向 [发布表](../../build/README.md) 追加一行并保存镜像 | 只写正式发布文件，不重编、不烧写、不自动提交 |
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |

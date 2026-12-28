@@ -10,13 +10,17 @@ param(
     [string]$Version,
     [string]$Port,
     [switch]$DefaultFeatures,
-    [string[]]$FeatureOverride
+    [string[]]$FeatureOverride,
+    [ValidateSet('Mono','4.2C')][string]$Board='Mono'
 )
 $ErrorActionPreference='Stop'
 $oldPath=$env:Path
 $savedTemp=@{}
 Push-Location $PSScriptRoot
 try {
+    if ($Board -eq '4.2C' -and $Action -notin 'Build','Plan') {
+        throw 'RLCD-4.2C supports offline Build and Plan only'
+    }
     if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
     if (($Action -eq 'Release') -ne [bool]$Version) { throw 'Use -Version only with Release, e.g. Release -Version V0.6' }
@@ -56,6 +60,7 @@ try {
         return
     }
     function Invoke-CyberTermTool([string]$Task) {
+        if ($Board -eq '4.2C' -and $Task -eq 'plan') { $Task='plan-4.2c' }
         & $Python -B -X utf8 .\CyberTerm\tools\ct.py $Task
         if ($LASTEXITCODE) { throw "CyberTerm $Task failed ($LASTEXITCODE)" }
     }
@@ -81,7 +86,7 @@ try {
         return
     }
     if ($Action -in 'Build','Flash') {
-        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
+        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -TargetBoard $Board -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
         if (!$?) { throw 'Compilation failed' }
         Invoke-CyberTermTool plan
         if ($Action -eq 'Build') { return }

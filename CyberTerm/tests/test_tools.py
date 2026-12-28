@@ -28,6 +28,14 @@ class Tools(unittest.TestCase):
         self.assertNotIn(ct.ID, plan)
         self.assertNotIn(ct.HOST, plan)
 
+    def test_tricolor_plan_is_offline(self):
+        with patch.object(ct, "application", return_value=b"test") as read, patch("sys.stdout", new_callable=io.StringIO) as output:
+            ct.main("plan-4.2c")
+        read.assert_called_once_with(ct.BUILD_42C, tricolor=True)
+        self.assertNotEqual(ct.BUILD_42C,ct.BUILD)
+        self.assertIn("ST7306",output.getvalue())
+        self.assertNotIn(ct.ID,output.getvalue())
+
     def test_checkout_without_private_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -70,6 +78,11 @@ class Tools(unittest.TestCase):
             img.write_bytes(data)
             with patch.object(ct,"PARTITION",ct.digest(b"p")):
                 self.assertEqual(ct.application(root),data)
+                with self.assertRaisesRegex(RuntimeError,"controller"):ct.application(root,tricolor=True)
+                img.write_bytes(data+b"ST7306")
+                with self.assertRaisesRegex(RuntimeError,"controller"):ct.application(root)
+                self.assertEqual(ct.application(root,tricolor=True),data+b"ST7306")
+                img.write_bytes(data)
                 part.write_bytes(b"changed")
                 with self.assertRaises(RuntimeError):ct.application(root)
                 part.write_bytes(b"p")

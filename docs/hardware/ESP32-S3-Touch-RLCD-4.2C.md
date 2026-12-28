@@ -31,7 +31,28 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 厂商 Arduino ESP32 3.3.12、ESP-IDF 6.0.2，01_lvgl 用 LVGL 9.5.0，仅供对照。第一方 Apache-2.0，第三方库和字体分别核对。
 
 ## CT 适配、实验与待验证项
-CT 未适配。先验证字形、第三色延迟、功耗、方向与触点。
+V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶部 12 px 状态栏、50×18 字格、BLE 键盘、KEY 和 TinyUSB CDC。未初始化 CST836U，未引入 LVGL。共享原来的本地命令、文件系统、Wi-Fi、SSH 与外设服务。
+
+首次检出按[工具说明](../../CyberTerm/tools/README.md)初始化。两个目标共用 ESP32 Arduino 3.3.12 和 U8g2 依赖。三色板按厂商配置选择 16 MiB Flash、OPI PSRAM 和 `app3M_fat9M_16MB`，USB 沿用 CyberTerm 的 TinyUSB。该分区仅用于编译和校验产物，实物分区未知。
+
+```powershell
+.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures
+.\cyberterm.ps1 Plan -Board 4.2C
+.\cyberterm.ps1 Test
+```
+
+应用位于 `.cyberterm/build/CyberTerm-4.2C/CyberTerm.ino.bin`。不带板型的 Build 和 Plan 仍指向黑白板。4.2C 仅开放以上离线构建与检查，现有发布和烧录工具不适用于三色板。
+
+### DSL 影响分析（DSL Impact）
+
+板型由开发者在构建时指定。核对 Modules.h 后沿用 `:version` 和 `cat /proc/version` 查询 `V2.0-dev-ST7306`。版本字符串及引用它的输出随目标变化。命令名、别名、缩写、结果状态、脚本范围、输入归属与确认策略均不变。无运行时换板操作，无需增加命令或持久化配置。
+
+### 显示和验收
+
+- [驱动](../../CyberTerm/firmware/CyberTerm/ST7306.cpp)按厂商初始化序列和 40 MHz SPI 模式 0 工作。保留 U8g2 R1 单色画布，另用 15,200 B PSRAM 标记红色区域。R1 的纵向倒序已包含厂商 BSP 的 Y 镜像。每次有变化时通过一次 RAMWR 顺序发送 50 段各 600 B，未启用面板局刷。
+- 红色用于选中条左缘、确认页顶栏、低电量和终端光标。终端保留 ANSI 红色、亮红色、256 色纯红阶和偏红 RGB 的前景或背景，其他颜色沿用黑白映射。保留反白、文字与回滚。红色不承担唯一提示。
+- [离线回归](../../CyberTerm/tests/st7306_test.cpp)按厂商四像素掩码对照整帧，覆盖三种纯色、四角、非对齐色块、宽字符和回滚。此测试不测 SPI 电气时序。
+- 待实测项目包括 PCB 修订、原厂恢复条件、实际分区、四角方向、中文字形、反白光标、滚屏延迟、红色残影、功耗、堆与栈余量、键盘、网络及 SD。尚无烧录及实机证据。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-Touch-RLCD-4.2C)、[原理图](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/hardware/schematic/ESP32-S3-Touch-RLCD-4.2.pdf)、[代码 da661b2](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/tree/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries)。

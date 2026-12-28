@@ -9,7 +9,7 @@ class Terminal {
 public:
   static constexpr int rows=18, cols=50, scrollMax=1000;
   enum : uint32_t { Wide=1UL<<21, Reverse=1UL<<22, Underline=1UL<<23,
-                    Cursor=1UL<<24, Bold=1UL<<25, Glyph=Wide-1 };
+                    Cursor=1UL<<24, Bold=1UL<<25, RedFg=1UL<<26, RedBg=1UL<<27, Glyph=Wide-1 };
   void begin(VTermAllocatorFunctions *allocator=nullptr){
     allocFn=allocator;
     vt=vterm_new_with_allocator(rows,cols,allocator,nullptr);
@@ -142,10 +142,7 @@ public:
   uint32_t cell(int r,int col) const{
     VTermScreenCell c{};
     vterm_screen_get_cell(screen,VTermPos{r,col},&c);
-    if(c.chars[0]==UINT32_MAX)return 0;
-    return (c.chars[0]?c.chars[0]:32) | (c.width==2?Wide:0) |
-      (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
-      (c.attrs.bold?Bold:0);
+    return packCell(c);
   }
   // Consume row extents once per rendered frame, not per receive chunk.
   struct Span {
@@ -215,9 +212,22 @@ private:
   bool scrollMode=false,altScreen=false;
   char searchTerm[33]{};
   int searchLine=-1,searchCol=-1,searchLen=0,searchMatches=0,searchIndex=0;
+#if CT_RLCD_42C
+  static bool red(const VTermColor &c){
+    if(VTERM_COLOR_IS_DEFAULT_FG(&c) || VTERM_COLOR_IS_DEFAULT_BG(&c))return false;
+    if(VTERM_COLOR_IS_INDEXED(&c)){
+      unsigned index=c.indexed.idx;
+      return index==1 || index==9 || (index>=52 && index<=196 && (index-16)%36==0);
+    }
+    return c.rgb.red>=128 && c.rgb.red>2*c.rgb.green && c.rgb.red>2*c.rgb.blue;
+  }
+#endif
   static uint32_t packCell(const VTermScreenCell &c){
     if(c.chars[0]==UINT32_MAX)return 0;
     return (c.chars[0]?c.chars[0]:32) | (c.width==2?Wide:0) |
+#if CT_RLCD_42C
+      (red(c.fg)?RedFg:0) | (red(c.bg)?RedBg:0) |
+#endif
       (c.attrs.reverse?Reverse:0) | (c.attrs.underline?Underline:0) |
       (c.attrs.bold?Bold:0);
   }
