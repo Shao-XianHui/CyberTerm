@@ -24,7 +24,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 厂商 05_I2C_SHTC3 的 port_bsp/i2c_equipment.cpp 额外减去 SHTC3_PETP_VOL（头文件取 4）。本版 /dev/temperature 使用传感器数据手册换算，不预设板级温差补偿。校准前数值代表传感器测量值，不能当作已校准室温。共享总线复用 Sound.h 所用 Wire 配置，需实测音效与读取并发。
 
 ## 电源
-电池电压 ADC 4。RTC 后备电源单独核对，整机待机电流未测。
+电池电压 ADC 4，R21/R23 为 200 kΩ/100 kΩ，软件按三倍换算。RTC 后备电源单独核对，整机待机电流未测。
 
 ## 分区与烧录恢复
 仅分区表指纹匹配的 app0 使用 0x10000、3 MiB 槽。详见[贡献指南](../../CONTRIBUTING.md)。
@@ -33,7 +33,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 CT 使用 Arduino ESP32 3.3.12。对照厂商 05_I2C_SHTC3 和 10_U8G2_Test。第一方 Apache-2.0，第三方库和字体分别核对。
 
 ## CT 适配、实验与待验证项
-唯一正式目标。候选版传感器、换卡、刷新和并发负载待测。
+当前唯一正式目标。V2.1 使用 `-Board Mono`，与三色板共享应用，保留首次教程和 ST7305 局刷。候选版传感器、换卡、刷新和并发负载待测。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-RLCD-4.2)、[原理图](https://files.waveshare.com/wiki/ESP32-S3-RLCD-4.2/ESP32-S3-RLCD-4.2-schematic.pdf)、[厂商仓库](https://gitee.com/waveshare/ESP32-S3-RLCD-4.2)，本机检出 f7ba4c49773d4a285491916a797783b82cb8ef6f。

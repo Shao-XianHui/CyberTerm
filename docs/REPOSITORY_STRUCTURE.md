@@ -16,7 +16,7 @@
 ├── .gitignore / .gitattributes         # Git 忽略规则、行尾与二进制属性
 ├── .github/
 │   └── pull_request_template.md        # PR 审查模板（含 DSL 影响 + 文件归属检查）
-├── build/                              # 正式发布应用镜像与唯一跨版本资源统计表
+├── build/                              # 应用镜像、双板候选与唯一跨版本资源统计表
 │   ├── README.md                       # 唯一跨版本资源对照权威源（CheckReleases 校验）
 │   └── CyberTerm-V*.bin                # 平铺存放的历史与当前正式应用固件镜像
 ├── CyberTerm/                          # 正式固件、测试、工具、主机配置与专项实验
@@ -64,7 +64,7 @@
 | 目录 | 主职责 | 允许文件类型 | 明确禁止 |
 |---|---|---|---|
 | **根目录** | 项目入口、顶层工程契约与统一启动脚本 | `README.md`、`AGENTS.md`、`CONTRIBUTING.md`、顶层 `.ps1`、`.gitignore`、`.gitattributes`、未来 `LICENSE` | 堆放临时草稿、测试日志、二进制镜像、散落设计文档、私有配置 |
-| **`build/`** | 公开正式应用固件与唯一跨版本资源表 | `README.md`、`CyberTerm-V<主>.<次>[.<修>].bin` | 版本子目录、单版报告、`.elf`、`.map`、合并镜像、编译日志、覆写历史行 |
+| **`build/`** | 历史正式应用、双板候选与唯一跨版本资源表 | `README.md`、旧版 `CyberTerm-V<主>.<次>[.<修>].bin`、V2.1 起成对的 `CyberTerm-V<ver>-Mono.bin` 与 `CyberTerm-V<ver>-4.2C.bin` | 版本子目录、单版报告、`.elf`、`.map`、合并镜像、编译日志、覆写历史行 |
 | **`CyberTerm/firmware/`** | 正式 ESP32-S3 固件源码与 V0.5 校验基线 | `.ino`/`.h`/`.cpp`/`.c`、`Features.h.example`、`LICENSE`、`SHA256SUMS`、`README.md` | 个人本地 `Features.h`、`FeatureResolved.h`、`.bin`/`.elf`、凭据或硬编码密码 |
 | **`CyberTerm/tests/`** | 离线单元测试、命令回归与本机回环测试 | `.cpp`/`.h`/`.py`/`.ps1`/`.inc` | 真实用户凭据、真实服务器地址/私钥、编译生成的 `.exe`/`.o`/`.dll` |
 | **`CyberTerm/tools/`** | Windows/Linux 开发、构建、烧录、发布工具与说明 | `.py`/`.ps1`/`.sh`、`requirements-windows.txt`、`README.md` | 下载的压缩包、虚拟环境、硬编码个人口令或私有 `known_hosts` |
@@ -99,7 +99,7 @@
 | 你要新增的文件类型 | 唯一正确落点 | 应同步更新的索引 / 检查 |
 |---|---|---|
 | 新版本功能设计 / 详细设计 | 按 `docs/功能设计模板.md` 复制为 `docs/V<ver>详细设计.md`（或专题 `docs/<专题>.md`） | 更新 `docs/README.md`，并在设计中完成 DSL 九问与资源预算 |
-| 正式发布应用固件与资源记录 | 通过 `.\cyberterm.ps1 Release -Version V<ver>` 写入 `build/CyberTerm-V<ver>.bin` 与 `build/README.md` | 运行 `.\cyberterm.ps1 CheckReleases`，同步 `docs/CHANGELOG.md` |
+| 双板候选应用与资源记录 | 按[归档规则](../skills/cyberterm/references/releases.md)写入两份带板型的应用和 `build/README.md` | 运行 `.\cyberterm.ps1 CheckReleases`，同步 `docs/CHANGELOG.md` |
 | 架构契约、安全/存储/协议专题 | 优先更新 `docs/architecture/系统架构与工程契约.md`；独立长专题放 `docs/architecture/<专题>.md` | 更新 `docs/README.md`；避免与 `AGENTS.md` 复制重复规则 |
 | 测试方法、质量规范、未测项记录 | 优先更新 `docs/quality/测试验收与证据分级.md`；版本实机验收表放 `docs/V<ver>实机验收.md` | 更新 `docs/README.md`，严禁把离线/回环/烧写结论混作实机验收 |
 | 尚未批准的新想法 / 候选研究 | 追加到 `docs/探索与创意.md`（不绑定版本号） | 严禁直接写入 `docs/技术开发路线图.md` 正式版本承诺 |

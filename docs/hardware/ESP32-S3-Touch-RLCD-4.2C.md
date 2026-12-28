@@ -21,8 +21,10 @@ CST836U 经 I²C。esp_lcd_touch_cst836u.c 从 0x02 读点数，0x03 起每点�
 ## RTC、音频、温湿度与 SD
 PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datasheet.pdf)、ES8311。I²S MCLK/BCLK/LRCK/输出/输入依次 16/9/45/8/10，功放 46。SDMMC 单线 CLK/CMD/D0 38/21/39。
 
+原理图总表把 MOSI/SCK/MISO 标成 GPIO1/2/3，SD1 卡座详图和同版[厂商 BSP](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries/board_config/src/bsp/esp32_s3_touch_rlcd_4_2c.h)均为 GPIO21/38/39。采用后者，R7 未装，单线模式不驱动 GPIO17。首次实测先核对板号及只读挂载。
+
 ## 电源
-电池电压 ADC 4。RTC 后备电源单独核对，整机待机电流未测。
+电池电压 ADC 4，R21/R23 为 200 kΩ/100 kΩ，复用黑白板三倍换算，实物精度待测。RTC 后备电源单独核对，整机待机电流未测。
 
 ## 分区与烧录恢复
 保留原厂镜像和实际分区。厂商 FactoryOnly 整包地址 0x0，禁止套用 CT 黑白 app 和烧录脚本。
@@ -41,11 +43,11 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 .\cyberterm.ps1 Test
 ```
 
-应用位于 `.cyberterm/build/CyberTerm-4.2C/CyberTerm.ino.bin`。不带板型的 Build 和 Plan 仍指向黑白板。4.2C 仅开放以上离线构建与检查，现有发布和烧录工具不适用于三色板。
+应用位于 `.cyberterm/build/CyberTerm-4.2C/CyberTerm.ino.bin`。不带板型的 Build 和 Plan 仍指向黑白板。V2.1 支持成对离线候选归档，仍禁止三色烧录。
 
 ### DSL 影响分析（DSL Impact）
 
-板型由开发者在构建时指定。核对 Modules.h 后沿用 `:version` 和 `cat /proc/version` 查询 `V2.0-dev-ST7306`。版本字符串及引用它的输出随目标变化。命令名、别名、缩写、结果状态、脚本范围、输入归属与确认策略均不变。无运行时换板操作，无需增加命令或持久化配置。
+板型由开发者在构建时指定。核对 Modules.h 后沿用 `:version` 和 `cat /proc/version` 查询 `V2.1-4.2C`（V2.0 原为 `V2.0-dev-ST7306`）。版本字符串及引用它的输出随目标变化。命令名、别名、缩写、结果状态、脚本范围、输入归属与确认策略均不变。无运行时换板操作，无需增加命令或持久化配置。
 
 ### 显示和验收
 
