@@ -44,17 +44,25 @@ static bool testV18(const std::string &name) {
     onlineWifi();
     saveAccount("box1", "u1");
     saveAccount("box2", "u2");
-    // No sessions yet.
-    auto r0 = execCommand(name.c_str());
-    CHECK(r0.ok() && r0.message && strstr(r0.message, "No active SSH"));
+    if (name == "b") {
+      auto r0 = execCommand("b");
+      CHECK(r0.ok() && r0.message && strstr(r0.message, "No active SSH"));
+    } else {
+      run("ps", Status::Denied);
+      run("shell");
+      auto r0 = execShellLine("ps");
+      CHECK(r0.ok() && shellScreenText().find("no SSH sessions") != std::string::npos);
+      CHECK(execShellLine("exit").ok());
+    }
     int s1 = openFakeSsh("box1");
     int s2 = openFakeSsh("box2");
     CHECK(s1 == 0 && s2 == 1 && fgSlot == 1);
-    run("shell");
-    CHECK(execShellLine(name.c_str()).ok());
-    std::string scr = shellScreenText();
-    CHECK(scr.find("box1") != std::string::npos && scr.find("box2") != std::string::npos);
-    if (name == "b") {
+    if (name == "ps") {
+      run("shell");
+      CHECK(execShellLine("ps").ok());
+      std::string scr = shellScreenText();
+      CHECK(scr.find("box1") != std::string::npos && scr.find("box2") != std::string::npos);
+    } else {
       run("b 1");
       CHECK(page == Shell && fgSlot == 0);
       run("b #");
@@ -65,8 +73,11 @@ static bool testV18(const std::string &name) {
   } else if (name == "fg" || name == "bg") {
     onlineWifi();
     saveAccount("box1", "u1");
-    run("fg", Status::Failed);
+    run("fg", Status::Denied);
     run("bg", Status::Denied);
+    run("shell");
+    CHECK(execShellLine("fg").status == Status::Failed);
+    CHECK(execShellLine("exit").ok());
     int s1 = openFakeSsh("box1");
     CHECK(fgSlot == s1);
     key(69, 0, 0); // F12 -> Settings
@@ -75,7 +86,8 @@ static bool testV18(const std::string &name) {
     CHECK(shellScreenText().find("in background") != std::string::npos);
     CHECK(execShellLine("fg 1").ok());
     CHECK(page == Shell && fgSlot == s1);
-    run("fg 9", Status::Invalid);
+    key(69, 0, 0);run("bg");
+    CHECK(execShellLine("fg 9").status == Status::Invalid);
   } else if (name == "bn" || name == "bp" || name == "b#") {
     onlineWifi();
     saveAccount("box1", "u1");
@@ -106,8 +118,11 @@ static bool testV18(const std::string &name) {
     onlineWifi();
     saveAccount("box1", "u1");
     saveAccount("box2", "u2");
-    run("kill 1", Status::Failed);
-    run("kill 9", Status::Invalid);
+    run("kill 1", Status::Denied);
+    run("shell");
+    CHECK(execShellLine("kill 1").status == Status::Failed);
+    CHECK(execShellLine("kill 9").status == Status::Invalid);
+    CHECK(execShellLine("exit").ok());
     int s1 = openFakeSsh("box1");
     int s2 = openFakeSsh("box2");
     run("shell");
@@ -213,10 +228,12 @@ static bool testV18(const std::string &name) {
     saveAccount("s1", "u1");
     for (int round = 0; round < 8; ++round) {
       int idx = openFakeSsh("s1");
-      run("kill " + std::to_string(idx + 1),Status::Confirm);
+      run("shell");
+      CHECK(execShellLine(("kill " + std::to_string(idx + 1)).c_str()).status==Status::Confirm);
       key(28,0,'y');
       finishFakeSsh(idx);
       CHECK(sshSlots[idx].sess.isIdle() && sshSlots[idx].term == nullptr);
+      CHECK(execShellLine("exit").ok());
     }
     CHECK(!Remote::anyActive() && remote == nullptr);
   } else if (name == "ssh.multi.pin") {

@@ -28,6 +28,7 @@ static CT::Wireless wireless;
 static CT::Operation scriptOp,fileOp;
 static CT::Objects::Editor *editor;
 static CT::Objects::FileTask *fileTask;
+static CT::History::Mode historyMode=CT::History::Mode::Vi;
 static void abortLocal();
 static Vi::Prefix prefix;
 static int wifiOpt,btOpt,diagOpt;
@@ -352,10 +353,26 @@ static void finishTutor(Tutor::Result r){
   if(r==Tutor::ExitWifi){wifiOpt=0;go(Wireless);}
   else go(Home);
 }
+static unsigned pinLockRemaining(){
+  if(pinLockUntil && int32_t(millis()-pinLockUntil)<0)
+    return unsigned(pinLockUntil-millis()+999)/1000;
+  return 0;
+}
+static bool recordPinFailure(){
+  ++pinFails;
+  if(pinFails>=3){
+    static constexpr uint32_t backoffSec[]={5,15,30,60};
+    int bi=pinFails-3;if(bi>3)bi=3;
+    pinLockUntil=millis()+backoffSec[bi]*1000u;
+    return true;
+  }
+  return false;
+}
+static void clearPinFailure(){pinFails=0;pinLockUntil=0;}
 static void emitPcPinPrompt(){
   if(!pc)return;
-  if(pinLockUntil && int32_t(millis()-pinLockUntil)<0){
-    unsigned rem=unsigned(pinLockUntil-millis()+999)/1000;
+  unsigned rem=pinLockRemaining();
+  if(rem){
     char msg[48];
     snprintf(msg,sizeof msg,"ERROR Locked, retry in %us\r\n",rem);
     pcFeedback.emitRaw(msg);
@@ -718,11 +735,13 @@ static Result connect(const Profiles::Login *direct=nullptr){
   go(Connecting);
   return r;
 }
+static void pcSyncShellView();
 static bool switchPcMode(bool enable,PcOutput output){
   if(enable==pc || page==StandbyPage)return false;
   resetCompletion();
-  // Entry is allowed from Home, Tutor, or PinUnlock after a physical KEY gesture.
-  if(enable && ((page!=Home && page!=TutorPage && page!=PinUnlock && page!=PinResetConfirm) ||
+  // Entry is allowed from Home, Tutor, PinUnlock, or an idle non-secret Local Shell.
+  bool allowShell=page==LocalShellPage && !shellPasswd.active() && !(editor && editor->mask);
+  if(enable && ((page!=Home && page!=TutorPage && page!=PinUnlock && page!=PinResetConfirm && !allowShell) ||
                 anySshActive()))return false;
   pc=enable;
   prefix.reset();Tutor::prefix.reset();searching=scrollSearching=false;searchField.clear();
@@ -745,7 +764,20 @@ static bool switchPcMode(bool enable,PcOutput output){
     // V1.6 security gate: entering PC terminal mode requires PIN login when PIN is enabled.
     if(page==Scan || page==Joining){wireless.cancel();Net::idle();}
     if(page==Networks)releaseScan();
-    startPinLock(page==TutorPage?TutorPage:Home);
+    Page target=(page==TutorPage || page==LocalShellPage)?page:Home;
+    startPinLock(target);
+  }else if(page==LocalShellPage){
+    // Disconnecting PC never kills a BLE-continuable Shell; scrub active secret input.
+    if(!pc){
+      if(shellPasswd.active()){
+        shellPasswd.clear();shellWriteLn(CT_TEXT(Cancelled));shellPrompt();
+      }else if(editor && editor->mask){
+        editor->cancel();shellWrite("^C\r\n");shellWrite("ed> ");
+      }
+    }else if(!pcFeedback.protocol()){
+      pcSyncShellView();
+    }
+    redraw=true;
   }else{
     if(page==Scan || page==Joining){wireless.cancel();Net::idle();}
     if(page==Networks)releaseScan();
@@ -754,7 +786,7 @@ static bool switchPcMode(bool enable,PcOutput output){
   return true;
 }
 static bool foregroundBusy(){
-  if(anySshActive() || editor || fileTask)return true;
+  if(anySshActive() || editor || fileTask || shellPager.active() || shellPasswd.active())return true;
 #if CT_FEATURE_PING
   if(CT::Ping::active())return true;
 #endif
@@ -1022,22 +1054,41 @@ static const char *prompt(){
   return text;
 }
 static void shellPrompt(){shellWrite(prompt());}
+static void maskSensitiveLine(const char *src,char *dst,size_t cap,bool shell){
+  strlcpy(dst,src?src:"",cap);
+  const char *p=dst;
+  while(*p==' ')++p;
+  size_t maskFrom=0;
+  if(shell){
+    if(!strncmp(p,"passwd ",7))maskFrom=size_t((p+7)-dst);
+  }else{
+    if(!strncmp(p,"pin ",4))maskFrom=size_t((p+4)-dst);
+    else if(!strncmp(p,"set pin=",8))maskFrom=size_t((p+8)-dst);
+    else if(!strncmp(p,"set pin ",8))maskFrom=size_t((p+8)-dst);
+    else if(!strncmp(p,"passwd ",7))maskFrom=size_t((p+7)-dst);
+  }
+  if(maskFrom){
+    for(size_t i=maskFrom;dst[i];++i)dst[i]='*';
+  }
+}
 static void shellRedrawInput(){
+  char masked[CT::CommandLimit+1];
+  maskSensitiveLine(shellField.text,masked,sizeof masked,true);
   if(shellTerm){
     char line[120];
     unsigned offset=shellField.pos>23?shellField.pos-23:0;
-    unsigned n=strlen(shellField.text+offset);
+    unsigned n=strlen(masked+offset);
     if(n>24)n=24;
-    while(offset<shellField.pos && (shellField.text[offset]&0xc0)==0x80){++offset;--n;}
-    while(n && (shellField.text[offset+n]&0xc0)==0x80)--n;
-    int len=snprintf(line,sizeof line,"\r\x1b[K%s%.*s",prompt(),int(n),shellField.text+offset);
+    while(offset<shellField.pos && (masked[offset]&0xc0)==0x80){++offset;--n;}
+    while(n && (masked[offset+n]&0xc0)==0x80)--n;
+    int len=snprintf(line,sizeof line,"\r\x1b[K%s%.*s",prompt(),int(n),masked+offset);
     shellTerm->receive(line,len);
     if(shellField.pos<offset+n){
       int m=snprintf(line,sizeof line,"\x1b[%uD",offset+n-shellField.pos);
       shellTerm->receive(line,m);
     }
   }
-  if(pc)pcFeedback.echoLine(shellField.text,shellField.pos,prompt());
+  if(pc)pcFeedback.echoLine(masked,shellField.pos,prompt());
   redraw=true;
 }
 static bool ensureShellTerm(){
@@ -1298,25 +1349,34 @@ static constexpr CT::I18n::TextId scrollHelp[]={
 static constexpr int normalCount=sizeof normalHelp/sizeof *normalHelp;
 static constexpr int helpVisible=9;
 static constexpr int optionCount=sizeof optionHelp/sizeof *optionHelp;
-static int builtCommandCount(){
+static int builtViCommandCount(){
   int n=0;
-  for(size_t i=0;i<CT::commands.count;++i)
-    if(!(CT::commands.entries[i].policy&CT::NotBuilt))++n;
+  for(size_t i=0;i<CT::commands.count;++i){
+    uint8_t p=CT::commands.entries[i].policy;
+    if((p&CT::ViEntry) && !(p&(CT::NotBuilt|CT::LegacyBlocked)))++n;
+  }
   return n;
 }
-static const char *builtCommandUsage(int index){
+static const char *builtViCommandUsage(int index){
   int seen=0;
   for(size_t i=0;i<CT::commands.count;++i){
-    if(CT::commands.entries[i].policy&CT::NotBuilt)continue;
+    uint8_t p=CT::commands.entries[i].policy;
+    if(!(p&CT::ViEntry) || (p&(CT::NotBuilt|CT::LegacyBlocked)))continue;
     if(seen++==index)return CT::commands.entries[i].usage;
   }
   return "";
 }
+static const char *shellUsageText(const CT::CommandSpec &spec){
+  if(!strcmp(spec.name,"help"))return CT_TEXT(ShellUsageHelp);
+  if(!strcmp(spec.name,"info"))return CT_TEXT(ShellUsageInfo);
+  const char *u=spec.usage;
+  return (*u==':')?u+1:u;
+}
 static int manualRows;
 static char manualLine[128];
-// Walk just the selected Flash record. Share the Help pager and search.
-static int manualText(int wanted){
-  auto &spec=*manual;
+// Walk just the selected Flash record. Shared by Vi Help Buffer and Shell pager.
+static int manualTextFor(const CT::CommandSpec &spec,CT::Origin origin,int wanted,unsigned maxCells=44){
+  const bool isShell=origin==CT::Origin::Shell;
   auto example=spec.manual;
   auto desc=example+strlen(example)+1;
   if(CT::I18n::language()==CT::I18n::Language::SimplifiedChinese)desc+=strlen(desc)+1;
@@ -1328,22 +1388,31 @@ static int manualText(int wanted){
       while(*p){
         const char *next=p;
         unsigned width=CT::Text::next(next)>=128?2:1;
-        if(cells+width>44){
-          if(space && space-begin>20)p=space;
+        if(cells+width>maxCells){
+          if(space && space-begin>16)p=space;
           break;
         }
         if(*p==' ')space=p;
         cells+=width;p=next;
       }
       if(row++==wanted){
-        memcpy(manualLine,begin,p-begin);manualLine[p-begin]=0;
+        size_t len=size_t(p-begin);
+        if(len>=sizeof manualLine)len=sizeof manualLine-1;
+        memcpy(manualLine,begin,len);manualLine[len]=0;
       }
       while(*p==' ')++p;
     }
   };
-  lines(CT_TEXT(ManName));lines(spec.name);
-  lines(CT_TEXT(ManUsage));lines(spec.usage);
+  char titleBuf[64];
+  bool showAlias=*spec.aliases && (!isShell || !(spec.policy&CT::ViEntry));
+  if(showAlias)snprintf(titleBuf,sizeof titleBuf,"%s (%s)",spec.name,spec.aliases);
+  else strlcpy(titleBuf,spec.name,sizeof titleBuf);
+  lines(CT_TEXT(ManName));lines(titleBuf);
+  lines(CT_TEXT(ManUsage));lines(isShell?shellUsageText(spec):static_cast<const char*>(spec.usage));
   lines(CT_TEXT(ManDesc));lines(desc);
+  if(!strcmp(spec.name,"man")){
+    lines(isShell?CT_TEXT(ShellManShellNote):CT_TEXT(ShellManViNote));
+  }
   if(!strcmp(spec.name,"set")){
     lines(CT_TEXT(ManOptions));lines("sound nosound standby=clock|blank");
     lines("wifimode=fast|save blemode=shared|fast");
@@ -1352,19 +1421,88 @@ static int manualText(int wanted){
     lines(CT_TEXT(ManOptions));lines("-k  -p 1..65535");
   }else if(!strcmp(spec.name,"ping")){
     lines(CT_TEXT(ManOptions));lines("-c 1..100");
+  }else if(!strcmp(spec.name,"uname")){
+    lines(CT_TEXT(ManOptions));lines("-a");
+  }else if(!strcmp(spec.name,"history")){
+    lines(CT_TEXT(ManOptions));lines("-c");
   }
-  lines(CT_TEXT(ManExamples));lines(example);
+  char exBuf[80];
+  if(!isShell)snprintf(exBuf,sizeof exBuf,":%s",example);
+  else strlcpy(exBuf,example,sizeof exBuf);
+  lines(CT_TEXT(ManExamples));lines(exBuf);
   lines(CT_TEXT(ManContext));
-  lines(spec.policy&CT::OfflineOnly?CT_TEXT(ManOffline):
+  lines(!strcmp(spec.name,"passwd")?CT_TEXT(ManDevicePinOnly):
+        spec.policy&CT::OfflineOnly?CT_TEXT(ManOffline):
         spec.policy&CT::ScriptAllowed?CT_TEXT(ManScripts):CT_TEXT(ManLocal));
   return row;
 }
-static int helpCount(){return manual?manualRows:normalCount+builtCommandCount()+optionCount+int(sizeof scrollHelp/sizeof *scrollHelp);}
+static int manualText(int wanted){return manualTextFor(*manual,CT::Origin::Vi,wanted,44);}
+static int helpCount(){return manual?manualRows:normalCount+builtViCommandCount()+optionCount+int(sizeof scrollHelp/sizeof *scrollHelp);}
 static void openHelp(const CT::CommandSpec *entry=nullptr){
   manual=entry;
   if(manual)manualRows=manualText(-1);
   if(page!=Help && !(page==Intro && introReturn==Help))helpReturn=page;
   helpMatch=-1;helpSearch={};helpScroll=0;Sound::play(Sound::Confirm);go(Help);
+}
+static void pagerEmit(const char *s,bool pcOnly){
+  if(!s || !*s)return;
+  if(pcOnly){if(pc)pcFeedback.emitRaw(s);}
+  else shellWrite(s);
+}
+static void renderShellPagerStatus(bool pcOnly=false){
+  char bar[80];
+  if(shellPager.searching){
+    snprintf(bar,sizeof bar,"\r\x1b[K/%s",shellPager.input.text);
+  }else{
+    int first=shellPager.total?shellPager.top+1:0;
+    int last=shellPager.top+ShellPager::PageRows;
+    if(last>shellPager.total)last=shellPager.total;
+    snprintf(bar,sizeof bar,"\r\x1b[K\x1b[7m-- man %s %d-%d/%d  Space/b/j/k / q --\x1b[0m",
+             shellPager.spec->name,first,last,shellPager.total);
+  }
+  pagerEmit(bar,pcOnly);
+  redraw=true;
+}
+static void renderShellPager(bool pcOnly=false){
+  if(!shellPager.active())return;
+  pagerEmit("\x1b[2J\x1b[H",pcOnly);
+  for(int i=0;i<ShellPager::PageRows;++i){
+    int rowIdx=shellPager.top+i;
+    if(rowIdx<shellPager.total){
+      manualTextFor(*shellPager.spec,CT::Origin::Shell,rowIdx,48);
+      if(shellPager.match==rowIdx){
+        pagerEmit("\x1b[7m",pcOnly);
+        pagerEmit(manualLine,pcOnly);
+        pagerEmit("\x1b[0m",pcOnly);
+      }else{
+        pagerEmit(manualLine,pcOnly);
+      }
+    }
+    pagerEmit("\r\n",pcOnly);
+  }
+  renderShellPagerStatus(pcOnly);
+}
+static void openShellManual(const CT::CommandSpec *entry){
+  shellPager.reset();
+  shellPager.spec=entry;
+  shellPager.total=manualTextFor(*entry,CT::Origin::Shell,-1,48);
+  shellPrinted=true;
+  Terminal::inputChanged();
+  renderShellPager(false);
+}
+static void pcSyncShellView(){
+  if(!pc || pcFeedback.protocol() || page!=LocalShellPage)return;
+  if(shellPager.active()){renderShellPager(true);return;}
+  if(shellPasswd.active() || (editor && editor->mask))return;
+  pcFeedback.emitRaw("\r\n");
+  if(editor){
+    pcFeedback.emitRaw(editor->input?"+ ":"ed> ");
+  }else{
+    char masked[CT::CommandLimit+1];
+    maskSensitiveLine(shellField.text,masked,sizeof masked,true);
+    pcFeedback.emitRaw(prompt());
+    if(*masked)pcFeedback.echoLine(masked,shellField.pos,prompt());
+  }
 }
 static void editDeviceName(){
   Terminal::inputChanged();
@@ -1516,7 +1654,7 @@ static void complete(CommandField &field,bool shell){
   if(!matches)return;
   bool list=tabPending;
   resetCompletion();
-  matches->apply(field,cwd());
+  matches->apply(field,cwd(),shell?CT::Origin::Shell:CT::Origin::Vi);
   tabPending=matches->count>1 || matches->incomplete;
   if(list && tabPending){
     auto line=[&](const char *name){
@@ -1530,7 +1668,11 @@ static void complete(CommandField &field,bool shell){
   }
   release(matches);
   if(shell)shellRedrawInput();
-  else if(pc)pcFeedback.echoLine(field.text,field.pos);
+  else if(pc){
+    char masked[CT::CommandLimit+1];
+    maskSensitiveLine(field.text,masked,sizeof masked,false);
+    pcFeedback.echoLine(masked,field.pos);
+  }
   redraw=true;
 }
 static void finishFile(Result r){
@@ -1543,6 +1685,15 @@ static void finishFile(Result r){
   Terminal::inputChanged();
 }
 static void abortLocal(){
+  if(shellPager.active()){
+    shellPager.reset();
+    Terminal::inputChanged();
+  }
+  if(shellPasswd.active()){
+    shellPasswd.clear();
+    shellWriteLn(CT_TEXT(Cancelled));
+    Terminal::inputChanged();
+  }
   if(fileTask)finishFile({Status::Cancelled,CT_TEXT(Cancelled)});
   if(editor){
     release(editor);shellWriteLn(CT_TEXT(Cancelled));shellPrompt();
@@ -1552,6 +1703,216 @@ static void abortLocal(){
   if(scpAwaitConfirm){scpAwaitConfirm=false;shellWriteLn(CT_TEXT(ScpCancelled));shellPrompt();}
   if(CT::Scp::active())CT::Scp::cancel();
 #endif
+}
+static bool pagerSearch(bool reverse,bool restart){
+  if(!*shellPager.query)return false;
+  int start=restart?(shellPager.top+(reverse?1:-1)):
+            (shellPager.match>=0?shellPager.match:shellPager.top);
+  int hit=Vi::find(shellPager.total,start,reverse,[&](int i){
+    manualTextFor(*shellPager.spec,CT::Origin::Shell,i,48);
+    return ciContains(manualLine,shellPager.query);
+  });
+  if(hit<0)return false;
+  shellPager.match=hit;
+  int maxTop=shellPager.total>ShellPager::PageRows?shellPager.total-ShellPager::PageRows:0;
+  shellPager.top=hit>maxTop?maxTop:hit;
+  return true;
+}
+static bool pagerKey(uint8_t k,uint8_t m,char c){
+  if(Terminal::dispatchingRepeat && (k==40 || k==88 || k==41 || k==69 || c=='q' || c=='/'))return true;
+  int maxTop=shellPager.total>ShellPager::PageRows?shellPager.total-ShellPager::PageRows:0;
+  if(shellPager.searching){
+    if(k==41 || k==69 || ((m&0x11) && k==6)){
+      shellPager.searching=false;shellPager.input.clear();
+      renderShellPagerStatus(false);
+      return true;
+    }
+    if(k==40 || k==88){
+      shellPager.searching=false;
+      if(*shellPager.input.text)strlcpy(shellPager.query,shellPager.input.text,sizeof shellPager.query);
+      shellPager.input.clear();
+      bool found=pagerSearch(false,true);
+      Sound::play(found?Sound::Confirm:Sound::Error);
+      renderShellPager(false);
+      if(!found){
+        shellWrite("\r\x1b[K\x1b[7m");
+        shellWrite(CT_TEXT(PatternNotFound));
+        shellWrite("\x1b[0m");
+      }
+      return true;
+    }
+    shellPager.input.edit(k,m,c,32);
+    renderShellPagerStatus(false);
+    return true;
+  }
+  if(k==41 || k==69 || ((m&0x11) && k==6) || (isPlain(m) && c=='q')){
+    shellPager.reset();
+    Terminal::inputChanged();
+    shellWrite("\r\x1b[K\r\n");
+    shellPrompt();
+    Sound::play(Sound::Back);
+    return true;
+  }
+  if(!(m&0x55) && c=='/'){
+    shellPager.searching=true;shellPager.input.clear();
+    renderShellPagerStatus(false);
+    return true;
+  }
+  if(!(m&0x55) && (c=='n' || c=='N')){
+    bool found=pagerSearch(c=='N',false);
+    Sound::play(found?Sound::Confirm:Sound::Error);
+    renderShellPager(false);
+    if(!found){
+      shellWrite("\r\x1b[K\x1b[7m");
+      shellWrite(CT_TEXT(PatternNotFound));
+      shellWrite("\x1b[0m");
+    }
+    return true;
+  }
+  int nextTop=shellPager.top;
+  if((isPlain(m) && c==' ') || k==78 || ((m&0x11) && k==9))nextTop+=ShellPager::PageRows;
+  else if((isPlain(m) && c=='b') || k==75 || ((m&0x11) && k==5))nextTop-=ShellPager::PageRows;
+  else if(k==40 || k==88 || k==81 || (isPlain(m) && c=='j'))nextTop+=1;
+  else if(k==82 || (isPlain(m) && c=='k'))nextTop-=1;
+  else if(k==74 || (isPlain(m) && c=='g'))nextTop=0;
+  else if(k==77 || (isShiftOnly(m) && c=='G'))nextTop=maxTop;
+  else return true;
+  if(nextTop<0)nextTop=0;
+  if(nextTop>maxTop)nextTop=maxTop;
+  if(nextTop!=shellPager.top){
+    shellPager.top=nextTop;shellPager.match=-1;
+    Sound::play(Sound::Move);
+    renderShellPager(false);
+  }
+  return true;
+}
+static const char *passwdPromptText(){
+  if(shellPasswd.step==ShellPasswd::Step::VerifyOld)return CT_TEXT(ShellPasswdCurrent);
+  if(shellPasswd.step==ShellPasswd::Step::EnterNew)return CT_TEXT(ShellPasswdNew);
+  return CT_TEXT(ShellPasswdConfirm);
+}
+static void passwdRedraw(){
+  char stars[10]{};
+  size_t len=strlen(shellPasswd.input.text);
+  if(len>8)len=8;
+  memset(stars,'*',len);
+  char line[64];
+  snprintf(line,sizeof line,"\r\x1b[K%s%s",passwdPromptText(),stars);
+  shellWrite(line);
+  if(shellPasswd.input.pos<len){
+    snprintf(line,sizeof line,"\x1b[%uD",unsigned(len-shellPasswd.input.pos));
+    shellWrite(line);
+  }
+}
+static Result startShellPasswd(){
+  if(pcFeedback.protocol())return {Status::Denied,CT_TEXT(ManualLocal)};
+  unsigned rem=pinLockRemaining();
+  if(rem){
+    static char lockMsg[48];
+    snprintf(lockMsg,sizeof lockMsg,CT_TEXT(PinRetrySeconds),rem);
+    return {Status::Denied,lockMsg};
+  }
+  shellPasswd.clear();
+  shellPasswd.step=Profiles::hasPin()?ShellPasswd::Step::VerifyOld:ShellPasswd::Step::EnterNew;
+  shellPrinted=true;
+  Terminal::inputChanged();
+  shellWrite(passwdPromptText());
+  return {};
+}
+static bool passwdKey(uint8_t k,uint8_t m,char c){
+  if(Terminal::dispatchingRepeat && (k==40 || k==88 || k==41 || k==69))return true;
+  if(k==41 || k==69 || ((m&0x11) && k==6)){
+    shellPasswd.clear();
+    Terminal::inputChanged();
+    shellWrite("^C\r\n");
+    shellWriteLn(CT_TEXT(Cancelled));
+    shellPrompt();
+    Sound::play(Sound::Back);
+    return true;
+  }
+  if(k==40 || k==88){
+    shellWrite("\r\n");
+    if(shellPasswd.step==ShellPasswd::Step::VerifyOld){
+      unsigned rem=pinLockRemaining();
+      if(rem){
+        shellPasswd.clear();
+        Terminal::inputChanged();
+        char lockMsg[48];
+        snprintf(lockMsg,sizeof lockMsg,CT_TEXT(PinRetrySeconds),rem);
+        shellWrite("ERR: ");shellWriteLn(lockMsg);
+        Sound::play(Sound::Error);
+        shellPrompt();
+        return true;
+      }
+      bool ok=local(LocalOp::VerifyPin,[]{return Profiles::verifyPin(shellPasswd.input.text);});
+      shellPasswd.input.clear();
+      if(!ok){
+        bool lockedOut=recordPinFailure();
+        shellPasswd.clear();
+        Terminal::inputChanged();
+        shellWrite("ERR: ");
+        shellWriteLn(lockedOut?CT_TEXT(TooManyWrongPinsPleaseWait):CT_TEXT(CurrentPinIncorrect));
+        Sound::play(Sound::Error);
+        shellPrompt();
+        return true;
+      }
+      clearPinFailure();
+      shellPasswd.step=ShellPasswd::Step::EnterNew;
+      Sound::play(Sound::Confirm);
+      shellWrite(passwdPromptText());
+      return true;
+    }
+    if(shellPasswd.step==ShellPasswd::Step::EnterNew){
+      size_t len=strlen(shellPasswd.input.text);
+      bool digits=len>=4 && len<=6;
+      for(size_t i=0;digits && i<len;++i)
+        if(shellPasswd.input.text[i]<'0' || shellPasswd.input.text[i]>'9')digits=false;
+      if(!digits){
+        shellPasswd.clear();
+        Terminal::inputChanged();
+        shellWrite("ERR: ");shellWriteLn(CT_TEXT(ShellPasswdDigits));
+        Sound::play(Sound::Error);
+        shellPrompt();
+        return true;
+      }
+      strlcpy(shellPasswd.draft,shellPasswd.input.text,sizeof shellPasswd.draft);
+      shellPasswd.input.clear();
+      shellPasswd.step=ShellPasswd::Step::ConfirmNew;
+      Sound::play(Sound::Confirm);
+      shellWrite(passwdPromptText());
+      return true;
+    }
+    if(shellPasswd.step==ShellPasswd::Step::ConfirmNew){
+      bool match=!strcmp(shellPasswd.input.text,shellPasswd.draft);
+      shellPasswd.input.clear();
+      if(!match){
+        shellPasswd.clear();
+        Terminal::inputChanged();
+        shellWrite("ERR: ");shellWriteLn(CT_TEXT(PinsDidNotMatchTryAgain));
+        Sound::play(Sound::Error);
+        shellPrompt();
+        return true;
+      }
+      bool ok=local(LocalOp::SavePin,[]{return Profiles::savePin(shellPasswd.draft);});
+      shellPasswd.clear();
+      Terminal::inputChanged();
+      if(!ok){
+        shellWrite("ERR: ");shellWriteLn(CT_TEXT(CouldNotSavePin));
+        Sound::play(Sound::Error);
+      }else{
+        Sound::play(Sound::Confirm);
+      }
+      shellPrompt();
+      return true;
+    }
+  }
+  if((c>='0' && c<='9') || k==42 || k==76 || k==80 || k==79 || (m&0x11)){
+    shellPasswd.input.edit(k,m,(c>='0' && c<='9')?c:0,6);
+    passwdRedraw();
+  }else if(c>=32 && !(m&0x55)){
+    Sound::play(Sound::Error);
+  }
+  return true;
 }
 static bool editKey(uint8_t k,uint8_t m,char c){
   auto &ed=*editor;
@@ -1565,8 +1926,13 @@ static bool editKey(uint8_t k,uint8_t m,char c){
                         ed.submit(quit,anySshActive(),shellWriteLn);
     ed.line.clear();ed.overflow=false;
     if(!r.ok()){
-      if(pc)pcFeedback.emitRaw(pcFeedback.protocol()?"ERROR ":"ERR: ");
-      shellWriteLn(r.message?r.message:CT_TEXT(Failed));
+      if(pc && pcFeedback.protocol()){
+        pcFeedback.emitRaw("ERROR ");
+        shellWriteLn(r.message?r.message:CT_TEXT(Failed));
+      }else{
+        shellWrite("ERR: ");
+        shellWriteLn(r.message?r.message:CT_TEXT(Failed));
+      }
     }else if(pc)pcFeedback.emitStatus(r);
     Terminal::inputChanged();
     if(quit){release(editor);shellPrompt();return true;}
@@ -1662,26 +2028,98 @@ static void overwritePrompt(){
 static Result objects(CT::Action action,const char *args){
   using A=CT::Action;
   if(action==A::SdRemove)return {Status::Denied,CT_TEXT(MigrateRm)};
+  if(action==A::CtBrowse)return {Status::Denied,CT_TEXT(MigrateCdRoot)};
+  if(action==A::SdBrowse)return {Status::Denied,CT_TEXT(MigrateCdSd)};
   bool pair=action==A::Move || action==A::Copy;
   V::Path first{},second{};
   if(*args && !O::parse(args,first,pair?&second:nullptr))
     return {Status::Invalid,pair?CT_TEXT(UsageCp):CT_TEXT(VfsPath)};
   if(action==A::Pwd)return {Status::Ok,cwd()};
-  if(action==A::CtBrowse)strcpy(first,"/");
-  if(action==A::SdBrowse && !*first)strcpy(first,"/mnt/sd");
-  if(action==A::List)strcpy(first,".");
+  if(action==A::List && !*first)strcpy(first,".");
   if(!*first)return {Status::Invalid,action==A::ChangeDir?CT_TEXT(UsageCd):action==A::Copy?CT_TEXT(UsageCp):
       action==A::Cat?CT_TEXT(UsageCat):action==A::Ed?CT_TEXT(UsageEd):action==A::Touch?CT_TEXT(UsageTouch):CT_TEXT(UsageRm)};
   V::Target src,dst;
   const Result bad{Status::Invalid,CT_TEXT(VfsPath)};
-  if(!src.resolve(action==A::SdBrowse?"/mnt/sd":cwd(),first) ||
-     (action==A::SdBrowse && src.kind!=K::Sd))return bad;
+  if(!src.resolve(cwd(),first))return bad;
   if(pair && (!dst.resolve(cwd(),second) || src.kind!=dst.kind))
     return {Status::Denied,CT_TEXT(SameBackend)};
   bool sd=src.kind==K::Sd;
   const char *rel=src.relative();
-  if(action==A::List || action==A::ChangeDir || action==A::CtBrowse || action==A::SdBrowse){
-    bool list=action==A::List;
+  if(action==A::List){
+    if(sd){
+      bool isDir=true;size_t size=0;
+      if(*rel){
+        auto st=S::statPath(rel,isDir,size);
+        if(st!=S::Error::Ok)return O::result(st);
+        if(!isDir){
+          if(O::trailing(first))return O::result(S::Error::NotDir);
+          const char *base=strrchr(rel,'/');
+          shellWriteLn(base?base+1:rel);
+          shellPrinted=true;
+          return {};
+        }
+      }
+      size_t cnt=0;bool trunc=false;
+      listingOwner=Home;
+      auto e=S::listDir(rel,sdEntries,S::MaxEntries,cnt,trunc);
+      if(e!=S::Error::Ok)return O::result(e);
+      shellWriteLn("../");
+      for(size_t i=0;i<cnt;++i){
+        shellWrite(sdEntries[i].name);shellWriteLn(sdEntries[i].isDir?"/":"");
+      }
+      if(trunc)shellWriteLn(CT_TEXT(SdTruncated));
+      shellPrinted=true;
+      return {};
+    }
+    if(src.kind==K::Connections){
+      int id=*rel?T::resolve(0,rel):0;
+      if(id<0)return O::result(T::Error::Missing);
+      if(id>0 && !T::group(id)){
+        if(O::trailing(first))return O::result(S::Error::NotDir);
+        const char *name=T::name(id);
+        if(*name)shellWriteLn(name);
+        else{
+          Profiles::Login t{};
+          if(Profiles::ssh.read(T::accountIndex(id),t)){
+            shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
+          }
+        }
+        shellPrinted=true;
+        return {};
+      }
+      uint8_t ids[T::Up];
+      int n=T::list(id,ids);
+      shellWriteLn("../");
+      for(int i=0;i<n;i++){
+        int child=ids[i];
+        if(child==T::Up)continue;
+        if(*T::name(child)){shellWrite(T::name(child));shellWriteLn(T::group(child)?"/":"");}
+        else{
+          Profiles::Login t{};
+          if(Profiles::ssh.read(T::accountIndex(child),t)){
+            shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
+          }
+        }
+      }
+      shellPrinted=true;
+      return {};
+    }
+    if(*rel){
+      if(O::trailing(first))return O::result(S::Error::NotDir);
+      bool found=false;
+      V::fixed(src.kind,[&](const char *name,bool dir){
+        if(!dir && !strcmp(name,rel))found=true;
+      });
+      if(!found)return O::result(S::Error::NotFound);
+      shellWriteLn(rel);
+      shellPrinted=true;
+      return {};
+    }
+    V::fixed(src.kind,[](const char *name,bool dir){shellWrite(name);shellWriteLn(dir?"/":"");});
+    shellPrinted=true;
+    return {};
+  }
+  if(action==A::ChangeDir){
     if(sd){
       auto e=loadSdDir(rel);
       if(e!=S::Error::Ok){
@@ -1693,45 +2131,18 @@ static Result objects(CT::Action action,const char *args){
       if(!shellActive){
         if(page!=SdBrowser && page!=SdViewer)sdReturn=page;
         go(SdBrowser);
-      }else if(list){
-        shellWriteLn("../");
-        for(size_t i=0;i<sdCount;++i){
-          shellWrite(sdEntries[i].name);shellWriteLn(sdEntries[i].isDir?"/":"");
-        }
-        if(sdTruncated)shellWriteLn(CT_TEXT(SdTruncated));
       }
     }else if(src.kind==K::Connections){
       int id=*rel?T::resolve(0,rel):0;
       if(id!=0 && !T::group(id))return O::result(T::Error::Missing);
       selectMount(K::Connections);ctDir=id;accountSearch={};
       if(!shellActive)openAccounts();
-      else if(list){
-        uint8_t ids[T::Up];
-        int n=T::list(ctDir,ids);
-        shellWriteLn("../");
-        for(int i=0;i<n;i++){
-          int child=ids[i];
-          if(child==T::Up)continue;
-          if(*T::name(child)){shellWrite(T::name(child));shellWriteLn(T::group(child)?"/":"");}
-          else{
-            Profiles::Login t{};
-            if(Profiles::ssh.read(T::accountIndex(child),t)){
-              shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
-            }
-          }
-        }
-      }
     }else{
       if(*rel)return O::result(S::Error::NotDir);
       selectMount(src.kind);
       if(!shellActive && (page==Accounts || page==SdBrowser || page==SdViewer))go(Home);
-      if(list){
-        if(!shellActive)return {Status::Ok,V::mount(location).children};
-        V::fixed(location,[](const char *name,bool dir){shellWrite(name);shellWriteLn(dir?"/":"");});
-      }
     }
     prefix.reset();
-    if(list && shellActive)shellPrinted=true;
     return {};
   }
   if(!src.writable()){
@@ -1822,27 +2233,76 @@ static Result perform(CT::Action action,const char *args){
   switch(action){
     case A::Man:{
       if(pcFeedback.protocol())return {Status::Denied,CT_TEXT(ManualLocal)};
-      if(!*args)return {Status::Ok,CT_TEXT(UsageMan)};
-      const auto *entry=CT::commands.find(args);
-      if(!entry)return {Status::Unknown,CT_TEXT(UnknownCommandTypeHelp)};
+      if(!*args){
+        if(shellActive){
+          shellWriteLn(shellUsageText(*CT::commands.find("man")));
+          shellPrinted=true;
+          return {};
+        }
+        return {Status::Ok,CT_TEXT(UsageMan)};
+      }
+      const char *target=args;
+      if(shellActive){
+        if(*target==':')return {Status::Denied,CT_TEXT(ShellNoColon)};
+        const auto *entry=CT::commands.find(target,CT::Origin::Shell);
+        if(!entry){
+          const auto *any=CT::commands.find(target);
+          if(any){
+            if(any->policy&CT::LegacyBlocked)
+              return {Status::Denied,!strcmp(any->name,"ct")?CT_TEXT(MigrateCdRoot):
+                      !strcmp(any->name,"sd")?CT_TEXT(MigrateCdSd):CT_TEXT(MigrateRm)};
+            return {Status::Denied,CT_TEXT(UseInViMode)};
+          }
+          return {Status::Unknown,CT_TEXT(ShellUnknownCommand)};
+        }
+        if((entry->policy&CT::NotBuilt) || !entry->manual)return {Status::Denied,CT_TEXT(FeatureNotBuilt)};
+        openShellManual(entry);return {};
+      }
+      // Vi :man optionally accepts one leading ':' as a manual argument only.
+      if(*target==':' && target[1] && target[1]!=':')++target;
+      const auto *entry=CT::commands.find(target,CT::Origin::Vi);
+      if(!entry){
+        const auto *any=CT::commands.find(target);
+        if(any){
+          if(any->policy&CT::LegacyBlocked)
+            return {Status::Denied,!strcmp(any->name,"ct")?CT_TEXT(MigrateCdRoot):
+                    !strcmp(any->name,"sd")?CT_TEXT(MigrateCdSd):CT_TEXT(MigrateRm)};
+          return {Status::Denied,CT_TEXT(UseInShellMode)};
+        }
+        return {Status::Unknown,CT_TEXT(UnknownCommandTypeHelp)};
+      }
       if((entry->policy&CT::NotBuilt) || !entry->manual)return {Status::Denied,CT_TEXT(FeatureNotBuilt)};
       openHelp(entry);return {};
     }
     case A::Help:
       if(shellActive){
-        shellWriteLn(sdContext()?CT_TEXT(HelpSdDomain):CT_TEXT(HelpCtDomain));
+        shellWriteLn(CT_TEXT(ShellHelpHeader));
         for(size_t i=0;i<CT::commands.count;++i){
           const auto &cmd=CT::commands.entries[i];
-          if(cmd.policy&CT::NotBuilt)continue;
-
+          if(!(cmd.policy&CT::ShellEntry) || (cmd.policy&(CT::NotBuilt|CT::LegacyBlocked)))continue;
           if(anySshActive() && (cmd.policy&CT::OfflineOnly))continue;
-          shellWriteLn(cmd.usage);
+          shellWriteLn(shellUsageText(cmd));
         }
-        for(auto id:optionHelp)shellWriteLn(CT::I18n::tr(id));
         shellWriteLn(CT_TEXT(ClearExitCtrlCShiftPgup));
         shellPrinted=true;return {};
       }
       openHelp();return {};
+    case A::ShellExit:{
+      Sound::play(Sound::Back);
+      Page ret=shellReturn;
+      if((ret==Accounts && location!=K::Connections) || (ret==SdBrowser && !sdContext()))ret=Home;
+      go(ret);
+      if(pc && pcFeedback.protocol())pcFeedback.emitStatus({});
+      return {};
+    }
+    case A::ShellClear:{
+      shellWrite("\x1b[2J\x1b[H");
+      shellPrinted=true;
+      if(pc && pcFeedback.protocol())pcFeedback.emitStatus({});
+      return {};
+    }
+    case A::Passwd:
+      return startShellPasswd();
     case A::Quit:
       if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive() && (page==Settings || page==Leave)){
         Sound::play(Sound::Confirm);
@@ -2334,6 +2794,7 @@ static Result perform(CT::Action action,const char *args){
       return {};
     }
     case A::History:{
+      historyMode=shellActive?CT::History::Mode::Shell:CT::History::Mode::Vi;
       historyTarget=CT::History::target();
       historyReturn=page==HistoryConfirm?historyReturn:page;
       Sound::play(Sound::Confirm);
@@ -2351,16 +2812,16 @@ static Result perform(CT::Action action,const char *args){
   return {Status::Invalid};
 }
 Result execCommand(const char *raw){
-  if(editor || fileTask)return {Status::Busy};
+  if(editor || fileTask || shellPager.active() || shellPasswd.active())return {Status::Busy};
   while(*raw==' ')++raw;
   if(!*raw)return {};
   bool wasLocked=context().locked;
-  Result r=CT::commands.parse(raw,context());
-  if(!wasLocked)CT::History::record(raw,r,millis());
+  Result r=CT::commands.parse(raw,context(),CT::Origin::Vi);
+  if(!wasLocked)CT::History::record(CT::History::Mode::Vi,raw,r,millis());
   return present(r);
 }
 Result execShellLine(const char *raw){
-  if(editor || fileTask)return {Status::Busy};
+  if(editor || fileTask || shellPager.active() || shellPasswd.active())return {Status::Busy};
   if(!raw)return {};
   while(*raw==' ')++raw;
   if(!*raw)return {};
@@ -2371,28 +2832,19 @@ Result execShellLine(const char *raw){
   memcpy(line,raw,len);line[len]=0;
   while(len && line[len-1]==' ')line[--len]=0;
   if(!len)return {};
-  const char *cmd=(line[0]==':')?(line+1):line;
-  while(*cmd==' ')++cmd;
-  if(!*cmd)return {};
-  if(!strcmp(cmd,"exit") || !strcmp(cmd,"quit") || !strcmp(cmd,"q") || !strcmp(cmd,"q!")){
-    CT::History::record(cmd,{},millis());
-    Sound::play(Sound::Back);
-    Page ret=shellReturn;
-    if((ret==Accounts && location!=K::Connections) || (ret==SdBrowser && !sdContext()))ret=Home;
-    go(ret);
-    if(pc)pcFeedback.emitStatus({});
-    return {};
-  }
-  if(!strcmp(cmd,"clear") || !strcmp(cmd,"cls")){
-    CT::History::record(cmd,{},millis());
-    shellWrite("\x1b[2J\x1b[H");
-    return {};
+  if(line[0]==':'){
+    Result r{Status::Denied,CT_TEXT(ShellNoColon)};
+    if(page==LocalShellPage){
+      shellWrite("ERR: ");shellWriteLn(r.message);
+      Sound::play(Sound::Error);
+    }
+    return r;
   }
   shellActive=true;
   shellPrinted=false;
-  Result r=CT::commands.parse(cmd,context(),CT::Origin::Shell);
+  Result r=CT::commands.parse(line,context(),CT::Origin::Shell);
   shellActive=false;
-  CT::History::record(cmd,r,millis());
+  CT::History::record(CT::History::Mode::Shell,line,r,millis());
   if(page==LocalShellPage){
     if(pcFeedback.protocol() && (r.status==Status::Pending || r.status==Status::Confirm))pcFeedback.track(r);
     if(!r.ok() && r.status!=Status::Confirm && r.status!=Status::Pending){
@@ -2434,8 +2886,8 @@ static const char *helpLine(int index){
       CT_TEXT(HelpSdDomain):CT_TEXT(HelpCtDomain);
   if(index<normalCount)return CT::I18n::tr(normalHelp[index]);
   index-=normalCount;
-  const int cmdN=builtCommandCount();
-  if(index<cmdN)return builtCommandUsage(index);
+  const int cmdN=builtViCommandCount();
+  if(index<cmdN)return builtViCommandUsage(index);
   index-=cmdN;
   if(index<optionCount)return CT::I18n::tr(optionHelp[index]);
   return CT::I18n::tr(scrollHelp[index-optionCount]);
@@ -2672,7 +3124,7 @@ static void chooseAccount(uint8_t k,uint8_t m,char c,bool enter,bool deleting){
     if(moveRow(k,m,c,row,ctCount,8))return;
     if(isPlain(m) && k==20){back();return;}
     if(k==80 || (isPlain(m) && k==11) || (open && id==T::Up)){
-      if(!ctDir){menu("cd","..");return;}
+      if(!ctDir){selectMount(K::Root);go(Home);return;}
       int prev=ctDir;ctDir=T::parent(prev);openAccounts();refreshCt(prev);return;
     }
     if(isPlain(m) && c=='o'){menu("add");return;}
@@ -2751,19 +3203,20 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     if(enter){
       if(local(LocalOp::Unlock,[]{return Profiles::verifyPin(secret.text);})){
-        secret.clear();pinFails=0;pinLockUntil=0;
+        secret.clear();clearPinFailure();
         Sound::play(Sound::Confirm);
         if(pc)pcFeedback.emitRaw(pcFeedback.protocol()?"\r\nOK Unlocked\r\n":"\r\n");
         if(unlockTarget==TutorPage)startTutor();
         else go(unlockTarget);
-        if(page==LocalShellPage && !pcFeedback.protocol())shellPrompt();
+        if(page==LocalShellPage && !pcFeedback.protocol()){
+          if(pc)pcSyncShellView();
+          else shellPrompt();
+        }
       }else{
-        secret.clear();++pinFails;
+        secret.clear();
+        bool lockedOut=recordPinFailure();
         Sound::play(Sound::Error);
-        if(pinFails>=3){
-          static constexpr uint32_t backoffSec[]={5,15,30,60};
-          int bi=pinFails-3;if(bi>3)bi=3;
-          pinLockUntil=millis()+backoffSec[bi]*1000u;
+        if(lockedOut){
           hint=CT_TEXT(TooManyWrongPinsPleaseWait);
           if(pc){pcFeedback.emitRaw("\r\n");emitPcPinPrompt();}
         }else{
@@ -2797,6 +3250,8 @@ bool key(uint8_t k,uint8_t m,char c){
     return true;
   }
   if(page==LocalShellPage){
+    if(shellPasswd.active())return passwdKey(k,m,c);
+    if(shellPager.active())return pagerKey(k,m,c);
     if(editor)return editKey(k,m,c);
     if(fileTask){
       if(k==41 || k==69 || ((m&0x11) && k==6))abortLocal();
@@ -2915,17 +3370,17 @@ bool key(uint8_t k,uint8_t m,char c){
       return true;
     }
     if(up){
-      int total=CT::History::count();
+      int total=CT::History::count(CT::History::Mode::Shell);
       if(total && shellHistPos+1<total){
-        ++shellHistPos;shellField.set(CT::History::at(shellHistPos));
+        ++shellHistPos;shellField.set(CT::History::at(CT::History::Mode::Shell,shellHistPos));
         shellRedrawInput();
       }
       return true;
     }
     if(down){
-      int total=CT::History::count();
+      int total=CT::History::count(CT::History::Mode::Shell);
       if(shellHistPos>0 && shellHistPos<=total){
-        --shellHistPos;shellField.set(CT::History::at(shellHistPos));
+        --shellHistPos;shellField.set(CT::History::at(CT::History::Mode::Shell,shellHistPos));
       }else{
         shellHistPos=-1;shellField.clear();
       }
@@ -2941,7 +3396,8 @@ bool key(uint8_t k,uint8_t m,char c){
       if(pc)pcFeedback.echoSubmit();
       if(overflow)shellWriteLn(CT_TEXT(CommandTooLong));
       else execShellLine(line);
-      bool fgBusy=editor || fileTask;
+      Profiles::wipe(line,sizeof line);
+      bool fgBusy=editor || fileTask || shellPager.active() || shellPasswd.active();
 #if CT_FEATURE_PING
       fgBusy|=CT::Ping::state()!=CT::Ping::State::Idle;
 #endif
@@ -2970,14 +3426,15 @@ bool key(uint8_t k,uint8_t m,char c){
       if(pc)pcFeedback.echoCancel();
       return true;
     }
-    if(up && CT::History::count()){
-      if(cmdHistPos+1<CT::History::count())++cmdHistPos;
-      cmdField.set(CT::History::at(cmdHistPos));inputOverflow=false;
+    if(up && CT::History::count(CT::History::Mode::Vi)){
+      if(cmdHistPos+1<CT::History::count(CT::History::Mode::Vi))++cmdHistPos;
+      cmdField.set(CT::History::at(CT::History::Mode::Vi,cmdHistPos));inputOverflow=false;
       if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
       return true;
     }
     if(down){
-      if(cmdHistPos>0 && cmdHistPos<=CT::History::count()){--cmdHistPos;cmdField.set(CT::History::at(cmdHistPos));inputOverflow=false;}
+      int total=CT::History::count(CT::History::Mode::Vi);
+      if(cmdHistPos>0 && cmdHistPos<=total){--cmdHistPos;cmdField.set(CT::History::at(CT::History::Mode::Vi,cmdHistPos));inputOverflow=false;}
       else{cmdHistPos=-1;cmdField.clear();inputOverflow=false;}
       if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
       return true;
@@ -2987,7 +3444,9 @@ bool key(uint8_t k,uint8_t m,char c){
       cmdMode=false;cmdField.clear();cmdHistPos=-1;
       if(pc)pcFeedback.echoSubmit();
       Result r=inputOverflow?present({Status::Invalid,CT_TEXT(CommandTooLong)}):execCommand(cmd);
-      if(pc && !context().locked && (*cmd || inputOverflow)){
+      bool hasCmd=*cmd!=0;
+      Profiles::wipe(cmd,sizeof cmd);
+      if(pc && !context().locked && (hasCmd || inputOverflow)){
         // File streams, SCP, ping and deletion pages already own their prompts.
         if(pcFeedback.protocol() || (page!=LocalShellPage && page!=Forget && page!=SdDeleteConfirm) ||
            (!r.ok() && r.status!=Status::Pending && r.status!=Status::Confirm))
@@ -3001,7 +3460,11 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     cmdField.edit(k,m,c,CT::CommandLimit);
     if(!*cmdField.text)inputOverflow=false;
-    if(pc)pcFeedback.echoLine(cmdField.text,cmdField.pos);
+    if(pc){
+      char masked[CT::CommandLimit+1];
+      maskSensitiveLine(cmdField.text,masked,sizeof masked,false);
+      pcFeedback.echoLine(masked,cmdField.pos);
+    }
     return true;
   }
   bool deleting=false;
@@ -3086,9 +3549,16 @@ bool key(uint8_t k,uint8_t m,char c){
     case PinSetup:{
       if(enter){
         if(pinSetupStep==0){
-          if(!local(LocalOp::VerifyPin,[]{return Profiles::verifyPin(secret.text);})){
-            secret.clear();hint=CT_TEXT(CurrentPinIncorrect);Sound::play(Sound::Error);break;
+          if(pinLockRemaining()){
+            secret.clear();hint=CT_TEXT(TooManyWrongPinsPleaseWait);Sound::play(Sound::Error);break;
           }
+          if(!local(LocalOp::VerifyPin,[]{return Profiles::verifyPin(secret.text);})){
+            secret.clear();
+            bool lockedOut=recordPinFailure();
+            hint=lockedOut?CT_TEXT(TooManyWrongPinsPleaseWait):CT_TEXT(CurrentPinIncorrect);
+            Sound::play(Sound::Error);break;
+          }
+          clearPinFailure();
           secret.clear();pinSetupStep=1;Sound::play(Sound::Confirm);break;
         }
         if(pinSetupStep==1){
@@ -3311,7 +3781,7 @@ bool key(uint8_t k,uint8_t m,char c){
     case HistoryConfirm:
       if(isPlain(m) && c=='y'){
         Result r=CT::commands.submit(LocalOp::ClearHistory,context(),[]{
-          return CT::History::clear(historyTarget);
+          return CT::History::clear(historyMode,historyTarget);
         });
         cmdHistPos=shellHistPos=-1;
         Page ret=historyReturn;
@@ -3393,9 +3863,14 @@ bool key(uint8_t k,uint8_t m,char c){
     case Notice:if(enter || isBackKey(k,m))back();break;
     case SdBrowser:{
       if(isPlain(m) && k==20){back();break;}
-      if(c=='~' && !(m&0x55)){menu("sd","~");break;}
+      if(c=='~' && !(m&0x55)){
+        auto err=loadSdDir("cyberterm");
+        if(err==S::Error::Ok){sdRow=sdCount?0:-1;prefix.reset();Sound::play(Sound::Confirm);}
+        else hint=S::errorMessage(err);
+        break;
+      }
       if(k==80 || (isPlain(m) && k==11) || (open && sdRow<0)){
-        if(!*sdDir){menu("cd","..");break;}
+        if(!*sdDir){selectMount(K::Mnt);go(Home);break;}
         O::Path parent,old;
         const char *tail=strrchr(sdDir,'/');
         strcpy(old,tail?tail+1:sdDir);
@@ -3911,7 +4386,8 @@ void poll(){
       else pumpSlot(i,2,false); // throttle background sessions to protect foreground responsiveness
     }
   }
-  if(!context().locked && !anySshActive() && !editor && !fileTask && !cmdMode && !searching && !editingName &&
+  if(!context().locked && !anySshActive() && !editor && !fileTask && !shellPager.active() && !shellPasswd.active() &&
+     !cmdMode && !searching && !editingName &&
      page!=Splash && page!=Cable && page!=Shell && page!=StandbyPage && !confirmation(page) &&
      page!=BackupSavePage && page!=BackupLoadPage && page!=Connecting && page!=Login && page!=Closing &&
      page!=Scan && page!=Joining && !(page==LocalShellPage && shellField.text[0])
@@ -4083,7 +4559,7 @@ void draw(U8G2 *g){
       help=CT_TEXT(ConfirmKeys);break;
     }
     case HistoryConfirm:
-      label(g,54,CT_TEXT(ClearCommandHistory),true);
+      label(g,54,historyMode==CT::History::Mode::Shell?CT_TEXT(ClearShellHistory):CT_TEXT(ClearViHistory),true);
       label(g,100,historyTarget.serial?CT_TEXT(ClearHistoryScopeCard):CT_TEXT(ClearHistoryScopeRam));
       label(g,140,CT_TEXT(ThisCannotBeUndone));
       help=CT_TEXT(ConfirmKeys);break;
@@ -4470,7 +4946,7 @@ void draw(U8G2 *g){
       for(int i=0;i<helpVisible && helpScroll+i<helpCount();i++){
         int n=helpScroll+i;
         const char *ln=helpLine(n);
-        bool heading=manual?(n==0 || n==2 || n==4):(n<normalCount || n>=normalCount+int(CT::commands.count)+optionCount);
+        bool heading=manual?(n==0 || n==2 || n==4):(n<normalCount || n>=normalCount+builtViCommandCount()+optionCount);
         label(g,46+i*22,ln,helpMatch>=0?n==helpMatch:(heading && *ln!=' '));
       }
       help=manual?CT_TEXT(ManKeys):CT_TEXT(HelpKeys);break;
@@ -4612,7 +5088,13 @@ void draw(U8G2 *g){
   }
   if(cmdMode || searching){
     char cline[45];
-    unsigned col=searching?searchField.window(cline,false):cmdField.window(cline,false);
+    unsigned col=0;
+    if(searching)col=searchField.window(cline,false);
+    else{
+      CommandField maskedCmd=cmdField;
+      maskSensitiveLine(cmdField.text,maskedCmd.text,sizeof maskedCmd.text,false);
+      col=maskedCmd.window(cline,false);
+    }
     g->drawBox(0,256,400,32);g->setDrawColor(0);
     g->setFont(u8g2_font_8x13B_tf);
     g->drawStr(10,277,searching?(reverseDraft?"?":"/"):":");

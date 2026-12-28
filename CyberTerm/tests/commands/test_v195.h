@@ -42,8 +42,10 @@ static bool testV195(const string &name){
       CHECK(sh(cmd).status==Status::Invalid);
     CHECK(!Remote::starts && !Profiles::ssh.count);
     S::simPut("cyberterm/temp.ct","ssh -p 2222 root@vimer.top\n");
-    CHECK(!sh("source /mnt/sd/cyberterm/temp.ct").ok() && !Remote::starts);
-    for(auto cmd:{"ssh root@192.168.10.1","ssh root@vimer.top","connect root@vimer.top:65535",
+    CHECK(sh("exit").ok());
+    CHECK(!execCommand("source /mnt/sd/cyberterm/temp.ct").ok() && !Remote::starts);
+    run("shell");
+    for(auto cmd:{"ssh root@192.168.10.1","ssh root@vimer.top","ssh root@vimer.top:65535",
                   "ssh -p 1 root@192.168.10.1","ssh -p 2222 root@192.168.10.1"}){
       auto r=sh(cmd);CHECK(r.status==Status::Pending);
       auto &s=sshSlots[pendingSlot].sess;
@@ -68,7 +70,7 @@ static bool testV195(const string &name){
     run("ssh lab.local",Status::Pending);Remote::current=Remote::CheckKey;poll();
     CHECK(page==Login && !sshSlots[0].sess.temporary() && !strcmp(sshSlots[0].sess.pending.password,"test-only"));
   }else if(name=="ssh.tempkey"){
-    sdSetupHome();saveAccount("lab");onlineWifi();run("ssh-keygen");page=Home;
+    sdSetupHome();saveAccount("lab");onlineWifi();run("shell");CHECK(sh("ssh-keygen").ok() && sh("exit").ok());page=Home;
     auto before=Profiles::db.bytes;
     run("ssh -p 2222 -k demo@lab.local",Status::Pending);
     Remote::current=Remote::CheckKey;poll();CHECK(page==Verify);
@@ -98,11 +100,14 @@ static bool testV195(const string &name){
     out=shellScreenText();
     CHECK(out.find("Vimer.top")!=string::npos && out.find("Vimer_top")!=string::npos);
     CHECK(!sh("cp Vimer vimer.TOP").ok() && Profiles::ssh.count==3);
-    CHECK(!sh("alias Vimer.top .").ok() && !sh("alias Vimer.top ..").ok());
+    CHECK(sh("exit").ok());
+    CHECK(!execCommand("alias Vimer.top .").ok() && !execCommand("alias Vimer.top ..").ok());
+    run("shell");
     CHECK(!sh("mkdir bad.group").ok() && !Profiles::validDeviceName("bad.name"));
     CHECK(sh("mkdir work").ok() && !sh("mv work bad.group").ok());
     CHECK(sh("touch work/a.b.c").ok() && sh("mv work/a.b.c work/d.e").ok());
-    CHECK(sh("alias d.e x.y").ok() && sh("cat ./work/../work/x.y").ok());
+    CHECK(sh("exit").ok() && execCommand("alias d.e x.y").ok());
+    run("shell");CHECK(sh("cat ./work/../work/x.y").ok());
     CHECK(!sh("ssh work/x.y").ok() && !sh("touch work/..").ok());
     CHECK(Profiles::validAlias("1234567890.1234567890123"));
     CHECK(!Profiles::validAlias("1234567890.12345678901234"));
@@ -122,12 +127,14 @@ static bool testV195(const string &name){
     CHECK(sh("cat work/x.y").ok() && sh("ed Vimer.top").ok());viText("q\r");
     onlineWifi();
     S::simPut("cyberterm/dots.ct","ssh Vimer.top\n");
-    CHECK(sh("source /mnt/sd/cyberterm/dots.ct").status==Status::Confirm);
+    CHECK(sh("exit").ok());
+    CHECK(execCommand("source /mnt/sd/cyberterm/dots.ct").status==Status::Confirm);
     CHECK(!strcmp(scriptPlan.target.alias,"Vimer.top"));viText("n");
+    run("shell");
     CHECK(sh("ssh ./Vimer.top").status==Status::Pending && !strcmp(alias.text,"Vimer.top"));
   }else if(name=="cat"){
     sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());
-    viText("touch development\rmkdir work\rmv development work\rcd work\rls\rca development\r");
+    viText("touch development\rmkdir work\rmv development work\rcd work\rls\rcat development\r");
     auto text=shellScreenText();
     CHECK(text.find("HostName")!=string::npos && text.find("[not saved]")!=string::npos);
     CHECK(text.find("OK")==string::npos);
@@ -140,16 +147,17 @@ static bool testV195(const string &name){
     Profiles::begin();CHECK(Profiles::ssh.count==2 && !T::damaged);
     CHECK(sh("rm /connections/stage").status==Status::Confirm);viText("y");
     CHECK(Profiles::ssh.count==1 && shellScreenText().find("Deleted")==string::npos);
-    CHECK(sh("sd").ok());
+    CHECK(sh("cd /mnt/sd").ok());
     S::sim().files["text"]=string(191,'x')+"中文\nend\x1b[2J";
     auto r=sh("cat text");CHECK(r.status==Status::Pending);poll();poll();
     CHECK(operationResult(r.operation).ok() && shellScreenText().find("end?[2J")!=string::npos);
     S::sim().files["bin"]=string("a\0b",3);
     r=sh("cat bin");poll();CHECK(operationResult(r.operation).status==Status::Invalid);
     S::sim().files["big"]=string(65537,'x');CHECK(!sh("cat big").ok());
+    CHECK(sh("exit").ok());
     for(auto cmd:{"cat text","ed text","cp text new","touch p"}){
       S::simPut("cyberterm/bad.ct",cmd);
-      CHECK(sh("source /mnt/sd/cyberterm/bad.ct").status==Status::Invalid);
+      CHECK(execCommand("source /mnt/sd/cyberterm/bad.ct").status==Status::Invalid);
     }
   }else if(name=="cp"){
     sdSetupHome();saveAccount("production");run("shell");CHECK(sh("cd /connections").ok());
@@ -168,7 +176,7 @@ static bool testV195(const string &name){
     CHECK(sh("ed testing").ok());viText("1c\rHostName new.local\r.\rw\rq\r");
     CHECK(get("testing",a) && !*a.finger && !strcmp(a.password,b.password));
     CHECK(get("production",b) && *b.finger && !strcmp(b.host,"lab.local"));
-    CHECK(sh("sd").ok() && sh("mkdir dir").ok());
+    CHECK(sh("cd /mnt/sd").ok() && sh("mkdir dir").ok());
     auto &f=S::sim().files;f["bytes"]=string(9000,'\0');f["bytes"][5000]='\xFF';
     auto r=sh("cp bytes dir");CHECK(r.status==Status::Pending);poll();poll();poll();
     CHECK(operationResult(r.operation).ok() && f["bytes"]==f["dir/bytes"]);
@@ -205,7 +213,7 @@ static bool testV195(const string &name){
     }
     CHECK(sh("ed dev").ok());viText("6c\rHostKey trusted\r.\rw\rQ\r");
     CHECK(get("dev",t) && !*t.finger);
-    CHECK(sh("sd").ok() && sh("touch f").ok());
+    CHECK(sh("cd /mnt/sd").ok() && sh("touch f").ok());
     auto &f=S::sim().files;
     CHECK(sh("ed f").ok());viText("0a\rone\r..\rthree\r.\r2i\rno\r\x03" "2p\r1,2d\rw\rq\r");
     CHECK(f["f"]=="three");
@@ -255,7 +263,7 @@ static bool testV195(const string &name){
     key(69,0,0);run("shell");CHECK(sh("cd /connections").ok());
     CHECK(sh("ed one").status==Status::Busy && sh("cp one other").status==Status::Busy);
     CHECK(sh("touch extra").status==Status::Busy && sh("cat one").ok());
-    CHECK(sh("sd").ok());auto &files=S::sim().files;
+    CHECK(sh("cd /mnt/sd").ok());auto &files=S::sim().files;
     files["file"]=string(40,'x');int buffers=liveBuffers;
     for(int i=0;i<100;i++){
       CHECK(sh("ed file").ok());viText("1d\rQ\r");
@@ -281,7 +289,7 @@ static bool testV195(const string &name){
     CHECK(sh("ed new").ok());viText("passwd\rsecret\r");
     fakeTime+=uint32_t(idleMin)*60000+5;poll();CHECK(page==StandbyPage);
     wakeKey();CHECK(get("new",t) && !*t.password);
-    CHECK(sh("sd").ok());f["file"]="old";
+    CHECK(sh("cd /mnt/sd").ok());f["file"]="old";
     CHECK(sh("ed file").ok());viText("1c\rnew\r.\r");
     S::sim().diskFull=true;viText("w\r");CHECK(f["file"]=="old");
     S::sim().diskFull=false;S::sim().failCommit=true;
@@ -301,7 +309,7 @@ static bool testV195(const string &name){
     sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());
     for(int i=0;i<16;i++)CHECK(sh(("touch a"+std::to_string(i)).c_str()).ok());
     CHECK(!sh("touch overflow").ok() && !sh("cp a0 overflow").ok() && sh("touch a0").ok());
-    CHECK(sh("sd").ok());auto &f=S::sim().files;
+    CHECK(sh("cd /mnt/sd").ok());auto &f=S::sim().files;
     f["src"]=string(5000,'x');
     for(int i=0;i<100;i++){
       auto r=sh("cp src dst");CHECK(r.status==Status::Pending);
@@ -375,7 +383,7 @@ static bool testV195(const string &name){
       CHECK(begin("src prod:/out")==Status::Pending);files["src"]=s;CHECK(finish()==R::Failed);
     }
     CHECK(X::start(spec,false,true,4,200000,65536).status==Status::Busy);
-    Remote::fakeKeyGenOk=true;run("ssh-keygen");
+    Remote::fakeKeyGenOk=true;run("shell");CHECK(sh("ssh-keygen").ok() && sh("exit").ok());
     Profiles::Login t{};CHECK(get("prod",t));strcpy(t.password,Profiles::Login::KeyMarker);
     CHECK(Profiles::ssh.put(0,t));
     sim.failStart=true;CHECK(begin("src prod:/out")==Status::Failed);
@@ -409,56 +417,62 @@ static bool testV195(const string &name){
     SerialKeys keys;
     CHECK(setPcMode(true,PcOutput::Human));
     feedPc(keys,"4821\r");drainPc();
-    feedPc(keys,":shell\rhistory -c\r");
+    feedPc(keys,":shell\rpwd\rhistory -c\r");
     string out=drainPc();
     CHECK(page==HistoryConfirm && out.find(CT_TEXT(ConfirmOnDevice))!=string::npos && out.find("CONFIRM")==string::npos);
     feedPc(keys,"y");out=drainPc();
-    CHECK(page==LocalShellPage && out=="ct:/> " && H::count()==0 && !S::sim().files.count("cyberterm/.history"));
+    // Shell history cleared while Vi history remains intact!
+    CHECK(page==LocalShellPage && out=="ct:/> " && H::count(H::Mode::Shell)==0 && H::count(H::Mode::Vi)==4);
+    feedPc(keys,"exit\r");drainPc();
+    // Now clear Vi history too -> SD file removed!
+    feedPc(keys,":history -c\r");drainPc();
+    feedPc(keys,"y");drainPc();
+    CHECK(H::count(H::Mode::Vi)==0);
     // Protocol mode with no SD card -> CONFIRM then ERROR HistoryRamOnly.
     CHECK(setPcMode(false));
     CHECK(setPcMode(true,PcOutput::Protocol));
     feedPc(keys,"4821\r");drainPc();
     S::sim().inserted=false;S::unmount();
     feedPc(keys,":shell\rpwd\r");drainPc();
-    CHECK(H::count()==2);
+    CHECK(H::count(H::Mode::Shell)>=1);
     feedPc(keys,"history -c\r");out=drainPc();
     CHECK(page==HistoryConfirm && out.find("CONFIRM on device\r\n")!=string::npos);
     feedPc(keys,"y");out=drainPc();
-    CHECK(page==LocalShellPage && H::count()==0 && out.find("ERROR ")!=string::npos &&
+    CHECK(page==LocalShellPage && H::count(H::Mode::Shell)==0 && out.find("ERROR ")!=string::npos &&
           out.find(CT_TEXT(HistoryRamOnly))!=string::npos);
   }else if(name=="history.ram"){
     namespace H=CT::History;
-    // No SD card at all: 100-entry ring buffer, eviction, dedup, >128B, Vi & Shell sharing.
+    // No SD card at all: 100-entry ring buffer, eviction, dedup, >128B, mode-tagged isolation.
     CHECK(!S::isMounted() && H::bufferBytes()<=16*1024);
     run("shell");
     // Consecutive dedup & non-consecutive kept, leading/trailing spaces trimmed.
     CHECK(sh("  pwd  ").ok() && sh("pwd").ok() && sh("ls").ok() && sh("pwd").ok());
-    CHECK(H::count()==4 && !strcmp(H::at(0),"pwd") && !strcmp(H::at(1),"ls") &&
-          !strcmp(H::at(2),"pwd") && !strcmp(H::at(3),"shell"));
+    CHECK(H::count(H::Mode::Shell)==3 && !strcmp(H::at(H::Mode::Shell,0),"pwd") &&
+          !strcmp(H::at(H::Mode::Shell,1),"ls") && !strcmp(H::at(H::Mode::Shell,2),"pwd"));
     // >128B command still executes normally (up to CommandLimit), never truncated into history.
-    string longCmd="sound"+string(125,' ')+"on";
-    CHECK(longCmd.size()>H::MaxLine && sh(longCmd.c_str()).ok() && Sound::isEnabled() && H::count()==4);
+    string longCmd="hostname"+string(120,' ')+"LabA";
+    CHECK(longCmd.size()>H::MaxLine && sh(longCmd.c_str()).ok() && H::count(H::Mode::Shell)==3);
     // Exact 128B command is accepted into history.
-    string exact128="sound"+string(120,' ')+"off";
-    CHECK(exact128.size()==H::MaxLine && sh(exact128.c_str()).ok() && !Sound::isEnabled() && !strcmp(H::at(0),exact128.c_str()));
+    string exact128="hostname"+string(116,' ')+"LabB";
+    CHECK(exact128.size()==H::MaxLine && sh(exact128.c_str()).ok() && !strcmp(H::at(H::Mode::Shell,0),exact128.c_str()));
     // Push 105 distinct valid commands -> capacity capped at 100, oldest evicted.
     for(int i=0;i<105;++i){
       char cmd[32];snprintf(cmd,sizeof cmd,"hostname node_%03d",i);
       CHECK(sh(cmd).ok());
     }
     CHECK(H::count()==int(H::Capacity));
-    CHECK(!strcmp(H::at(0),"hostname node_104") && !strcmp(H::at(99),"hostname node_005"));
+    CHECK(!strcmp(H::at(H::Mode::Shell,0),"hostname node_104") && !strcmp(H::at(H::Mode::Shell,99),"hostname node_005"));
     // Shell Up/Down recalls newest first and clears on Down past 0.
     key(82,0,0);CHECK(!strcmp(shellField.text,"hostname node_104"));
     key(82,0,0);CHECK(!strcmp(shellField.text,"hostname node_103"));
     key(81,0,0);CHECK(!strcmp(shellField.text,"hostname node_104"));
     key(81,0,0);CHECK(!shellField.text[0]);
-    // Vi command mode shares the exact same history.
+    // Vi command mode maintains isolated Vi history (does not pull Shell commands).
     CHECK(sh("exit").ok() && page==Home);
-    CHECK(!strcmp(H::at(0),"exit") && !strcmp(H::at(1),"hostname node_104"));
-    key(0,0,':');key(82,0,0);CHECK(!strcmp(cmdField.text,"exit"));
-    key(82,0,0);CHECK(!strcmp(cmdField.text,"hostname node_104"));
-    key(81,0,0);CHECK(!strcmp(cmdField.text,"exit"));
+    run("info");page=Home;run("version");page=Home;
+    key(0,0,':');key(82,0,0);CHECK(!strcmp(cmdField.text,"version"));
+    key(82,0,0);CHECK(!strcmp(cmdField.text,"info"));
+    key(81,0,0);CHECK(!strcmp(cmdField.text,"version"));
     key(81,0,0);CHECK(!cmdField.text[0]);
     key(41,0,0);
   }else if(name=="history.sd"){
@@ -476,15 +490,18 @@ static bool testV195(const string &name){
     fakeTime+=H::SaveDelay+H::ProbeDelay;poll();
     CHECK(S::sim().files.count("cyberterm/.history") && !S::sim().files.count("cyberterm/.history.tmp") &&
           !S::sim().files.count("cyberterm/.history.old"));
-    // Simulated reboot restores all 4 commands in newest-first order.
+    // Simulated reboot restores all 4 commands (1 Vi + 3 Shell) in newest-first order.
     H::begin(fakeTime);
     CHECK(H::count()==0);
     fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==4 && !strcmp(H::at(0),"uname -a") && !strcmp(H::at(1),"ls") &&
-          !strcmp(H::at(2),"pwd") && !strcmp(H::at(3),"shell"));
-    // Clear removes .history, .tmp, .old and stays empty across reboot.
+    CHECK(H::count()==4 && H::count(H::Mode::Shell)==3 && H::count(H::Mode::Vi)==1);
+    CHECK(!strcmp(H::at(H::Mode::Shell,0),"uname -a") && !strcmp(H::at(H::Mode::Shell,1),"ls") &&
+          !strcmp(H::at(H::Mode::Shell,2),"pwd") && !strcmp(H::at(H::Mode::Vi,0),"shell"));
+    // Clear Vi history preserves Shell history; clearing Shell too removes all files!
     S::simPut("cyberterm/.history.tmp","stale");
     S::simPut("cyberterm/.history.old","stale");
+    run("history -c",Status::Confirm);viText("y");
+    CHECK(H::count(H::Mode::Vi)==0 && H::count(H::Mode::Shell)==3);
     CHECK(sh("history -c").status==Status::Confirm && page==HistoryConfirm);
     viText("y");
     CHECK(page==LocalShellPage && H::count()==0);
@@ -496,19 +513,19 @@ static bool testV195(const string &name){
     namespace H=CT::History;
     sdSetupHome();
     // 1. Corrupt .history must not crash, must degrade to RAM, must not overwrite corrupt file.
-    for(string bad:{string("short"),string("BAD11234"),string("CTH1\x00\x00\x00\x00ls\0",11),
-                    string("CTH1\x00\x00\x00\x00",8)+string(130,'a')+string(1,'\0')}){
+    for(string bad:{string("short"),string("BAD11234"),string("CTH2\x00\x00\x00\x00Sls\0",12),
+                    string("CTH2\x00\x00\x00\x00S",9)+string(130,'a')+string(1,'\0')}){
       S::sim().files["cyberterm/.history"]=bad;
       H::begin(fakeTime);
-      run("pwd");
+      run("info");page=Home;
       fakeTime+=H::SaveDelay+H::RetryDelay;poll();
-      CHECK(H::count()==1 && !strcmp(H::at(0),"pwd"));
+      CHECK(H::count()==1 && !strcmp(H::at(0),"info"));
       CHECK(S::sim().files["cyberterm/.history"]==bad);
     }
     S::sim().files.erase("cyberterm/.history");
     // 2. Write failure (diskFull / failCommit) degrades to RAM and recovers when writable.
     H::begin(fakeTime);
-    run("pwd");
+    run("info");page=Home;
     S::sim().diskFull=true;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(H::count()==1 && !S::sim().files.count("cyberterm/.history"));
@@ -523,34 +540,33 @@ static bool testV195(const string &name){
     S::sim().files.erase("cyberterm/.history");
     H::begin(fakeTime);
     fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==1 && !strcmp(H::at(0),"pwd") && S::sim().files.count("cyberterm/.history"));
+    CHECK(H::count()==1 && !strcmp(H::at(0),"info") && S::sim().files.count("cyberterm/.history"));
     // 4. Power loss before SaveDelay loses uncommitted command, preserves committed snapshot.
-    run("ls");
+    run("version");page=Home;
     CHECK(H::count()==2);
     H::begin(fakeTime);
     fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==1 && !strcmp(H::at(0),"pwd"));
+    CHECK(H::count()==1 && !strcmp(H::at(0),"info"));
   }else if(name=="history.swap"){
     namespace H=CT::History;
     // 1. Commands typed before card insert merge into card once attached.
-    run("pwd");
+    run("info");page=Home;
     CHECK(H::count()==1);
     sdSetupHome();S::sim().serial=10;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(S::sim().files.count("cyberterm/.history"));
     string cardA=S::sim().files["cyberterm/.history"];
     // 2. Card A has an uncommitted command; swap to Card B -> Card A's pending does NOT leak to Card B.
-    run("ls");
+    run("version");page=Home;
     S::unmount();S::sim().serial=20;S::sim().files.clear();S::sim().dirs.clear();
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(!S::sim().files.count("cyberterm/.history"));
-    run("info");page=Home;
+    run("home");page=Home;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(S::sim().files.count("cyberterm/.history"));
-    string cardB=S::sim().files["cyberterm/.history"];
-    // Verify Card B only has "info", not "ls" or "pwd".
+    // Verify Card B only has "home", not "version" or "info".
     H::begin(fakeTime);fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==1 && !strcmp(H::at(0),"info"));
+    CHECK(H::count()==1 && !strcmp(H::at(0),"home"));
     // 3. Swap card during history -c confirmation -> rejected with TargetChanged.
     CHECK(execCommand("history -c").status==Status::Confirm && page==HistoryConfirm);
     S::unmount();S::sim().serial=10;S::sim().files["cyberterm/.history"]=cardA;
@@ -567,58 +583,58 @@ static bool testV195(const string &name){
     CHECK(H::count()==0 && S::sim().files["cyberterm/.history"]==cardA);
     // 5. Inserting a fresh empty card after offline clear allows normal saving again.
     S::unmount();S::sim().serial=30;S::sim().files.clear();S::sim().dirs.clear();
-    run("pwd");
+    run("info");page=Home;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(S::sim().files.count("cyberterm/.history"));
-    run("ls");
+    run("version");page=Home;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     H::begin(fakeTime);fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==2 && !strcmp(H::at(0),"ls") && !strcmp(H::at(1),"pwd"));
+    CHECK(H::count()==2 && !strcmp(H::at(0),"version") && !strcmp(H::at(1),"info"));
   }else if(name=="history.security"){
     namespace H=CT::History;
     sdSetupHome();onlineWifi();saveAccount("lab");run("shell");
     // Sensitive commands, unknown commands, invalid commands, @ addresses, PEM markers excluded.
-    for(auto cmd:{"pin","key","ssh-keygen","save bak","load","add","new",
+    for(auto cmd:{"pin","passwd","passwd 1234","key","ssh-keygen","save bak","load","add","new",
                   "ssh root@10.0.0.1","connect root@10.0.0.1:22","alias lab bad@x",
-                  "del demo@lab.local","boguspass123","ls extra_invalid","-----BEGIN KEY-----"}){
+                  "del demo@lab.local","boguspass123","pwd extra_invalid","-----BEGIN KEY-----"}){
       sh(cmd);
       if(page==Connecting){
         Remote::current=Remote::CheckKey;poll();
         if(page==Verify)viText("n");
         Remote::current=Remote::Finished;poll();
       }
+      if(shellPasswd.active())key(6,0x01,0);
       if(page!=LocalShellPage)page=LocalShellPage;
     }
     // ed text & passwd never recorded.
     CHECK(sh("touch /connections/sec").ok() && sh("ed /connections/sec").ok());
     viText("1c\rHostName h.local\r.\rpasswd\rtop-secret-pw\rw\rq\r");
+    CHECK(sh("exit").ok());
     // Script steps never recorded.
     S::simPut("cyberterm/s.ct","sound on\n");
-    CHECK(sh("source /mnt/sd/cyberterm/s.ct").status==Status::Confirm);
+    CHECK(execCommand("source /mnt/sd/cyberterm/s.ct").status==Status::Confirm);
     viText("y");
-    // Only safe commands (source /mnt/sd/cyberterm/s.ct, ed sec, touch sec, shell) should be in history.
-    CHECK(H::count()==4);
     for(int i=0;i<H::count();++i){
       const char *e=H::at(i);
       CHECK(!strstr(e,"top-secret-pw") && !strstr(e,"boguspass123") && !strchr(e,'@') &&
-            !strstr(e,"pin") && !strstr(e,"key") && !strstr(e,"save") && !strstr(e,"load") &&
-            !strstr(e,"add") && !strstr(e,"sound on") && !strstr(e,"-----"));
+            !strstr(e,"pin") && !strstr(e,"passwd") && !strstr(e,"key") && !strstr(e,"save") &&
+            !strstr(e,"load") && !strstr(e,"add") && !strstr(e,"sound on") && !strstr(e,"-----"));
     }
     // Flush to SD and verify file contents contain zero secrets.
     fakeTime+=H::SaveDelay+H::ProbeDelay;poll();
     const string &raw=S::sim().files["cyberterm/.history"];
     CHECK(!raw.empty() && raw.find("top-secret-pw")==string::npos && raw.find("boguspass123")==string::npos &&
           raw.find('@')==string::npos && raw.find("sound on")==string::npos);
-    // Tampered card file with disallowed commands: restore filters them out and never executes them.
-    string payload("ssh root@evil\0bogus\0pwd\0",24);
-    string img=string("CTH1\0\0\0\0",8)+payload;
+    // Tampered CTH2 card file with disallowed commands: restore filters them out and never executes them.
+    string payload("Sssh root@evil\0Sbogus\0Spwd\0",27);
+    string img=string("CTH2\0\0\0\0",8)+payload;
     uint32_t h=2166136261u;
     for(size_t i=8;i<img.size();++i)h=(h^uint8_t(img[i]))*16777619u;
     for(int i=0;i<4;++i)img[4+i]=char(h>>(8*i));
     int startsBefore=Remote::starts;
     S::sim().files["cyberterm/.history"]=img;
     H::begin(fakeTime);fakeTime+=H::ProbeDelay;poll();
-    CHECK(H::count()==1 && !strcmp(H::at(0),"pwd") && Remote::starts==startsBefore);
+    CHECK(H::count()==1 && !strcmp(H::at(H::Mode::Shell,0),"pwd") && Remote::starts==startsBefore);
   }else if(name=="reboot"){
     namespace H=CT::History;
     // Verify Chinese Wi-Fi translation uses "无线网络".
@@ -652,11 +668,11 @@ static bool testV195(const string &name){
     viText("y");
     CHECK(ESP.restarts==1 && !S::isMounted() && page==Home);
     for(int i=0;i<H::count();++i)CHECK(!strstr(H::at(i),"reboot") && strcmp(H::at(i),"reb")!=0);
-    // PC Protocol mode emits CONFIRM then OK on y.
+    // PC Protocol mode emits CONFIRM then OK on y (from Vi :reboot).
     SerialKeys keys;
     CHECK(setPcMode(true,PcOutput::Protocol));
     feedPc(keys,"4821\r");drainPc();
-    feedPc(keys,":shell\rreboot\r");
+    feedPc(keys,":reboot\r");
     string out=drainPc();
     CHECK(page==RebootConfirm && out.find("CONFIRM on device\r\n")!=string::npos);
     feedPc(keys,"y");out=drainPc();

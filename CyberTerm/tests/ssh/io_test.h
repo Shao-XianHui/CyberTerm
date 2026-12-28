@@ -203,7 +203,7 @@ static void testConsoleRouting(){
   // Active ed/SSH defers auto-switching to BLE until back to idle local UI.
   Launcher::execCommand("shell");
   CT::Storage::simReset();CT::Storage::sim().inserted=true;
-  Launcher::execShellLine("sd");
+  Launcher::execShellLine("cd /mnt/sd");
   Launcher::execShellLine("touch auto_ed");
   Launcher::execShellLine("ed auto_ed");
   fakeBleReady=true;pollConsole();

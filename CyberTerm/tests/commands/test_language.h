@@ -22,10 +22,11 @@ static bool testLanguage(const string &name){
     Launcher::begin(nullptr);CHECK(L::language()==zh);
     page=PinUnlock;run("language en_US",Status::Denied);CHECK(L::language()==zh);
     page=Home;run("shell");
-    CHECK(!strcmp(execShellLine("language").message,"zh_CN.UTF-8"));
-    CHECK(execShellLine("lan en_US.UTF-8").ok() && L::language()==en);
-    CHECK(execShellLine("language fr_FR").status==Status::Invalid);
-    CHECK(shellScreenText().find("Unsupported language")!=string::npos);
+    CHECK(execShellLine("language").status==Status::Denied);
+    CHECK(execShellLine("language en_US.UTF-8").status==Status::Denied);
+    CHECK(execShellLine("exit").ok());
+    run("language en_US.UTF-8");CHECK(L::language()==en);
+    run("language fr_FR",Status::Invalid);
     Profiles::db.bytes["lang1"]=string(1,char(255));L::init();CHECK(L::language()==en);
     CHECK(L::setLanguage(zh) && Profiles::factoryReset() && L::language()==en);
   }else if(name=="language.ui"){

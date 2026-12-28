@@ -41,16 +41,17 @@ def main():
     manuals = re.findall(
         r'^\{"([^"]+)","[^"]*",CT::I18n::TextId::(\w+),([^,]+),[^\n]+\n "([^"]+)"\},$',
         registry, re.M)
-    assert len(manuals) == registry.count("CT::I18n::TextId::") - registry.count("NotBuilt")
+    stubs = registry.count("NotBuilt") + registry.count("LegacyBlocked")
+    assert len(manuals) == registry.count("CT::I18n::TextId::") - stubs
     names = {name for name, *_ in manuals}
     assert len(names) == len(manuals)
     for name, usage, policy, entry in manuals:
         example, en, zh = entry.split(r"\0")
         assert usage in ids and example and en and zh and en != zh, name
         verb, _, args = example.partition(" ")
-        assert verb in names and verb == ("rm" if name == "sdrm" else name), name
+        assert verb in names and verb == name, name
         assert "NoArgs" not in policy or not args, name
-        if verb in {"cat", "cd", "cp", "mv", "ed", "mkdir", "rm", "touch", "source", "view", "ssh"}:
+        if verb in {"ls", "cat", "cd", "cp", "mv", "ed", "mkdir", "rm", "touch", "source", "view", "ssh"}:
             paths = args.split()
             assert len(paths) == (2 if verb in {"cp", "mv"} else 1), name
             assert all(path.split("/")[1] in {"connections", "dev", "proc", "mnt"} for path in paths)

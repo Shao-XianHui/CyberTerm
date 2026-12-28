@@ -36,16 +36,19 @@ struct Matches {
     }
     ++count;
   }
-  void commandsOnly(){
+  void commandsOnly(Origin source){
     for(size_t i=0;i<commands.count;i++){
       auto &spec=commands.entries[i];
-      if(!(spec.policy&NotBuilt))add(spec.name,false);
+      if(spec.policy&(NotBuilt|LegacyBlocked))continue;
+      if(source==Origin::Vi && !(spec.policy&ViEntry))continue;
+      if(source==Origin::Shell && !(spec.policy&ShellEntry))continue;
+      add(spec.name,false);
     }
   }
   void paths(const char *cwd,const char *command){
     bool ssh=!strcmp(command,"ssh") || !strcmp(command,"ssh-copy-id");
-    bool sdOnly=!strcmp(command,"source") || !strcmp(command,"view") || !strcmp(command,"sd") || !strcmp(command,"scp");
-    dirs=!strcmp(command,"cd") || !strcmp(command,"sd") || !strcmp(command,"mkdir");
+    bool sdOnly=!strcmp(command,"source") || !strcmp(command,"view") || !strcmp(command,"scp");
+    dirs=!strcmp(command,"cd") || !strcmp(command,"mkdir");
     char *slash=strrchr(token,'/');
     prefix=slash?slash+1:token;
     if(ssh && !slash){
@@ -62,12 +65,13 @@ struct Matches {
       size_t size=slash-token+1;
       memcpy(dir,token,size);dir[size]=0;
     }
-    if(!parent.resolve(!strcmp(command,"sd")?"/mnt/sd":cwd,dir))return;
+    if(!parent.resolve(cwd,dir))return;
     const char *relative=parent.relative();
     if(parent.kind==K::Root){
       if(ssh)add("connections",true);
       else if(sdOnly)add("mnt",true);
-      else if(!strcmp(command,"cat") || !strcmp(command,"cd"))Vfs::fixed(K::Root,[&](auto n,bool d){add(n,d);});
+      else if(!strcmp(command,"cat") || !strcmp(command,"cd") || !strcmp(command,"ls"))
+        Vfs::fixed(K::Root,[&](auto n,bool d){add(n,d);});
       else{add("connections",true);add("mnt",true);}
     }else if(parent.kind==K::Connections && !sdOnly){
       insensitive=true;
@@ -82,17 +86,19 @@ struct Matches {
       if(Storage::listDir(relative,entries,Storage::MaxEntries,n,incomplete,true)!=Storage::Error::Ok ||
          generation!=Storage::generation)return;
       for(size_t i=0;i<n;++i)add(entries[i].name,entries[i].isDir);
-    }else if(!*relative && !ssh && (parent.kind==K::Mnt || !strcmp(command,"cat"))){
+    }else if(!*relative && !ssh && (parent.kind==K::Mnt || !strcmp(command,"cat") || !strcmp(command,"ls"))){
       Vfs::fixed(parent.kind,[&](auto n,bool d){add(n,d);});
     }
   }
-  void apply(Field &field,const char *cwd){
+  void apply(Field &field,const char *cwd,Origin source=Origin::Vi){
     if(field.pos>strlen(field.text) || (field.text[field.pos]&0xc0)==0x80)return;
     auto line=field.text;
     size_t end=field.pos,len=strlen(line),start=0;
     while(start<end && line[start]==' ')++start;
-    if(start<end && line[start]==':')++start;
-    while(start<end && line[start]==' ')++start;
+    if(source==Origin::Vi){
+      if(start<end && line[start]==':')++start;
+      while(start<end && line[start]==' ')++start;
+    }else if(start<end && line[start]==':')return;
     size_t verb=start;
     while(start<end && line[start]!=' ')++start;
     bool first=start==end,quoted=false,closed=false;
@@ -103,12 +109,12 @@ struct Matches {
       char word[16]{};
       memcpy(word,line+verb,start-verb);
       const CommandSpec *spec=nullptr;
-      if(!commands.resolve({word,"",Origin::Vi},spec).ok() || (spec->policy&NotBuilt))return;
+      if(!commands.resolve({word,"",source},spec).ok() || (spec->policy&(NotBuilt|LegacyBlocked)))return;
       cmd=spec->name;
       bool pair=!strcmp(cmd,"cp") || !strcmp(cmd,"mv") || !strcmp(cmd,"scp");
       if(!pair && strcmp(cmd,"man") && strcmp(cmd,"ssh") && strcmp(cmd,"ssh-copy-id") &&
-         strcmp(cmd,"cd") && strcmp(cmd,"cat") && strcmp(cmd,"rm") && strcmp(cmd,"ed") &&
-         strcmp(cmd,"touch") && strcmp(cmd,"mkdir") && strcmp(cmd,"sd") &&
+         strcmp(cmd,"ls") && strcmp(cmd,"cd") && strcmp(cmd,"cat") && strcmp(cmd,"rm") &&
+         strcmp(cmd,"ed") && strcmp(cmd,"touch") && strcmp(cmd,"mkdir") &&
          strcmp(cmd,"source") && strcmp(cmd,"view"))return;
       unsigned index=0;
       while(start<end && line[start]==' ')++start;
@@ -128,7 +134,7 @@ struct Matches {
     if(to<from || to-from>=sizeof token)return;
     memcpy(token,line+from,to-from);
     prefix=token;
-    if(first || !strcmp(cmd,"man"))commandsOnly();
+    if(first || !strcmp(cmd,"man"))commandsOnly(source);
     else paths(cwd,cmd);
     if(!count || incomplete || (count>1 && strlen(common)<=strlen(prefix)))return;
     if(size_t(prefix-token)+strlen(common)>=Vfs::Capacity)return;

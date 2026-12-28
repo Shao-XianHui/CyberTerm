@@ -12,18 +12,27 @@ static constexpr char File[]="cyberterm/.history";
 static constexpr char Temp[]="cyberterm/.history.tmp";
 static constexpr char Old[]="cyberterm/.history.old";
 
-// Entries are newest first. Uncommitted lines survive a remount. Never copy
-// another card's snapshot or pending batch to the newly attached medium.
+// Entries are newest first in one shared ring, tagged by Vi/Shell mode.
+// Uncommitted lines survive a remount. Never copy another card's snapshot.
 struct Entry {
   uint32_t owner;
+  uint8_t mode;
   bool pending;
   char text[MaxLine+1];
 };
 static Entry *ring;
 static int capacity,head,used;
 static uint32_t attached,epoch,nextProbe,saveAt;
-static bool loaded,dirty,clearedOffline;
+static bool loaded,dirty;
+static uint8_t clearedOfflineMask;
 
+static inline char modeTag(Mode m){return m==Mode::Shell?'S':'V';}
+static inline bool parseTag(char c,Mode &out){
+  if(c=='V'){out=Mode::Vi;return true;}
+  if(c=='S'){out=Mode::Shell;return true;}
+  return false;
+}
+static inline uint8_t modeBit(Mode m){return uint8_t(1u<<uint8_t(m));}
 static void wipe(void *p,size_t n){
   volatile uint8_t *b=static_cast<volatile uint8_t*>(p);
   while(n--)*b++=0;
@@ -55,42 +64,60 @@ void begin(uint32_t now){
       if(!ring)capacity=0;
     }
   }
-  reset();clearedOffline=false;
+  reset();clearedOfflineMask=0;
   nextProbe=saveAt=now;
 }
-int count(){return used;}
 static Entry &entry(int i){return ring[(head+i)%capacity];}
+int count(){return used;}
+int count(Mode mode){
+  int n=0;
+  for(int i=0;i<used;++i)if(entry(i).mode==uint8_t(mode))++n;
+  return n;
+}
 const char *at(int i){return i>=0 && i<used?entry(i).text:"";}
+const char *at(Mode mode,int i){
+  if(i<0)return "";
+  int seen=0;
+  for(int k=0;k<used;++k){
+    if(entry(k).mode!=uint8_t(mode))continue;
+    if(seen++==i)return entry(k).text;
+  }
+  return "";
+}
 
-// Resolve aliases and unique prefixes with the same registry as the caller.
+// Resolve aliases and mode rules with the same registry as the caller.
 // Only local command submissions reach this filter, never key input or output.
-static bool eligible(const char *line){
+static bool eligible(Mode mode,const char *line){
   if(!*line || *line==' ' || strchr(line,'@') || strstr(line,"-----"))return false;
+  if(mode==Mode::Shell && *line==':')return false;
   for(auto p=line;*p;++p)if(*p<' ' || *p>'~')return false;
-  if(!strcmp(line,"exit") || !strcmp(line,"cls") || !strcmp(line,"clear"))return true;
   size_t n=strcspn(line," ");
   char word[16]{};
   if(!n || n>=sizeof word)return false;
   memcpy(word,line,n);
   const CommandSpec *spec=nullptr;
-  if(!commands.resolve({word,"",Origin::Shell},spec).ok())return false;
+  Origin origin=mode==Mode::Shell?Origin::Shell:Origin::Vi;
+  if(!commands.resolve({word,"",origin},spec).ok() || (spec->policy&(NotBuilt|LegacyBlocked)))return false;
   const char *name=spec->name;
-  if(!strcmp(name,"history") || !strcmp(name,"reboot") || !strcmp(name,"pin") || !strcmp(name,"key") ||
-     !strcmp(name,"ssh-keygen") || !strcmp(name,"save") || !strcmp(name,"load") ||
+  if(!strcmp(name,"history") || !strcmp(name,"reboot") || !strcmp(name,"pin") || !strcmp(name,"passwd") ||
+     !strcmp(name,"key") || !strcmp(name,"ssh-keygen") || !strcmp(name,"save") || !strcmp(name,"load") ||
      !strcmp(name,"add"))return false;
   if(!line[n])return true;
   if(spec->policy&NoArgs)return false;
+  const char *args=line+n;
+  while(*args==' ')++args;
+  if(!strcmp(name,"set") && !strncmp(args,"pin",3))return false;
   // Opt in argument-bearing commands. Credential forms, unknown extensions
   // and free-form input do not become recallable by default.
   static const char *const allowed[]={
-    "ls","cd","rm","sd","view","source","mkdir","touch","cat","cp","ed","sdrm","mv",
+    "ls","cd","rm","view","source","mkdir","touch","cat","cp","ed","mv",
     "alias","ssh","del","ssh-copy-id","fg","kill","b","ping","scp",
-    "hostname","language","sound","set","bt","wifi","uname"
+    "hostname","language","sound","set","bt","wifi","uname","man"
   };
   for(auto verb:allowed)if(!strcmp(name,verb))return true;
   return false;
 }
-void record(const char *line,Result result,uint32_t now){
+void record(Mode mode,const char *line,Result result,uint32_t now){
   if(!capacity || !line || (result.status!=Status::Ok && result.status!=Status::Pending &&
        result.status!=Status::Confirm && result.status!=Status::Unsaved))return;
   while(*line==' ')++line;
@@ -99,10 +126,11 @@ void record(const char *line,Result result,uint32_t now){
   if(!n || n>MaxLine)return;
   char text[MaxLine+1]{};
   memcpy(text,line,n);
-  if(!strcmp(at(0),text) || !eligible(text))return;
+  if(!strcmp(at(mode,0),text) || !eligible(mode,text))return;
   head=(head+capacity-1)%capacity;
   auto &e=entry(0);
   e.owner=loaded && S::isMounted() && epoch==S::generation?attached:0;
+  e.mode=uint8_t(mode);
   e.pending=true;
   memcpy(e.text,text,sizeof text);
   if(used<capacity)++used;
@@ -123,50 +151,44 @@ static bool removeFile(const char *path,Target t){
   if(st==Error::NotFound)return same(t);
   return st==Error::Ok && !dir && same(t) && S::removePath(path,t.generation)==Error::Ok;
 }
-Result clear(Target confirmed){
-  Target current=target();
-  if(current.serial && (current.serial!=confirmed.serial || current.generation!=confirmed.generation))
-    return {Status::Denied,CT_TEXT(TargetChangedRefreshAndRetry)};
-  reset();
-  // An unremoved pre-clear snapshot must not silently reappear on the next poll.
-  clearedOffline=true;
-  if(!current.serial)return {Status::Unsaved,CT_TEXT(HistoryRamOnly)};
-  bool ok=removeFile(Temp,current);
-  ok=removeFile(Old,current) && ok;
-  ok=removeFile(File,current) && ok;
-  if(!ok)return {Status::Unsaved,CT_TEXT(HistoryRamOnly)};
-  clearedOffline=false;
-  loaded=true;attached=current.serial;epoch=current.generation;
-  nextProbe=millis()+ProbeDelay;
-  return {};
-}
 
-// CTH1, little-endian checksum, then up to 100 NUL-terminated lines, newest
-// first. The checksum detects corruption only. Card contents never execute.
+// CTH2, little-endian checksum, then up to 100 [modeTag 'V'|'S'][line NUL]
+// records, newest first. Legacy CTH1 snapshots are reset rather than guessed.
 struct Image {
   char data[MaxFile];
   size_t size=8;
   int lines=0;
+  bool legacy=false;
   uint32_t checksum()const{
     uint32_t h=2166136261u;
     for(size_t i=8;i<size;i++)h=(h^uint8_t(data[i]))*16777619u;
     return h;
   }
   bool decode(){
-    if(size<8 || memcmp(data,"CTH1",4))return false;
+    legacy=false;lines=0;
+    if(size<8)return false;
+    bool isV1=!memcmp(data,"CTH1",4);
+    bool isV2=!memcmp(data,"CTH2",4);
+    if(!isV1 && !isV2)return false;
     uint32_t h=checksum();
     for(int i=0;i<4;i++)if(uint8_t(data[4+i])!=uint8_t(h>>(8*i)))return false;
+    if(isV1){
+      // Untracked legacy format: never guess Vi vs Shell ownership.
+      legacy=true;size=8;lines=0;
+      return true;
+    }
     for(size_t pos=8;pos<size;){
-      const char *line=data+pos;
-      const char *end=static_cast<const char*>(memchr(line,0,size-pos));
+      Mode m=Mode::Vi;
+      if(!parseTag(data[pos],m) || pos+1>=size)return false;
+      const char *line=data+pos+1;
+      const char *end=static_cast<const char*>(memchr(line,0,size-pos-1));
       if(!end || end==line || size_t(end-line)>MaxLine || ++lines>int(Capacity))return false;
       for(auto p=line;p<end;p++)if(*p<' ' || *p>'~')return false;
-      pos+=size_t(end-line)+1;
+      pos=size_t(end-data)+1;
     }
     return true;
   }
   void restore(uint32_t card){
-    // Compact in logical order, including when the head has wrapped.
     int keep=0;
     dirty=false;
     for(int i=0;i<used;++i){
@@ -179,50 +201,61 @@ struct Image {
     }
     for(int i=keep;i<used;++i)wipe(&entry(i),sizeof(Entry));
     used=keep;
+    const char *lastByMode[2]{nullptr,nullptr};
+    for(int i=0;i<used;++i)lastByMode[entry(i).mode]=entry(i).text;
     for(size_t pos=8;pos<size && used<capacity;){
-      const char *line=data+pos;
-      size_t n=strlen(line)+1;pos+=n;
-      if(!eligible(line) || !strcmp(at(used-1),line))continue;
+      Mode m=Mode::Vi;
+      parseTag(data[pos],m);
+      const char *line=data+pos+1;
+      size_t n=strlen(line)+1;pos+=1+n;
+      if(clearedOfflineMask&modeBit(m))continue;
+      if(!eligible(m,line))continue;
+      if(lastByMode[uint8_t(m)] && !strcmp(lastByMode[uint8_t(m)],line))continue;
       auto &e=entry(used++);
-      e.owner=card;e.pending=false;
+      e.owner=card;e.mode=uint8_t(m);e.pending=false;
       memcpy(e.text,line,n);
+      lastByMode[uint8_t(m)]=e.text;
     }
   }
-  void merge(uint32_t card){
-    // Keep the complete on-card suffix even if some RAM slots belong to
-    // pending changes for a different card.
+  void merge(uint32_t card,uint8_t dropMask=0){
     int added=0;
     size_t prefix=0;
-    const char *last=nullptr;
+    const char *last[2]{nullptr,nullptr};
     for(int i=0;i<used;++i){
       auto &e=entry(i);
       if(!e.pending || (e.owner && e.owner!=card))continue;
-      if(last && !strcmp(last,e.text))continue;
-      last=e.text;
-      prefix+=strlen(last)+1;++added;
+      if(last[e.mode] && !strcmp(last[e.mode],e.text))continue;
+      last[e.mode]=e.text;
+      prefix+=1+strlen(e.text)+1;++added;
     }
     size_t end=8,tail=8;
     for(int i=added;i<int(Capacity) && end<size;){
-      const char *line=data+end;
-      size_t n=strlen(line)+1;
-      if(eligible(line) && (!last || strcmp(last,line))){
-        // Compact filtered records before reserving space for the batch.
-        if(end!=tail)memmove(data+tail,line,n);
-        last=data+tail;tail+=n;++i;
+      Mode m=Mode::Vi;
+      parseTag(data[end],m);
+      const char *line=data+end+1;
+      size_t recLen=1+strlen(line)+1;
+      uint8_t mi=uint8_t(m);
+      if(!(dropMask&(1u<<mi)) && !(clearedOfflineMask&(1u<<mi)) &&
+         eligible(m,line) && (!last[mi] || strcmp(last[mi],line))){
+        if(end!=tail)memmove(data+tail,data+end,recLen);
+        last[mi]=data+tail+1;tail+=recLen;++i;
       }
-      end+=n;
+      end+=recLen;
     }
     memmove(data+8+prefix,data+8,tail-8);
     size=tail+prefix;
     size_t pos=8;
-    last=nullptr;
+    const char *written[2]{nullptr,nullptr};
     for(int i=0;i<used;++i){
       auto &e=entry(i);
-      if(!e.pending || (e.owner && e.owner!=card) || (last && !strcmp(last,e.text)))continue;
-      last=e.text;size_t n=strlen(last)+1;
-      memcpy(data+pos,last,n);pos+=n;
+      if(!e.pending || (e.owner && e.owner!=card))continue;
+      if(written[e.mode] && !strcmp(written[e.mode],e.text))continue;
+      written[e.mode]=e.text;
+      size_t n=strlen(e.text)+1;
+      data[pos++]=modeTag(Mode(e.mode));
+      memcpy(data+pos,e.text,n);pos+=n;
     }
-    memcpy(data,"CTH1",4);
+    memcpy(data,"CTH2",4);
     uint32_t h=checksum();
     for(int i=0;i<4;i++)data[4+i]=char(h>>(8*i));
   }
@@ -242,7 +275,7 @@ static bool readImage(Image &image,Target t,bool &exists){
   if(!same(t))return false;
   if(exists){
     image.size=n;
-    if(err!=Error::Ok || !image.decode() || clearedOffline)return false;
+    if(err!=Error::Ok || !image.decode())return false;
     if(recover && S::renamePath(Old,File)!=Error::Ok)return false;
   }
   return same(t);
@@ -259,19 +292,79 @@ static bool commit(Image &image,Target t,bool exists){
     removeFile(Temp,t);
     return false;
   }
-  // A leftover .old is also removed on explicit clear or the next save.
   if(exists)removeFile(Old,t);
   return true;
 }
+
+Result clear(Mode mode,Target confirmed){
+  Target current=target();
+  if(current.serial && (current.serial!=confirmed.serial || current.generation!=confirmed.generation))
+    return {Status::Denied,CT_TEXT(TargetChangedRefreshAndRetry)};
+  // Remove only the target mode's entries from RAM and wipe vacated slots.
+  int keep=0;
+  for(int i=0;i<used;++i){
+    auto &e=entry(i);
+    if(e.mode==uint8_t(mode))continue;
+    if(i!=keep)entry(keep)=e;
+    ++keep;
+  }
+  for(int i=keep;i<used;++i)wipe(&entry(i),sizeof(Entry));
+  used=keep;
+  // An unremoved pre-clear snapshot must not silently reappear on the next poll.
+  clearedOfflineMask|=modeBit(mode);
+  if(!current.serial)return {Status::Unsaved,CT_TEXT(HistoryRamOnly)};
+  bool ok=true;
+  bool exists=false;
+  void *p=allocate(sizeof(Image));
+  if(!p)return {Status::Unsaved,CT_TEXT(HistoryRamOnly)};
+  auto *image=new(p) Image;
+  if(readImage(*image,current,exists)){
+    if(exists){
+      image->merge(current.serial,modeBit(mode));
+      if(image->size>8)ok=commit(*image,current,true);
+      else{
+        ok=removeFile(Temp,current);
+        ok=removeFile(Old,current) && ok;
+        ok=removeFile(File,current) && ok;
+      }
+    }else{
+      ok=removeFile(Temp,current);
+      ok=removeFile(Old,current) && ok;
+      ok=removeFile(File,current) && ok;
+    }
+  }else{
+    ok=removeFile(Temp,current);
+    ok=removeFile(Old,current) && ok;
+    ok=removeFile(File,current) && ok;
+  }
+  wipe(image,sizeof(Image));
+  free(image);
+  if(!ok)return {Status::Unsaved,CT_TEXT(HistoryRamOnly)};
+  clearedOfflineMask&=uint8_t(~modeBit(mode));
+  loaded=true;attached=current.serial;epoch=current.generation;
+  dirty=false;
+  for(int i=0;i<used;++i)if(entry(i).pending && (!entry(i).owner || entry(i).owner==current.serial))dirty=true;
+  nextProbe=millis()+ProbeDelay;
+  return {};
+}
+
 static bool sync(Image &image,Target t,bool due){
   bool exists=false;
   if(!readImage(image,t,exists))return false;
+  if(clearedOfflineMask==0x3 && exists)return false;
   image.restore(t.serial);
   loaded=true;attached=t.serial;epoch=t.generation;
-  if(dirty && due){
-    image.merge(t.serial);
-    if(!commit(image,t,exists))return false;
-    clearedOffline=false;
+  if((dirty || image.legacy) && due){
+    image.merge(t.serial,clearedOfflineMask);
+    if(image.size>8){
+      if(!commit(image,t,exists))return false;
+    }else if(exists){
+      bool ok=removeFile(Temp,t);
+      ok=removeFile(Old,t) && ok;
+      ok=removeFile(File,t) && ok;
+      if(!ok)return false;
+    }
+    clearedOfflineMask=0;
     for(int i=0;i<used;++i)if(entry(i).owner==t.serial)entry(i).pending=false;
     dirty=false;
   }

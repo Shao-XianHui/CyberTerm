@@ -1,4 +1,5 @@
 #include "SerialKeys.h"
+static std::string shellScreenText();
 
 static std::string drainPc(size_t chunk = 128) {
   std::string out;
@@ -22,23 +23,11 @@ static bool testV15(const std::string &name) {
   CT::Storage::simReset();
   pcFeedback.clear();
 
-  if (name == "sd") {
-    CT::Storage::sim().inserted = true;
-    CT::Storage::simPut("notes/keys.txt", "hello");
-    run("sd");
-    // Root contains auto-created cyberterm/ and notes/
-    CHECK(page == SdBrowser && sdCount == 2 && sdEntries[0].isDir &&
-          !strcmp(sdEntries[0].name, "cyberterm") && !strcmp(sdEntries[1].name, "notes"));
-    U8G2 screen;
-    draw(&screen);
-    CHECK(screen.text.find("notes/") != std::string::npos);
-    // :sd ~ opens /cyberterm/ directly
-    run("sd ~");
-    CHECK(page == SdBrowser && !strcmp(sdDir, "cyberterm"));
-  } else if (name == "sd.nocard") {
+  if (name == "sd.nocard") {
     CT::Storage::sim().inserted = false;
-    run("sd", Status::Failed);
-    CHECK(page == Home && strstr(hint, "No SD card"));
+    run("shell");
+    CHECK(execShellLine("cd /mnt/sd").status == Status::Failed);
+    CHECK(execShellLine("exit").ok());
     // SSH still works without an SD card.
     onlineWifi();
     saveAccount("lab");
@@ -48,30 +37,28 @@ static bool testV15(const std::string &name) {
     // Blank formatted SD card auto-initializes /cyberterm/ on first mount.
     CT::Storage::sim().inserted = true;
     CT::Storage::sim().hasHome = false;
-    run("sd");
-    CHECK(page == SdBrowser && sdCount == 1 && sdEntries[0].isDir &&
-          !strcmp(sdEntries[0].name, "cyberterm"));
+    run("shell");
+    CHECK(execShellLine("cd /mnt/sd").ok() && execShellLine("ls").ok());
+    CHECK(shellScreenText().find("cyberterm/") != std::string::npos);
   } else if (name == "sd.ioerror") {
     CT::Storage::sim().inserted = true;
     CT::Storage::simPut("notes/keys.txt", "line1\nline2\n");
-    run("sd");
-    CHECK(page == SdBrowser);
-    // Simulate card pulled before opening folder.
+    run("shell");
+    CHECK(execShellLine("cd /mnt/sd").ok());
+    // Simulate card pulled before listing folder.
     CT::Storage::sim().inserted = false;
-    key(40, 0, 0); // Enter on cyberterm/
-    CHECK(page == Home && strstr(hint, "Card changed"));
-    key(20, 0, 'q'); // Exit browser
-    CHECK(page == Home);
+    CHECK(execShellLine("ls").status == Status::Failed);
+    CHECK(!strcmp(execShellLine("pwd").message, "/mnt"));
     // Re-insert card and retry.
     CT::Storage::sim().inserted = true;
-    run("sd");
-    CHECK(page == SdBrowser && sdCount == 2);
+    CHECK(execShellLine("cd /mnt/sd").ok() && execShellLine("ls").ok());
+    CHECK(shellScreenText().find("notes/") != std::string::npos);
   } else if (name == "sd.browse") {
     CT::Storage::sim().inserted = true;
     CT::Storage::simPut("cyberterm/ctrc", "sound off\n");
     CT::Storage::simPut("cyberterm/notes/keys.txt", "Keybinds:\nj/k move\n");
     CT::Storage::simPut("cyberterm/scripts/work.ct", "sound off\nssh lab\n");
-    // Open from Settings while an SSH session is active to verify isolation & return.
+    // Open view from Settings while an SSH session is active to verify isolation & return.
     onlineWifi();
     saveAccount("lab");
     run("ssh lab", Status::Pending);
@@ -82,53 +69,38 @@ static bool testV15(const std::string &name) {
     CHECK(page == Shell && remote != nullptr);
     key(69, 0, 0); // F12 -> Settings
     CHECK(page == Settings && resume == Shell);
-    run("sd ~");
-    CHECK(page == SdBrowser && sdReturn == Settings && !strcmp(sdDir, "cyberterm"));
-    // Dirs sorted first: notes/, scripts/, then ctrc.
-    CHECK(sdCount == 3 && !strcmp(sdEntries[0].name, "notes") &&
-          !strcmp(sdEntries[1].name, "scripts") && !strcmp(sdEntries[2].name, "ctrc"));
-    key(13, 0, 'j'); // select scripts/ (row 1)
-    CHECK(sdRow == 1);
-    key(40, 0, 0); // Enter scripts/
-    CHECK(page == SdBrowser && !strcmp(sdDir, "cyberterm/scripts") && sdCount == 1);
-    key(40, 0, 0); // Enter work.ct -> opens viewer, NEVER executes script!
+    run("view ~/scripts/work.ct");
     CHECK(page == SdViewer && !strcmp(viewPath, "cyberterm/scripts/work.ct") && !Sound::isEnabled());
-    key(20, 0, 'q'); // back to SdBrowser
-    CHECK(page == SdBrowser && !strcmp(sdDir, "cyberterm/scripts") && sdRow == 0);
-    key(11, 0, 'h'); // up to cyberterm/, restores row 1!
-    CHECK(page == SdBrowser && !strcmp(sdDir, "cyberterm") && sdRow == 1);
-    key(20, 0, 'q'); // close browser -> back to Settings
+    key(20, 0, 'q'); // back to Settings
     CHECK(page == Settings && remote != nullptr);
     key(41, 0, 0); // Esc -> back to Shell
     CHECK(page == Shell && remote != nullptr && !remote->pending());
   } else if (name == "mkdir") {
     CT::Storage::sim().inserted = true;
-    run("mkdir", Status::Invalid);
-    run("sd");
-    run("mkdir /mnt/sd/missing/child", Status::Failed);
-    run("mkdir /mnt/sd/logs");
-    run("mkdir ~/notes");run("mkdir ~/notes/sub");
-    run("mkdir /mnt/sd/logs", Status::Failed); // already exists
-    run("cd /mnt/sd/logs");
-    CHECK(page == SdBrowser && !strcmp(sdDir, "logs") && sdCount == 0);
-    // Relative mkdir inside SdBrowser creates under current dir and refreshes list!
-    run("mkdir daily");
-    CHECK(page == SdBrowser && sdCount == 1 && sdEntries[0].isDir &&
-          !strcmp(sdEntries[0].name, "daily"));
+    run("shell");
+    CHECK(execShellLine("mkdir").status == Status::Invalid);
+    CHECK(execShellLine("cd /mnt/sd").ok());
+    CHECK(execShellLine("mkdir /mnt/sd/missing/child").status == Status::Failed);
+    CHECK(execShellLine("mkdir /mnt/sd/logs").ok());
+    CHECK(execShellLine("mkdir ~/notes").ok() && execShellLine("mkdir ~/notes/sub").ok());
+    CHECK(execShellLine("mkdir /mnt/sd/logs").status == Status::Failed); // already exists
+    CHECK(execShellLine("cd /mnt/sd/logs").ok());
+    CHECK(execShellLine("mkdir daily").ok() && execShellLine("ls").ok());
+    CHECK(shellScreenText().find("daily/") != std::string::npos);
   } else if (name == "touch") {
     CT::Storage::sim().inserted = true;
-    run("touch", Status::Invalid);
-    run("touch missing/child", Status::Invalid);
-    run("sd");
-    run("mkdir ~/notes");
-    run("touch /mnt/sd/hello.txt");
-    run("touch ~/notes/todo.txt");
-    run("touch /mnt/sd/hello.txt"); // idempotent
-    run("touch ~/notes", Status::Failed); // cannot touch directory
-    run("sd ~/notes");
-    CHECK(page == SdBrowser && sdCount == 1 && !strcmp(sdEntries[0].name, "todo.txt"));
-    run("touch extra.txt");
-    CHECK(page == SdBrowser && sdCount == 2);
+    run("shell");
+    CHECK(execShellLine("touch").status == Status::Invalid);
+    CHECK(execShellLine("touch missing/child").status == Status::Invalid);
+    CHECK(execShellLine("cd /mnt/sd").ok());
+    CHECK(execShellLine("mkdir ~/notes").ok());
+    CHECK(execShellLine("touch /mnt/sd/hello.txt").ok());
+    CHECK(execShellLine("touch ~/notes/todo.txt").ok());
+    CHECK(execShellLine("touch /mnt/sd/hello.txt").ok()); // idempotent
+    CHECK(execShellLine("touch ~/notes").status == Status::Failed); // cannot touch directory
+    CHECK(execShellLine("cd ~/notes").ok());
+    CHECK(execShellLine("touch extra.txt").ok() && execShellLine("ls").ok());
+    CHECK(shellScreenText().find("extra.txt") != std::string::npos);
   } else if (name == "view") {
     CT::Storage::sim().inserted = true;
     CT::Storage::simPut("cyberterm/notes/keys.txt", "Line A\nLine B\n");
@@ -206,18 +178,15 @@ static bool testV15(const std::string &name) {
     CT::Storage::simPut(longPath, "sound on\n");
     // % outside SdViewer must fail.
     run("source %", Status::Invalid);
-    // Navigate via :sd ~ into the long path and preview it.
-    run("sd ~");
-    key(40, 0, 0); // enter dir 1
-    key(40, 0, 0); // enter dir 2
-    key(40, 0, 0); // open deep_script_target.ct in SdViewer
+    // Open the long path via :view and source %.
+    run(std::string("view /mnt/sd/") + longPath);
     CHECK(page == SdViewer && !strcmp(viewPath, longPath));
     run("source %", Status::Confirm);
     CHECK(page == ScriptConfirm);
     key(28, 0, 'y');
     CHECK(page == SdViewer && Sound::isEnabled());
     // Leave viewer -> % is invalidated again.
-    key(20, 0, 'q'); // back to SdBrowser
+    key(20, 0, 'q'); // back to Home
     run("source %", Status::Invalid);
   } else if (name == "source.history") {
     CT::Storage::sim().inserted = true;
@@ -363,7 +332,7 @@ static bool testV15(const std::string &name) {
     SerialKeys sk;
     // 1. No-card error
     CT::Storage::sim().inserted = false;
-    feedPc(sk, ":sd\r");
+    feedPc(sk, ":view /mnt/sd/missing.txt\r");
     CHECK(drainPc().find("ERROR No SD card detected\r\n") != std::string::npos);
     // 2. Async script confirm -> pending -> OK only when SSH online!
     CT::Storage::sim().inserted = true;

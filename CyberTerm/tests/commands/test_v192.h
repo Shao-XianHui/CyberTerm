@@ -106,11 +106,6 @@ static bool testV192(const std::string &name){
     sdSetupHome();
     CT::Storage::simPut("cyberterm/a.log","first");
     CT::Storage::simPut("cyberterm/b.log","second");
-    run("sd ~");
-    viText("/b.log\r");CHECK(!strcmp(sdEntries[sdRow].name,"b.log"));
-    viText("dd");CHECK(page==SdDeleteConfirm);
-    CT::Storage::simPut("cyberterm/b.log","replacement");
-    viText("y");CHECK(page==SdBrowser && CT::Storage::sim().files.count("cyberterm/b.log")==1);
     std::string text(4093,'a');text+="\nHIT-here\nmore\nHIT-again\n";
     CT::Storage::simPut("cyberterm/test.log",text.c_str());
     run("view ~/test.log");
@@ -127,9 +122,7 @@ static bool testV192(const std::string &name){
       run(std::string("save ")+file,Status::Confirm);
       typePass("test1234");typePass("test1234");
     }
-    run("sd ~");CHECK(page==SdBrowser && sdCount==1 && sdEntries[0].isDir);
     run("load");CHECK(page==BackupListPage && backupCount==2);
-    viText("q");CHECK(page==SdBrowser && sdCount==1 && sdEntries[0].isDir);
     viText("q");CHECK(page==Home);
     run("load");CHECK(page==BackupListPage && backupCount==2);
     viText("?one\r");CHECK(!strcmp(sdEntries[backupRow].name,"one.ctbak"));
@@ -157,8 +150,9 @@ static bool testV192(const std::string &name){
     int slot=openFakeSsh("live");checkLiveKeys(*remote);
     key(69,0,0);viText(":accounts\rdd");
     CHECK(page==Accounts && Profiles::ssh.count==1 && sshSlots[slot].sess.isLive());
-    viText(":kill all\r");CHECK(page==SessionConfirm);
-    viText("n");CHECK(page==Accounts && sshSlots[slot].sess.isLive());
+    viText(":shell\rkill all\r");CHECK(page==SessionConfirm);
+    viText("n");CHECK(page==LocalShellPage && sshSlots[slot].sess.isLive());
+    CHECK(execShellLine("exit").ok());
     run("b 1");key(69,0,0);viText(":q!\r");CHECK(page==SessionConfirm);
     finishFakeSsh(slot);CHECK(page!=SessionConfirm && !remote);
   }else return false;

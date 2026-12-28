@@ -27,7 +27,8 @@ enum class Action : uint8_t {
   CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
   Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
-  BackupSave, BackupLoad, Hostname, History, Reboot, Man
+  BackupSave, BackupLoad, Hostname, History, Reboot, Man,
+  ShellExit, ShellClear, Passwd
 };
 namespace Options { struct Change; }
 struct Context {
@@ -42,7 +43,10 @@ struct Request {
   Origin source=Origin::Menu;
 };
 using Handler=Result (*)(const Request&,const Context&);
-enum Policy : uint8_t { Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4, NotBuilt=8 };
+enum Policy : uint8_t {
+  Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4, NotBuilt=8,
+  ViEntry=16, ShellEntry=32, LegacyBlocked=64, BothEntries=ViEntry|ShellEntry
+};
 // Resolve usage when displayed, including after a live language switch.
 struct CommandUsage {
   I18n::TextId id;
@@ -65,6 +69,7 @@ struct Registry {
   const CommandSpec *entries;
   size_t count;
   const CommandSpec *find(const char *name) const;
+  const CommandSpec *find(const char *name,Origin source) const;
   Result resolve(const Request &request,const CommandSpec *&spec) const;
   bool valid() const;
   Result submit(Request request,const Context &context) const;

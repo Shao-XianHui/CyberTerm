@@ -38,7 +38,7 @@ static bool testIdentity(const std::string &name){
     run("intro");draw(&screen);
     CHECK(screen.text.find("Office_2INTRO")!=string::npos);
     CHECK(screen.text.find("CyberTerm " CT_VERSION)!=string::npos);
-    CHECK(!strcmp(execCommand("uname").message,"CyberTerm"));
+    run("shell");CHECK(execShellLine("uname").ok() && shellScreenText().find("CyberTerm")!=string::npos);CHECK(execShellLine("exit").ok());
     page=Splash;draw(&screen);CHECK(screen.text.find("CyberTerm")!=string::npos);
     page=Home;
     const string full="abcdefghijklmnopqrstuvwx";
@@ -105,7 +105,7 @@ static bool testIdentity(const std::string &name){
     CHECK(drainPc().find("OK Lab_2")!=string::npos);
     feedPc(sk,"41\x15Vimer\r");CHECK(!strcmp(Id::name(),"Vimer"));
   }else if(name=="hostname.shell"){
-    run("shell");CHECK(execShellLine("hos Vimer").ok());
+    run("shell");CHECK(execShellLine("hostname Vimer").ok());
     CHECK(shellScreenText().find("OK")==string::npos);
     CHECK(execShellLine("hostname").ok() && shellScreenText().find("Vimer")!=string::npos);
     CHECK(execShellLine("info").ok() && shellScreenText().find("CT-1BDD2551D1CB3F83")!=string::npos);

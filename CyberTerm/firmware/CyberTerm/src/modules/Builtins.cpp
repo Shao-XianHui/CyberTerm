@@ -105,7 +105,7 @@ static Result bluetooth(const Request &r,const Context &ctx){
 
 static Result clearHistory(const Request &r,const Context &ctx){
   if(!strcmp(r.args,"-c"))return ctx.perform(Action::History,"");
-  return {Status::Invalid,CT_TEXT(UsageHistoryClear)};
+  return {Status::Invalid,r.source==Origin::Shell?CT_TEXT(ShellUsageHistoryClear):CT_TEXT(UsageHistoryClear)};
 }
 
 const char *buildVersion(){

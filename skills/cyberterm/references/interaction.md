@@ -27,7 +27,7 @@ Vi Mode 是设计语言，不是 Vim 兼容性承诺，也不是 Shell 的复制
 
 ## 对象组织与小屏策略
 
-V1.9.7 开发版从 / 开始。首页 SSH 进入 /connections，卡在 /mnt/sd，/dev 和 /proc 只读。ssh 裸别名全局查找，路径按 cwd 规范化。跨后端 cp/mv 拒绝。ct、sd 只导航，sdrm 提示迁移。人工 Tab 只编辑，man 仅精确查询手册。正式 V1.9.5 双域见[用户指南](../../../docs/独立联网终端.md)。脚本不能切换域或修改树。ed 独占命令、文本及受保护输入，均不入历史。Vi 命令行与 Local Shell 共享最近 100 条已接受本地命令历史（优先 PSRAM，SD 可用时异步合批持久化至 `/cyberterm/.history`），排除敏感入口、临时地址、未知命令、脚本和远端输入；清除通过 `history -c` 显式确认，SD 未清除时必须明确告知。命令表变动时对照工作区 docs/V1.9.5命令兼容矩阵.md。
+V2.2 开发版在统一 VFS（`/`、`/connections`、`/mnt/sd`、`/dev`、`/proc`）之上实现 **Vi 与 Local Shell 严格入口分离**：Vi 保留设备 Buffer、Normal 按键与 `:命令`（精确优先、显式单字符别名、≥2 字符唯一前缀）；Local Shell 仅认精确命令名与显式 Shell 别名（如 `clear`/`cls`），取消自动前缀缩写、禁止前导 `:` 与 `q` 退出（退出用 `exit`），提供双端同步 `help`、`man` 终端分页器、`ls [path]` 与本机 PIN 修改 `passwd`。`ct`、`sd`、`sdrm` 在双模式均隐藏并封禁（提示迁移至 `cd /`、`cd /mnt/sd`、`rm /mnt/sd/路径`）。人工 Tab 按当前模式独立补全，机器协议拒绝 `man` 与 `passwd`。脚本不能切换域或修改树，且不继承 Shell 新命令。`ed` 与 `passwd` 独占输入且均不入历史。Vi 与 Local Shell 共享 100 条环形存储并按模式标签逻辑隔离（优先 PSRAM，SD 异步合批持久化为 `CTH2` 格式至 `/cyberterm/.history`，遇旧 `CTH1` 不猜测归属并重置，`history -c` 按当前模式确认清除）。命令表变动时对照工作区 docs/V1.9.5命令兼容矩阵.md。
 
 目录只列当前层，按显示宽度保留末级和目录后缀。非根显示 ../，h 返回时选中刚离开的目录。l/Enter 进入目录、连接或查看文件，i 编辑连接或改组名，o 在当前 CT 分组加连接。单次删除需显示完整域、类型、路径，复核身份、源、会话及挂载代次。保留旧版空别名，不能把凭据作为文本文件打开。
 

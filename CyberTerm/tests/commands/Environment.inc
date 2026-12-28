@@ -1,5 +1,5 @@
 // Only the desktop fixture supplies this module. No dynamic registration.
-{"env","",":env temp|humidity",Normal,
+{"env","",":env temp|humidity",BothEntries,
  [](const Request &req,const Context &)->Result{
    if(!strcmp(req.args,"temp"))return {Status::Ok,nullptr,0,24,"C"};
    if(!strcmp(req.args,"humidity"))return {Status::Ok,nullptr,0,56,"%RH"};

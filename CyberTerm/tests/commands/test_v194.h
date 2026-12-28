@@ -50,19 +50,23 @@ static bool testV194(const string &name) {
     CHECK(out.find("-scp") != string::npos);
 #endif
 
-    // Help must only list compiled commands.
-    page = Home;
+    // Shell help must only list compiled Shell commands (ping/scp are Shell-only).
+    CHECK(execShellLine("help").ok());
+    std::string shHelp = shellScreenText();
+    CHECK((shHelp.find("ping ") != string::npos) == (CT_FEATURE_PING != 0));
+    CHECK((shHelp.find("scp ") != string::npos) == (CT_FEATURE_SCP != 0));
+    // Vi :help must NOT list Shell-only ping/scp.
+    CHECK(execShellLine("exit").ok());
     run("help");
     bool sawPing = false, sawScp = false;
-    for (int i = 0; i < 120; ++i) {
+    for (int i = 0; i < 80; ++i) {
       scr.clearBuffer();
       draw(&scr);
-      if (scr.text.find(":ping ") != string::npos) sawPing = true;
-      if (scr.text.find(":scp ") != string::npos) sawScp = true;
-      key(81, 0, 0); // Down
+      if (scr.text.find("ping -c") != string::npos || scr.text.find(":ping ") != string::npos) sawPing = true;
+      if (scr.text.find("scp <") != string::npos || scr.text.find(":scp ") != string::npos) sawScp = true;
+      key(81, 0, 0);
     }
-    CHECK(sawPing == (CT_FEATURE_PING != 0));
-    CHECK(sawScp == (CT_FEATURE_SCP != 0));
+    CHECK(!sawPing && !sawScp);
     return true;
   }
 
@@ -71,38 +75,36 @@ static bool testV194(const string &name) {
     Remote::fakeKeyGenCount = 0;
     CHECK(!Profiles::hasKey());
 
+    // Vi rejects ssh-keygen; Shell executes it.
+    run("ssh-keygen", Status::Denied);
+    run("shell");
     // Extra args rejected.
-    run("ssh-keygen extra", Status::Invalid);
+    CHECK(execShellLine("ssh-keygen extra").status == Status::Invalid);
 
-    // First-time generation via Vi creates key and opens KeyInfo.
-    page = Home;
-    auto r = execCommand("ssh-keygen");
-    CHECK(r.ok() && Profiles::hasKey() && page == KeyInfo);
+    // First-time generation via Shell creates key.
+    auto r = execShellLine("ssh-keygen");
+    CHECK(r.ok() && Profiles::hasKey() && page == LocalShellPage);
     Profiles::DeviceKey first{};
     CHECK(Profiles::readKey(first));
 
     // Second invocation requires explicit confirmation (RegenKey).
-    page = Home;
-    auto r2 = execCommand("ssh-keygen");
+    auto r2 = execShellLine("ssh-keygen");
     CHECK(r2.status == Status::Confirm && page == RegenKey);
     // Cancel ('n') preserves existing key.
     key(17, 0, 'n');
-    CHECK(page == Home);
+    CHECK(page == LocalShellPage);
     Profiles::DeviceKey afterCancel{};
     CHECK(Profiles::readKey(afterCancel) && !strcmp(first.finger, afterCancel.finger));
 
     // Failed regeneration preserves old key.
     Remote::fakeKeyGenOk = false;
-    run("ssh-keygen", Status::Confirm);
-    CHECK(page == RegenKey);
+    CHECK(execShellLine("ssh-keygen").status == Status::Confirm && page == RegenKey);
     key(28, 0, 'y');
     Profiles::DeviceKey afterFail{};
     CHECK(Profiles::readKey(afterFail) && !strcmp(first.finger, afterFail.finger));
 
     // Successful regeneration in LocalShell replaces key.
     Remote::fakeKeyGenOk = true;
-    page = Home;
-    run("shell");
     CHECK(execShellLine("ssh-keygen").status == Status::Confirm && page == RegenKey);
     key(28, 0, 'y');
     CHECK(page == LocalShellPage);
@@ -110,6 +112,7 @@ static bool testV194(const string &name) {
     CHECK(Profiles::readKey(second) && strcmp(first.finger, second.finger) != 0);
 
     // Script must reject ssh-keygen.
+    CHECK(execShellLine("exit").ok());
     sdSetupHome();
     CT::Storage::simPut("cyberterm/bad.ct", "ssh-keygen\n");
     run("source bad.ct", Status::Invalid);
@@ -118,26 +121,28 @@ static bool testV194(const string &name) {
 
   if (name == "ssh-copy-id") {
     saveAccount("prod", "demo");
+    run("ssh-copy-id prod", Status::Denied);
+    run("shell");
     // Invalid args rejected (missing, spaces, user@host, password attempt).
-    run("ssh-copy-id", Status::Invalid);
-    run("ssh-copy-id demo@lab.local", Status::Invalid);
-    run("ssh-copy-id prod extra", Status::Invalid);
+    CHECK(execShellLine("ssh-copy-id").status == Status::Invalid);
+    CHECK(execShellLine("ssh-copy-id demo@lab.local").status == Status::Invalid);
+    CHECK(execShellLine("ssh-copy-id prod extra").status == Status::Invalid);
 
     // No device key -> tells user to run ssh-keygen first (does not auto-create).
     CHECK(!Profiles::hasKey());
-    run("ssh-copy-id prod", Status::Failed);
+    CHECK(execShellLine("ssh-copy-id prod").status == Status::Failed);
     CHECK(!Profiles::hasKey());
 
     // Generate key, then try without active SSH session -> denied (connect first).
     Remote::fakeKeyGenOk = true;
-    run("ssh-keygen");
+    CHECK(execShellLine("ssh-keygen").ok());
     CHECK(Profiles::hasKey());
-    run("ssh-copy-id unknown", Status::Failed);
-    run("ssh-copy-id prod", Status::Denied);
+    CHECK(execShellLine("ssh-copy-id unknown").status == Status::Failed);
+    CHECK(execShellLine("ssh-copy-id prod").status == Status::Denied);
 
     // Establish an active live SSH session to prod, then deploy via ssh-copy-id.
     onlineWifi();
-    run("ssh prod", Status::Pending);
+    CHECK(execShellLine("ssh prod").status == Status::Pending);
     Remote::current = Remote::CheckKey;
     poll();
     Remote::current = Remote::Online;
@@ -162,6 +167,7 @@ static bool testV194(const string &name) {
     CHECK(Profiles::ssh.read(0, updated) && updated.usesKey());
 
     // Script must reject ssh-copy-id.
+    page = Home;
     sdSetupHome();
     CT::Storage::simPut("cyberterm/bad2.ct", "ssh-copy-id prod\n");
     run("source bad2.ct", Status::Invalid);
@@ -169,42 +175,40 @@ static bool testV194(const string &name) {
   }
 
   if (name == "ping" || name == "ping.feature") {
-    // Prefix 'pi' must ALWAYS be ambiguous (pin / ping), even if ping is disabled.
-    auto amb = execCommand("pi");
-    CHECK(amb.status == Status::Invalid && amb.message && strstr(amb.message, "Ambiguous:") != nullptr);
-    // Exact 'pin' still works.
+    // Vi 'pi' resolves uniquely to 'pin' (ping is Shell-only); exact 'pin' works.
     page = Home;
     run("pin");
     CHECK(page == PinSetup);
+    page = Home;
+    run("ping 1.1.1.1", Status::Denied);
 
     // Script always rejects ping.
     sdSetupHome();
     CT::Storage::simPut("cyberterm/p.ct", "ping 1.1.1.1\n");
     run("source p.ct", Status::Invalid);
+    run("shell");
 
 #if CT_FEATURE_PING
     CT::Ping::simReset();
     // Invalid args rejected.
-    run("ping", Status::Invalid);
-    run("ping -c 0 1.1.1.1", Status::Invalid);
-    run("ping -c 101 1.1.1.1", Status::Invalid);
-    run("ping -x 1.1.1.1", Status::Invalid);
-    run("ping 1.1.1.1 extra", Status::Invalid);
-    run("ping 2001:db8::1", Status::Invalid);
+    CHECK(execShellLine("ping").status == Status::Invalid);
+    CHECK(execShellLine("ping -c 0 1.1.1.1").status == Status::Invalid);
+    CHECK(execShellLine("ping -c 101 1.1.1.1").status == Status::Invalid);
+    CHECK(execShellLine("ping -x 1.1.1.1").status == Status::Invalid);
+    CHECK(execShellLine("ping 1.1.1.1 extra").status == Status::Invalid);
+    CHECK(execShellLine("ping 2001:db8::1").status == Status::Invalid);
 
     // Offline rejected.
-    run("ping 1.1.1.1", Status::Denied);
+    CHECK(execShellLine("ping 1.1.1.1").status == Status::Denied);
 
     // Online DNS failure.
     onlineWifi();
     CT::Ping::sim().dnsFail = true;
-    run("ping nope.invalid", Status::Failed);
+    CHECK(execShellLine("ping nope.invalid").status == Status::Failed);
     CT::Ping::sim().dnsFail = false;
 
     // Online ping with 1 dropped packet out of 3.
     CT::Ping::sim().dropMask = (1u << 1); // drop seq 2
-    page = Home;
-    run("shell");
     auto r = execShellLine("ping -c 3 example.com");
     CHECK(r.status == Status::Pending && CT::Ping::active());
     for (int i = 0; i < 3; ++i) {
@@ -241,17 +245,16 @@ static bool testV194(const string &name) {
       CHECK(!CT::Ping::active() && CT::Ping::sim().activeHandles == 0);
     }
 #else
-    // Unbuilt feature: exact call returns Denied (Not built).
-    auto nb = execCommand("ping 1.1.1.1");
+    // Unbuilt feature: exact Shell call returns Denied (Not built).
+    auto nb = execShellLine("ping 1.1.1.1");
     CHECK(nb.status == Status::Denied && nb.message && strstr(nb.message, "Not built") != nullptr);
 #endif
     return true;
   }
 
   if (name == "scp" || name == "scp.feature") {
-    // Prefix 'sc' must ALWAYS be ambiguous (scp / scroll), even if scp is disabled.
-    auto amb = execCommand("sc");
-    CHECK(amb.status == Status::Invalid && amb.message && strstr(amb.message, "Ambiguous:") != nullptr);
+    // Vi rejects scp (Shell-only).
+    run("scp a.txt prod:/tmp/a.txt", Status::Denied);
 
     // Script always rejects scp.
     sdSetupHome();
@@ -273,7 +276,7 @@ static bool testV194(const string &name) {
     CHECK(execShellLine("scp hello.txt prod:/tmp/hello.txt").status == Status::Invalid);
 
     // Switch to SD domain.
-    CHECK(execShellLine("sd").ok());
+    CHECK(execShellLine("cd /mnt/sd").ok());
 
     // Invalid args rejected: double remote, double local, flags, wildcards, URL, trailing slash, @.
     CHECK(execShellLine("scp a.txt b.txt").status == Status::Invalid);
@@ -336,7 +339,8 @@ static bool testV194(const string &name) {
     CHECK(execShellLine("scp hello.txt prod:/tmp/lowmem.txt").status == Status::Failed);
     ESP.freeHeap = 200 * 1024;
 #else
-    auto nb = execCommand("scp a.txt prod:/tmp/a.txt");
+    run("shell");
+    auto nb = execShellLine("scp a.txt prod:/tmp/a.txt");
     CHECK(nb.status == Status::Denied && nb.message && strstr(nb.message, "Not built") != nullptr);
 #endif
     return true;

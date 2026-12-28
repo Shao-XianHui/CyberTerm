@@ -19,9 +19,10 @@ static bool testOptions(const std::string &name){
     run("se standby=blank");Launcher::begin(nullptr);
     expect("set","idle=15 standby=blank sound language=en_US.UTF-8 hostname=CyberTerm");
     run("shell");
-    CHECK(execShellLine("set standby=clock").ok());
-    CHECK(!strcmp(execShellLine("se standby?").message,"standby=clock"));
-    CHECK(shellScreenText().find("standby=clock")!=string::npos);
+    CHECK(execShellLine("set standby=clock").status==Status::Denied);
+    CHECK(execShellLine("exit").ok());
+    run("set standby=clock");
+    expect("se standby?","standby=clock");
   }else if(name=="set.identity"){
     const auto old=Profiles::db.bytes;
     expect("set hostname?","hostname=CyberTerm");expect("set language?","language=en_US.UTF-8");

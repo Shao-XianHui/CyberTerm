@@ -53,6 +53,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_v195.h"
 #include "test_feedback.h"
 #include "test_v197.h"
+#include "test_v22.h"
 
 int main(int argc,char **argv){
 #if CT_RLCD_42C
@@ -68,7 +69,7 @@ int main(int argc,char **argv){
     auto &r=CT::commands;
     std::vector<CT::CommandSpec> entries(r.entries,r.entries+r.count);
     for(auto &spec:entries){
-      spec.policy=CT::ScriptAllowed;
+      spec.policy=(spec.policy&(CT::ViEntry|CT::ShellEntry|CT::LegacyBlocked))|CT::ScriptAllowed;
       spec.execute=[](const CT::Request &req,const CT::Context &)->CT::Result{
         return {Status::Ok,req.name};
       };
@@ -87,7 +88,7 @@ int main(int argc,char **argv){
   if(name=="--list"){
     for(size_t i=0;i<CT::commands.count;i++){
       auto &spec=CT::commands.entries[i];
-      if(spec.policy&CT::NotBuilt)continue;
+      if(spec.policy&(CT::NotBuilt|CT::LegacyBlocked))continue;
       printf("%s %s\n",spec.name,spec.name);
       std::string words=spec.aliases;
       while(!words.empty()){
@@ -122,6 +123,7 @@ int main(int argc,char **argv){
     return 0;
   }
   page=Home;
+  if(testV22(name))return 0;
   if(testV197(name))return 0;
   if(testFeedback(name))return 0;
   if(testV195(name))return 0;
@@ -134,7 +136,7 @@ int main(int argc,char **argv){
   static const Case navigation[]={
     {"help",Home,Help},{"?",Home,Help},{"h",Home,Help},
     {"q",Info,Settings},{"quit",Info,Settings},{"q!",Info,Settings},
-    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},{"ls",Home,Home},
+    {"home",Settings,Home},{"ho",Settings,Home},{"tty",Home,Cable},{"accounts",Home,Accounts},
     {"info",Home,Info},{"i",Home,Info},{"in",Home,Info},{"intro",Home,Intro},{"key",Accounts,KeyInfo},{"bt",Home,Bluetooth},{"wifi",Home,Wireless},
     {"tutor",Home,TutorPage},{"vimtutor",Home,TutorPage},
     {"sleep",Settings,StandbyPage},{"clock",Settings,StandbyPage},{"pin",Home,PinSetup}

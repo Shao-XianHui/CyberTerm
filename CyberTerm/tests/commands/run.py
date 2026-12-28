@@ -33,8 +33,9 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "language.ui", "language.script", "language.ssh", "language.backup", "language.render", "language.pc",
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
          "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",
-         "history.ram", "history.sd", "history.faults", "history.swap", "history.security"]
-FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp"]
+         "history.ram", "history.sd", "history.faults", "history.swap", "history.security",
+         "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync"]
+FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
@@ -48,17 +49,16 @@ def check_matrix(variant="standard"):
     rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
             if line.startswith("|")][2:]
     words = [row[0] for row in rows]
-    assert len(words) == len(set(words)) == 212
+    assert len(words) == len(set(words)) == len(rows) and len(words) >= 212
     result = subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), "--resolve"],
                             input="\n".join(words), capture_output=True, text=True, check=True)
     assert len(result.stdout.splitlines()) == len(rows)
     for row, output in zip(rows, result.stdout.splitlines()):
-        exact, interactive = row[-2:]
-        exact = "-" if exact == "—" else exact
-        interactive = "-" if interactive == "—" else "!" if "/" in interactive else interactive
-        assert output.split() == [interactive, interactive, exact, exact], (variant, row, output)
+        vi, sh, exact = row[-3:]
+        norm = lambda c: "-" if c == "—" else "!" if ("/" in c or c == "×") else c
+        assert output.split() == [norm(vi), norm(sh), norm(exact), norm(exact)], (variant, row, output)
     if variant == "standard":
-        print("PASS 212 spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
+        print(f"PASS {len(words)} spellings x Vi, Shell, Menu and Script resolution (4 feature variants)")
 
 
 def main():

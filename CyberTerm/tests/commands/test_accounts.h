@@ -14,9 +14,9 @@ static bool testAccounts(const string &name){
     Profiles::db.failWrite=true;
     run("alias 1 renamed",Status::Failed);
     CHECK(Profiles::accountByAlias("other")==0);
-  }else if(name=="del" || name=="rm"){
+  }else if(name=="del"){
     saveAccount("lab");
-    run(name=="rm"?"rm /connections/lab":"del lab",Status::Confirm);CHECK(page==Forget && Profiles::ssh.count==1);
+    run("del lab",Status::Confirm);CHECK(page==Forget && Profiles::ssh.count==1);
     key(28,0,'y');CHECK(!Profiles::ssh.count);
   }else if(name=="del.reorder" || name=="del.cancel"){
     saveAccount("lab");run("del 1",Status::Confirm);

@@ -75,17 +75,15 @@ static bool testV19(const std::string &name) {
     CHECK(Profiles::saveStandbyStyle(1));
     CHECK(Profiles::saveTutorSeen(true));
 
-    // Save via LocalShell with auto-versioned naming (ct-001.ctbak).
+    // Save via Vi :save with auto-versioned naming (ct-001.ctbak).
     page = Home;
-    run("shell");
-    auto rs = execShellLine("save");
+    auto rs = execCommand("save");
     CHECK(rs.status == Status::Confirm && page == BackupSavePage);
     CHECK(!strcmp(backupPath, "cyberterm/backups/ct-001.ctbak"));
     typePass("cross-board-pw");
     typePass("cross-board-pw");
-    CHECK(page == LocalShellPage);
-    CHECK(shellScreenText().find("ct-001.ctbak") != std::string::npos);
-    CHECK(shellScreenText().find(version) != std::string::npos);
+    CHECK(page == Home);
+    CHECK(strstr(hint, "ct-001.ctbak") != nullptr);
 
     // Ensure ZERO plaintext secrets exist in the encrypted .ctbak file!
     const std::string &raw = CT::Storage::sim().files["cyberterm/backups/ct-001.ctbak"];

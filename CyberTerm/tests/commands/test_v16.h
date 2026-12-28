@@ -56,7 +56,7 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage);
     CHECK(shellScreenText().find(CT_VERSION " ") != std::string::npos);
 
-    CHECK(execShellLine("sound on").ok() && Sound::isEnabled());
+    CHECK(execShellLine("sound on").status == Status::Denied);
     CHECK(execShellLine("cd /connections").ok());
     CHECK(execShellLine("ls").ok());
     CHECK(shellScreenText().find("lab") != std::string::npos);
@@ -68,7 +68,10 @@ static bool testV16(const std::string &name) {
     CHECK(execShellLine("ls").ok());
     CHECK(shellScreenText().find("a.txt") != std::string::npos);
 
-    CHECK(execShellLine("view a.txt").ok());
+    CHECK(execShellLine("view a.txt").status == Status::Denied);
+    auto catR = execShellLine("cat a.txt");
+    CHECK(catR.status == Status::Pending);
+    poll();
     CHECK(shellScreenText().find("hello-repl") != std::string::npos);
 
     // Unknown command prints ERR and stays in shell.
@@ -126,13 +129,13 @@ static bool testV16(const std::string &name) {
     page = Home;
     run("shell");
     CHECK(page == LocalShellPage);
-    // Running source inside shell opens ScriptConfirm with return to LocalShellPage.
-    auto r = execShellLine("source ctrc");
-    CHECK(r.status == Status::Confirm && page == ScriptConfirm && scriptReturn == LocalShellPage);
-    // Confirm with Y returns directly to LocalShellPage and applies script.
+    // source is Vi-only in V2.2 -> rejected in Shell; works in Vi.
+    CHECK(execShellLine("source ctrc").status == Status::Denied && !Sound::isEnabled());
+    CHECK(execShellLine("exit").ok());
+    auto r = execCommand("source ctrc");
+    CHECK(r.status == Status::Confirm && page == ScriptConfirm && scriptReturn == Home);
     key(28, 0, 'y');
-    CHECK(page == LocalShellPage && Sound::isEnabled());
-    CHECK(shellScreenText().find("Sound: On") != std::string::npos);
+    CHECK(page == Home && Sound::isEnabled());
   } else if (name == "shell.pc") {
     CHECK(setPcMode(true,PcOutput::Protocol));
     SerialKeys sk;
@@ -207,19 +210,20 @@ static bool testV16(const std::string &name) {
     // Now PC commands work normally.
     feedPc(sk, ":sound on\r");
     CHECK(drainPc().find("OK\r\n") != std::string::npos && Sound::isEnabled());
-  } else if (name == "sdrm") {
+  } else if (name == "rm") {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/old.txt", "bye");
-    auto r = execCommand("rm /mnt/sd/cyberterm/notes/old.txt");
+    run("shell");
+    auto r = execShellLine("rm /mnt/sd/cyberterm/notes/old.txt");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     // Cancel preserves file.
     key(17, 0, 'n');
-    CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 1);
+    CHECK(page == LocalShellPage && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 1);
     // Confirm removes file.
-    r = execCommand("rm /mnt/sd/cyberterm/notes/old.txt");
+    r = execShellLine("rm /mnt/sd/cyberterm/notes/old.txt");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
-    CHECK(page == Home && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 0);
+    CHECK(page == LocalShellPage && CT::Storage::sim().files.count("cyberterm/notes/old.txt") == 0);
   } else if (name == "sdrm.guards") {
     sdSetupHome();
     CT::Storage::simMkdir("cyberterm/empty");
@@ -227,40 +231,38 @@ static bool testV16(const std::string &name) {
     run("sdrm", Status::Denied);
     run("sdrm ../escape", Status::Denied);
     run("sdrm missing.txt", Status::Denied);
-    run("rm /mnt/sd/missing.txt", Status::Failed);
+    run("shell");
+    CHECK(execShellLine("sdrm missing.txt").status == Status::Denied);
+    CHECK(execShellLine("rm /mnt/sd/missing.txt").status == Status::Failed);
     // Non-empty directory must NOT be deleted.
-    auto r = execCommand("rm /mnt/sd/cyberterm/nonempty");
-    CHECK(r.status == Status::Failed && page == Home);
-    CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/nonempty") == 1);
-    CHECK(strstr(hint, "not empty") != nullptr);
+    auto r = execShellLine("rm /mnt/sd/cyberterm/nonempty");
+    CHECK(r.status == Status::Failed && page == LocalShellPage);
+    CHECK(CT::Storage::sim().dirs.count("cyberterm/nonempty") == 1);
     // Empty directory can be deleted.
-    r = execCommand("rm /mnt/sd/cyberterm/empty");
+    r = execShellLine("rm /mnt/sd/cyberterm/empty");
     CHECK(r.status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
-    CHECK(page == Home && CT::Storage::sim().dirs.count("cyberterm/empty") == 0);
+    CHECK(page == LocalShellPage && CT::Storage::sim().dirs.count("cyberterm/empty") == 0);
   } else if (name == "sd.browser.del") {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/delme.txt", "x");
-    run("sd ~/notes");
-    CHECK(page == SdBrowser && sdCount == 1);
-    key(27, 0, 'x');key(76,0,0);
-    CHECK(page==SdBrowser);
-    key(7,0,'d');CHECK(page==SdBrowser);key(7,0,'d');
-    CHECK(page == SdDeleteConfirm);
+    run("shell");
+    CHECK(execShellLine("cd ~/notes").ok());
+    CHECK(execShellLine("rm delme.txt").status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
-    CHECK(page == SdBrowser && sdCount == 0);
-    CHECK(CT::Storage::sim().files.count("cyberterm/notes/delme.txt") == 0);
+    CHECK(page == LocalShellPage && CT::Storage::sim().files.count("cyberterm/notes/delme.txt") == 0);
   } else if (name == "mv") {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/a.txt", "content");
-    run("sd");
-    run("mv ~/notes/a.txt ~/notes/b.txt");
+    run("shell");
+    CHECK(execShellLine("cd /mnt/sd").ok());
+    CHECK(execShellLine("mv ~/notes/a.txt ~/notes/b.txt").ok());
     CHECK(CT::Storage::sim().files.count("cyberterm/notes/a.txt") == 0);
     CHECK(CT::Storage::sim().files["cyberterm/notes/b.txt"] == "content");
     // Directory rename moves children too.
     CT::Storage::simMkdir("cyberterm/dir1");
     CT::Storage::simPut("cyberterm/dir1/x.txt", "1");
-    run("mv ~/dir1 ~/dir2");
+    CHECK(execShellLine("mv ~/dir1 ~/dir2").ok());
     CHECK(CT::Storage::sim().dirs.count("cyberterm/dir1") == 0);
     CHECK(CT::Storage::sim().files["cyberterm/dir2/x.txt"] == "1");
   } else if (name == "mv.guards") {
@@ -268,16 +270,17 @@ static bool testV16(const std::string &name) {
     CT::Storage::simPut("cyberterm/a.txt", "1");
     CT::Storage::simPut("cyberterm/b.txt", "2");
     CT::Storage::simMkdir("cyberterm/sub");
-    run("sd");
-    run("mv", Status::Invalid);
-    run("mv ~/a.txt", Status::Invalid);
-    run("mv ~/a.txt ~/b.txt ~/c.txt", Status::Invalid);
-    run("mv ~/missing.txt ~/c.txt", Status::Failed);
+    run("shell");
+    CHECK(execShellLine("cd /mnt/sd").ok());
+    CHECK(execShellLine("mv").status == Status::Invalid);
+    CHECK(execShellLine("mv ~/a.txt").status == Status::Invalid);
+    CHECK(execShellLine("mv ~/a.txt ~/b.txt ~/c.txt").status == Status::Invalid);
+    CHECK(execShellLine("mv ~/missing.txt ~/c.txt").status == Status::Failed);
     // Refuse overwrite.
-    run("mv ~/a.txt ~/b.txt", Status::Failed);
+    CHECK(execShellLine("mv ~/a.txt ~/b.txt").status == Status::Failed);
     CHECK(CT::Storage::sim().files["cyberterm/b.txt"] == "2");
     // Refuse moving directory into itself.
-    run("mv ~/sub ~/sub/inner", Status::Invalid);
+    CHECK(execShellLine("mv ~/sub ~/sub/inner").status == Status::Invalid);
   } else if (name == "view.search") {
     sdSetupHome();
     std::string text;
@@ -374,33 +377,29 @@ static bool testV16(const std::string &name) {
     run("int");CHECK(page==Intro);
     key(41,0,0);CHECK(page==Info);
     run("intro bad",Status::Invalid);
-    // Works identically in LocalShell REPL.
+    // LocalShell requires exact command name or explicit Shell alias (no prefix abbreviation).
     page = Home;
     run("shell");
-    CHECK(execShellLine("ve").ok());
+    CHECK(execShellLine("ve").status == Status::Unknown);
+    CHECK(execShellLine("version").ok());
     CHECK(shellScreenText().find(CT_VERSION " ") != std::string::npos);
-    CHECK(execShellLine("intro").ok() && page==LocalShellPage);
-    CHECK(shellScreenText().find("tutor to practice")!=std::string::npos);
-    CHECK(execShellLine("w").status==Status::Unknown);
-    auto shAmb = execShellLine("so");
-    CHECK(shAmb.status == Status::Invalid && shAmb.message && strstr(shAmb.message, "sound") != nullptr);
+    CHECK(execShellLine("intro").status == Status::Denied && page == LocalShellPage);
+    CHECK(execShellLine("w").status == Status::Unknown);
+    CHECK(execShellLine("so").status == Status::Unknown);
     // Scripts remain strict exact-match only.
+    CHECK(execShellLine("exit").ok());
     sdSetupHome();
     CT::Storage::simPut("cyberterm/ctrc", "sou on\n");
     run("source ctrc", Status::Invalid);
   } else if (name == "uname") {
-    auto r0 = execCommand("uname");
-    CHECK(r0.ok() && r0.message && !strcmp(r0.message, "CyberTerm"));
-    auto r1 = execCommand("uname -a");
-    CHECK(r1.ok() && r1.message && strstr(r1.message, "CyberTerm ") == r1.message &&
-          strstr(r1.message, "xtensa") != nullptr);
-    run("uname -x", Status::Invalid);
-    // Easter egg full multi-line output in LocalShell (including prefix abbreviation 'un -a').
+    run("uname", Status::Denied);
     page = Home;
     run("shell");
+    CHECK(execShellLine("uname -x").status == Status::Invalid);
     CHECK(execShellLine("uname").ok());
     CHECK(shellScreenText().find("CyberTerm") != std::string::npos);
-    CHECK(execShellLine("un -a").ok());
+    CHECK(execShellLine("un -a").status == Status::Unknown);
+    CHECK(execShellLine("uname -a").ok());
     std::string scr = shellScreenText();
     CHECK(scr.find("xtensa") != std::string::npos);
     CHECK(scr.find("Hello, time traveler.") != std::string::npos);

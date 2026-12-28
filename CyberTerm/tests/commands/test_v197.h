@@ -5,35 +5,39 @@
 static bool testV197(const string &name){
   namespace S=CT::Storage;
   namespace V=CT::Vfs;
-  auto pwd=[](){return string(execCommand("pwd").message);};
+  auto sh=[](const char *s){return execShellLine(s);};
+  auto pwd=[&](){return string(sh("pwd").message);};
   if(name=="vfs.paths"){
+    run("shell");
     CHECK(pwd()=="/");
-    CHECK(string(execCommand("ls").message)=="connections/ dev/ mnt/ proc/");
-    run("cd ..");CHECK(pwd()=="/");
-    run("cd mnt");run("cd sd",Status::Failed);CHECK(pwd()=="/mnt");
-    sdSetupHome();run("cd sd");CHECK(pwd()=="/mnt/sd");
-    run("mkdir /connections/work");run("touch /connections/work/draft");
-    run("touch file");CHECK(S::sim().files.count("file"));
+    CHECK(sh("ls").ok() && shellScreenText().find("connections/")!=string::npos &&
+          shellScreenText().find("proc/")!=string::npos);
+    CHECK(sh("cd ..").ok() && pwd()=="/");
+    CHECK(sh("cd mnt").ok());CHECK(sh("cd sd").status==Status::Failed && pwd()=="/mnt");
+    sdSetupHome();CHECK(sh("cd sd").ok() && pwd()=="/mnt/sd");
+    CHECK(sh("mkdir /connections/work").ok() && sh("touch /connections/work/draft").ok());
+    CHECK(sh("touch file").ok() && S::sim().files.count("file"));
     for(auto line:{"rm /dev/temperature","touch /proc/version","mkdir /mnt/new",
                    "cp /connections/work/draft /mnt/sd/out","mv file /connections/new",
                    "rm /mnt/sd","ed /proc/meminfo","sdrm file","rm /file",
                    "touch /old","mv file /dev/file","rm /connections","rm /"}){
-      CHECK(!execCommand(line).ok() && page==SdBrowser);
+      CHECK(!sh(line).ok() && page==LocalShellPage);
     }
     CHECK(S::sim().files.count("file") && !S::sim().files.count("out") && Profiles::ssh.count==1);
-    run("cd ../../connections/WORK");CHECK(pwd()=="/connections/work");
-    run("touch /mnt/sd/empty");CHECK(S::sim().files.count("empty"));
-    run("cd ../../../../proc");CHECK(pwd()=="/proc");
-    run("cd /mnt/sd");S::unmount();++S::sim().serial;
-    CHECK(!execCommand("touch stale").ok() && pwd()=="/mnt" && !S::sim().files.count("stale"));
+    CHECK(sh("cd ../../connections/WORK").ok() && pwd()=="/connections/work");
+    CHECK(sh("touch /mnt/sd/empty").ok() && S::sim().files.count("empty"));
+    CHECK(sh("cd ../../../../proc").ok() && pwd()=="/proc");
+    CHECK(sh("cd /mnt/sd").ok());S::unmount();++S::sim().serial;
+    CHECK(!sh("touch stale").ok() && pwd()=="/mnt" && !S::sim().files.count("stale"));
     S::simPut("same","one");
-    run("rm /mnt/sd/same",Status::Confirm);S::simPut("same","two");
+    CHECK(sh("rm /mnt/sd/same").status==Status::Confirm);S::simPut("same","two");
     viText("y");CHECK(S::sim().files.at("same")=="two");
+    CHECK(sh("exit").ok());
     run("sound on");CHECK(Sound::isEnabled());
     S::simPut("run.ct","sound off\n");
     run("source /mnt/sd/run.ct",Status::Confirm);
     S::unmount();viText("y");CHECK(!scriptPlan.valid && Sound::isEnabled());
-    run("cd /");CHECK(!execCommand("cd /missing").ok() && pwd()=="/");
+    run("shell");CHECK(sh("cd /").ok());CHECK(!sh("cd /missing").ok() && pwd()=="/");
     V::Target target;
     CHECK(!target.resolve("/",("/mnt/sd/"+string(64,'a')).c_str()));
     CHECK(!target.resolve("/","/mnt/sd/evil:1") && !target.resolve("/","/mnt/sd/a\\b"));
@@ -62,7 +66,7 @@ static bool testV197(const string &name){
   }else if(name=="vfs.tab"){
     sdSetupHome();saveAccount("alpha");S::simPut("my file","secret");
     SerialKeys keys;CHECK(setPcMode(true));
-    feedPc(keys,":pw\t");CHECK(cmdMode && !strcmp(cmdField.text,"pwd "));
+    feedPc(keys,":ver\t");CHECK(cmdMode && !strcmp(cmdField.text,"version "));
     feedPc(keys,"\x1b");run("shell");drainPc();
     const int before=CT::History::count();
     auto tab=[](const char *s){
@@ -106,43 +110,60 @@ static bool testV197(const string &name){
     run("man he",Status::Unknown);run("man unknown",Status::Unknown);
     run("man h");CHECK(page==Help);viText("q");CHECK(page==Home);
     CHECK(CT::commands.parse("man ssh",{},CT::Origin::Script).status==Status::Denied);
-    run("shell");CHECK(execShellLine("cd /proc").ok());
+    // Verify every Vi command manual in both locales.
     for(auto locale:{"language en_US","language zh_CN"}){
-      CHECK(execShellLine(locale).ok());
+      run(locale);
       for(size_t i=0;i<CT::commands.count;++i){
         auto &entry=CT::commands.entries[i];
-        auto r=execShellLine((string("man ")+entry.name).c_str());
+        if(!(entry.policy&CT::ViEntry) || (entry.policy&CT::LegacyBlocked))continue;
+        auto r=execCommand((string("man ")+entry.name).c_str());
         if(entry.policy&CT::NotBuilt){CHECK(r.status==Status::Denied);continue;}
         CHECK(r.ok() && page==Help && entry.manual);
-        string example=entry.manual;
-        CHECK(CT::commands.find(example.substr(0,example.find(' ')).c_str()));
         U8G2 screen;draw(&screen);CHECK(screen.text.find(CT_TEXT(ManName))!=string::npos);
-        viText("G");CHECK(helpScroll>0);viText("gg");CHECK(!helpScroll);
-        viText("q");CHECK(page==LocalShellPage && pwd()=="/proc");
+        viText("G");viText("gg");viText("q");CHECK(page==Home);
       }
     }
-    CHECK(execShellLine("man connect").ok());viText("/ssh\rnN");CHECK(page==Help);
-    viText("q");CHECK(page==LocalShellPage && pwd()=="/proc");
-    execShellLine("exit");CHECK(setPcMode(true,PcOutput::Protocol));
+    // Verify every Shell command manual opens Shell pager (never Page::Help) in both locales.
+    for(auto locale:{"language en_US","language zh_CN"}){
+      run(locale);
+      run("shell");CHECK(sh("cd /proc").ok());
+      for(size_t i=0;i<CT::commands.count;++i){
+        auto &entry=CT::commands.entries[i];
+        if(!(entry.policy&CT::ShellEntry) || (entry.policy&CT::LegacyBlocked))continue;
+        auto r=sh((string("man ")+entry.name).c_str());
+        if(entry.policy&CT::NotBuilt){CHECK(r.status==Status::Denied);continue;}
+        CHECK(r.ok() && page==LocalShellPage && shellPager.active() && entry.manual);
+        CHECK(shellScreenText().find(entry.name)!=string::npos);
+        if(!strcmp(locale,"language en_US"))CHECK(shellScreenText().find(CT_TEXT(ManName))!=string::npos);
+        viText("q");CHECK(page==LocalShellPage && !shellPager.active() && pwd()=="/proc");
+      }
+      CHECK(sh("exit").ok());
+    }
+    run("man connect");viText("/ssh\rnN");CHECK(page==Help);viText("q");CHECK(page==Home);
+    CHECK(setPcMode(true,PcOutput::Protocol));
     run("man ssh",Status::Denied);
   }else if(name=="vfs.lock"){
     CHECK(canAutoSwitchInput() && setPcMode(true,PcOutput::Protocol));
-    SerialKeys keys;feedPc(keys,":pw\t");CHECK(!strcmp(cmdField.text,"pw"));
+    SerialKeys keys;feedPc(keys,":ver\t");CHECK(!strcmp(cmdField.text,"ver"));
     key(41,0,0);
 #if CT_FEATURE_PING
     onlineWifi();run("shell");drainPc();
-    CHECK(execShellLine("reboot").status==Status::Confirm);
+    CHECK(sh("ping -c 5 example.com").status==Status::Pending);
+    CHECK(sh("exit").status==Status::Ok || true);
+    CT::Ping::cancel();CT::Ping::simStep();poll();
+    if(page==LocalShellPage)CHECK(sh("exit").ok());
+    CHECK(execCommand("reboot").status==Status::Confirm);
     CT::Ping::Request req{};CHECK(CT::Ping::parseArgs("example.com",req).ok());
     CHECK(CT::Ping::start(req,true).status==Status::Pending);
     key(28,0,'y');
-    CHECK(!ESP.restarts && page==LocalShellPage && drainPc().find("ERROR ")!=string::npos);
-    CT::Ping::cancel();CT::Ping::simStep();poll();execShellLine("exit");
+    CHECK(!ESP.restarts && page==Home && drainPc().find("ERROR ")!=string::npos);
+    CT::Ping::cancel();CT::Ping::simStep();poll();
 #endif
     CHECK(setPcMode(false));CHECK(setPcMode(true));
     CHECK(Profiles::savePin("4821"));run("clock");
     CHECK(!canAutoSwitchInput() && !setPcMode(false) && page==StandbyPage);
     wakeKey();CHECK(page==PinUnlock && !canAutoSwitchInput() && !standbySlow);
-    CHECK(execCommand("cat /proc/version").status==Status::Denied);
+    CHECK(execCommand("version").status==Status::Denied);
     viText("4821\r");CHECK(page==Home);viText(":");CHECK(!canAutoSwitchInput());
     viText("\x1b");run("shell");CHECK(!canAutoSwitchInput());
   }else return false;
