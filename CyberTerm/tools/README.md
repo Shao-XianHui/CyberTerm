@@ -56,7 +56,7 @@ foreach ($board in 'Mono','4.2C') {
 
 - 两板均可写当前干净提交的本机 Build，或显式用 `-Candidate -Version V2.1` 指定原始归档候选。后者须通过 CheckReleases、原始配套文件、应用逐字节及固件源码树一致性核验。不能用重编副本替换归档。
 - 维护者先将实物核对过的唯一 USB 序列号分别私下登记在 `.cyberterm/mono-usb.txt` 和 `.cyberterm/4.2c-usb.txt`，每份一个 12 位十六进制串。可只登记当前板，不能重复、自动学习或提交。重枚举后仍按同一身份复核，严禁依靠端口号猜测板型。
-- [direct.py](direct.py) 复核安全状态、芯片身份、16 MiB 容量、3072 B 实际分区表和启动条件。Mono 仅限已核验的 app0 选择，4.2C 仅限[已核验的原厂引导与 factory 布局](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)。仅写 0x10000 的应用，不覆盖引导、分区、NVS 或其他分区。失败先复查本机日志，不自动重试。编译时两板均按 3 MiB 评估预算。
+- [direct.py](direct.py) 复核安全状态、芯片身份、16 MiB 容量、3072 B 实际分区表和启动条件。Mono 仅限已核验的 app0 选择，4.2C 仅限[已核验的原厂引导与 factory 布局](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)。仅写 0x10000 的应用，不覆盖引导、分区、NVS 或其他分区。若 Windows 在 1200 bps 复位时中断 I/O，先检查私有日志和同一设备的重枚举结果。仅在确认尚未写入且身份一致时，才可从已核实的下载端口继续。写入失败不自动重试。编译时两板均按 3 MiB 评估预算。
 - X5 仅限已绑定的 Mono，使用 Flash -Board Mono。以下为 X5 操作顺序。
 
 1. 日常开发使用 Doctor、Test 或 Replay、Build。查看设备用 Status。看到 login、bash、top、vi 等前台进程时保留现有工作。让使用者保存文件并退出登录后再进行已授权的升级。

@@ -31,7 +31,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 
 **V2.1 单机核验，2026-12-29。** 维护者指认并单独授权的这块 4.2C，USB 身份与既往直连记录一致。实读为 ESP32-S3 v0.2、16 MiB Flash，安全启动与 Flash 加密均关闭。原厂引导和分区与已有校验通过的原机恢复副本匹配。3072 B 分区表 SHA-256 为 `4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9`，与[厂商布局](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/factory/partitions.csv)一致。NVS 位于 0x9000，大小 0x6000，phy_init 位于 0xf000。唯一应用为 0x10000 的 8 MiB factory，后接 storage 和 model。
 
-本次授权只覆盖这台已核对身份的样机和 `9931ec6` 的 4.2C 候选。按维护者要求不另做固件备份。独立核对镜像目标、提交、摘要、容量、真实分区和启动布局后只写应用，复核写入区及前后区域摘要。禁止写入编译生成的引导、OTA 数据、分区表或合并包。本机纳入双板开发环境。其他设备须独立核验和授权。
+本次授权只覆盖这台已核对身份的样机和 `9931ec6` 的 4.2C 候选。按维护者要求不另做固件备份。独立核对镜像目标、提交、摘要、容量、真实分区和启动布局后只写应用，复核写入区摘要。禁止写入编译生成的引导、OTA 数据、分区表或合并包。本机纳入双板开发环境。其他设备须独立核验和授权。
 
 ## SDK、依赖与示例
 厂商 Arduino ESP32 3.3.12、ESP-IDF 6.0.2，01_lvgl 用 LVGL 9.5.0，仅供对照。第一方 Apache-2.0，第三方库和字体分别核对。
@@ -58,7 +58,7 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 - [驱动](../../CyberTerm/firmware/CyberTerm/ST7306.cpp)按厂商初始化序列和 40 MHz SPI 模式 0 工作。保留 U8g2 R1 单色画布，另用 15,200 B PSRAM 标记红色区域。R1 的纵向倒序已包含厂商 BSP 的 Y 镜像。每次有变化时通过一次 RAMWR 顺序发送 50 段各 600 B，未启用面板局刷。
 - 红色用于选中条左缘、确认页顶栏、低电量和终端光标。终端保留 ANSI 红色、亮红色、256 色纯红阶和偏红 RGB 的前景或背景，其他颜色沿用黑白映射。保留反白、文字与回滚。红色不承担唯一提示。
 - [离线回归](../../CyberTerm/tests/st7306_test.cpp)按厂商四像素掩码对照整帧，覆盖三种纯色、四角、非对齐色块、宽字符和回滚。此测试不测 SPI 电气时序。
-- 待实测项目包括 PCB 修订、实际恢复演练、四角方向、中文字形、反白光标、滚屏延迟、红色残影、功耗、堆与栈余量、键盘、网络及 SD。本次只核验身份、引导和分区，未写入 V2.1。详见[验收报告](../V2.1.md)。
+- 待实测项目包括 PCB 修订、实际恢复演练、四角方向、中文字形、反白光标、滚屏延迟、红色残影、功耗、堆与栈余量、键盘、网络及 SD。V2.1 已在该样机完成应用写入与摘要校验。详见[验收报告](../V2.1.md)。
 
 ## 来源
 [厂商规格](https://docs.waveshare.com/ESP32-S3-Touch-RLCD-4.2C)、[原理图](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/hardware/schematic/ESP32-S3-Touch-RLCD-4.2.pdf)、[代码 da661b2](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/tree/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries)。
