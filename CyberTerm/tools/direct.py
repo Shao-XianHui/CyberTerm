@@ -48,13 +48,10 @@ def source(board, candidate):
     release.version_key(candidate)
     check(record["version"] == candidate and not record["dirty"] and record["commit"]!="unknown",
           "Wrong candidate version or source")
-    check(not fw.revision()[1], "Dirty checkout")
+    release.check_source(record["commit"])
     release.check_table(release.OUT)
     archive = release.OUT/f"CyberTerm-{candidate}-{board}.bin"
     check(archive.read_bytes()==app, "Local application differs from archived candidate")
-    same = subprocess.run(["git","-C",str(fw.ROOT),"diff","--quiet",record["commit"],"HEAD","--",
-                           "CyberTerm/firmware"]).returncode
-    check(same==0, "Firmware source changed since staging")
     return app
 
 

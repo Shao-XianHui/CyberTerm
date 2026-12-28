@@ -17,17 +17,17 @@ from datetime import date
 from types import SimpleNamespace
 
 
-def sample(board="Mono", commit="a"*40, extra=b"", flags="10"):
-    data = bytearray(512)
+def sample(board="Mono", commit="a"*40, extra=b"", flags="10", version="V2.1", padding=0):
+    data = bytearray(512 + padding)
     data[0:2] = bytes([233,1])
     data[12], data[23] = 9,1
-    struct.pack_into("<II", data, 24, 0x3c000020, 472)
+    struct.pack_into("<II", data, 24, 0x3c000020, 472 + padding)
     data[32:36] = bytes.fromhex("3254cdab")
     data[176:208] = bytes.fromhex(ct.digest(b"elf"))
-    tag = f"CTFW1|V2.1|{board}|{commit}|0|{flags}".encode()+b"\0"+extra
+    tag = f"CTFW1|{version}|{board}|{commit}|0|{flags}".encode()+b"\0"+extra
     data[224:224+len(tag)] = tag
     checksum=0xef
-    for value in data[32:504]:
+    for value in data[32:504+padding]:
         checksum ^= value
     data[-1] = checksum
     return bytes(data)+bytes.fromhex(ct.digest(data))
@@ -267,6 +267,58 @@ class Tools(unittest.TestCase):
             self.assertRaises(RuntimeError,release.check_table,root)
             color.unlink()
             self.assertRaises(OSError,release.check_table,root)
+
+    def test_publish_accepted_pair(self):
+        day = date(2026,12,29)
+        def pair(board, version="V2.1", padding=0):
+            app = sample(board, version=version, padding=padding)
+            return app, firmware.identity(app, board)
+        builds = {"Mono": pair("Mono"), "4.2C": pair("4.2C", padding=16)}
+        metrics = {"Mono": (400,50), "4.2C": (410,60)}
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(firmware, "verified", side_effect=lambda directory, board, **kw: builds[board]), \
+             patch.object(release, "build_metrics", side_effect=lambda app, board: metrics[board]), \
+             patch.object(release, "check_source") as source:
+            root = Path(tmp)/"build"
+            root.mkdir()
+            table = root/"README.md"
+            table.write_text("|---|\n"+release.END+"\nnotes\n", encoding="utf-8")
+            publish = lambda: release.publish_pair(root, "V2.1", day)
+            self.assertRaises(RuntimeError, publish)
+            release.stage_pair(root, "V2.1", day)
+            original = table.read_text(encoding="utf-8")
+            self.assertRaises(RuntimeError, release.check_table, root, require_published=True)
+            self.assertRaises(RuntimeError, release.publish_pair, root, "V2.2", day)
+            table.write_text(original.replace("候选","正式",1), encoding="utf-8")
+            self.assertRaisesRegex(RuntimeError, "companion", publish)
+            table.write_text(original, encoding="utf-8")
+            metrics["4.2C"] = (410,61)
+            self.assertRaisesRegex(RuntimeError, "ELF resources", publish)
+            metrics["4.2C"] = (410,60)
+            builds["4.2C"] = pair("4.2C")
+            self.assertRaisesRegex(RuntimeError, "Original build", publish)
+            builds["4.2C"] = pair("4.2C", padding=16)
+            with patch.object(Path,"replace",side_effect=OSError):
+                self.assertRaises(OSError, publish)
+            self.assertEqual(table.read_text(encoding="utf-8"), original)
+            publish()
+            source.assert_called_with("a"*40)
+            doc, _, sizes = release.check_table(root, require_published=True)
+            self.assertEqual(sizes, {"Mono":544,"4.2C":560})
+            self.assertIn("8,388,048", doc)
+            self.assertIn("| 400 | 50 |", doc)
+            self.assertIn("| 410 | 60 |", doc)
+            self.assertEqual(doc.count(") 正式 "), 2)
+            self.assertTrue(doc.endswith("\nnotes\n"))
+            self.assertRaises(RuntimeError, publish)
+            for board, (app, _) in builds.items():
+                self.assertEqual((root/f"CyberTerm-V2.1-{board}.bin").read_bytes(), app)
+            builds.update({"Mono": pair("Mono","V2.2",16), "4.2C": pair("4.2C","V2.2")})
+            release.stage_pair(root, "V2.2", day)
+            release.publish_pair(root, "V2.2", day)
+            doc, _, _ = release.check_table(root, require_published=True)
+            self.assertIn("| 560 | +16 |", doc)
+            self.assertIn("| 544 | -16 |", doc)
 
     def test_candidate_rejects_nondefault_before_staging(self):
         with tempfile.TemporaryDirectory() as tmp:

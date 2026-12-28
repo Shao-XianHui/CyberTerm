@@ -23,8 +23,8 @@ try {
         throw 'Explicit -Board required for writing or release'
     }
     if ($Action -eq 'Release') {
-        if (!$Candidate -or ($Board -join ',') -ne 'Mono,4.2C') {
-            throw 'Only paired offline staging is enabled: Release -Candidate -Board Mono,4.2C -Version V2.1'
+        if (!$Version -or ($Board -join ',') -ne 'Mono,4.2C' -or $DefaultFeatures -or $FeatureOverride) {
+            throw 'Use Release [-Candidate] -Board Mono,4.2C -Version V2.1 with the verified default builds'
         }
     } elseif ($Board.Count -ne 1 -or ($Candidate -and $Action -ne 'FlashDirect')) {
         throw 'Expected one board. -Candidate requires Release or FlashDirect'
@@ -35,7 +35,7 @@ try {
     }
     if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
-    if ([bool]$Candidate -ne [bool]$Version) { throw 'Use -Version with -Candidate' }
+    if ($Action -ne 'Release' -and [bool]$Candidate -ne [bool]$Version) { throw 'Use -Version with -Candidate' }
     if ($Action -eq 'FlashDirect' -and ($DefaultFeatures -or $FeatureOverride)) { throw 'Choose features when building, before FlashDirect' }
     if (($Action -eq 'FlashDirect') -ne [bool]$Port) { throw 'Use -Port only with FlashDirect, e.g. FlashDirect -Port COM11' }
     if ($Action -notin 'Doctor','Plan','Status','CheckReleases') {
@@ -54,7 +54,10 @@ try {
     $Python = (Get-Command -Name $Python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     if ($Action -in 'Release','CheckReleases') {
         $releaseArgs = @()
-        if ($Action -eq 'Release') { $releaseArgs = @('--candidate',$Version,'--boards','Mono','4.2C') }
+        if ($Action -eq 'Release') {
+            $mode = if ($Candidate) { '--candidate' } else { '--publish' }
+            $releaseArgs = @($mode,$Version,'--boards','Mono','4.2C')
+        }
         & $Python -B -X utf8 .\CyberTerm\tools\release.py @releaseArgs
         if ($LASTEXITCODE) { throw 'Release check failed' }
         return

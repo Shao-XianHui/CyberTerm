@@ -1,4 +1,4 @@
-"""Check the shared release table or append an already built RLCD application."""
+"""Validate, stage or publish a pair of independently measured RLCD applications."""
 import argparse
 from datetime import date
 import json
@@ -23,31 +23,39 @@ def version_key(v):
     return tuple(map(int, v[1:].split("."))) + ((0,) if v.count(".") == 1 else ())
 
 
-def row(v, day, image, program, ram, previous, board=None):
+def row(v, day, image, program, ram, previous, board=None, *, published=False):
     size = len(image)
     ct.check(208 < size <= APP and 0 < program <= size and 0 < ram <= RAM, "Invalid resource sizes")
     ct.check(image[:1] == b"\xe9" and image[12:14] == b"\x09\x00" and image[23] == 1
              and ct.digest(image[:-32]) == image[-32:].hex(), "Invalid ESP32-S3 app or checksum")
     delta = "—" if previous is None else f"{size-previous:+,}"
     label = f"[{v}](CyberTerm-{v}.bin)"
+    used, free = f"{size/APP:.2%}", f"{APP-size:,}"
     if board:
         info = firmware.identity(image, board)
         ct.check(info["version"] == v and not info["dirty"] and info["commit"] != "unknown",
                  "Version or revision mismatch")
-        label = (f"[{v} {board}](CyberTerm-{v}-{board}.bin) 候选 "
+        status = "正式" if published else "候选"
+        if published and board=="4.2C":
+            # Keep the existing build budget and show the verified factory slot separately.
+            factory = 8 * 1024**2
+            used += f" / {size/factory:.2%}"
+            free += f" / {factory-size:,}"
+        label = (f"[{v} {board}](CyberTerm-{v}-{board}.bin) {status} "
                  f"{info['commit']} {features.format_summary(info['features'])}")
     return (f"| {label} | {day.isoformat()} | {size:,} | {delta} | "
-            f"{size/APP:.2%} | {APP-size:,} | {size/FLASH:.2%} | {program:,} | {ram:,} | "
+            f"{used} | {free} | {size/FLASH:.2%} | {program:,} | {ram:,} | "
             f"{ram/RAM:.2%} | {ram/SRAM:.2%} | {ct.digest(image)} |")
 
 
-def check_table(folder):
+def check_table(folder, *, require_published=False):
     doc = (folder / "README.md").read_text(encoding="utf-8")
     ct.check(doc.count(END) == 1, "Missing or duplicate release marker")
     lines = doc.split(END)[0].rstrip().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("|---|"))
     files = set()
     last, pending = None, None
+    candidate = False
     previous = dict.fromkeys(firmware.TARGETS)
     for line in lines[start+1:]:
         cells = [value.strip() for value in line.strip("|").split("|")]
@@ -63,21 +71,27 @@ def check_table(folder):
             ct.check(key < (2,1,0), "New firmware needs an explicit target")
             filename = f"CyberTerm-{v}.bin"
         image = (folder / filename).read_bytes()
+        published = ") 正式 " in cells[0]
         if pending:
-            ct.check(board=="4.2C" and pending==(v, cells[1], pair_key(image, board)),
+            ct.check(board=="4.2C" and pending==(v, cells[1], published, pair_key(image, board)),
                      "4.2C companion missing or incompatible")
             pending = None
         else:
+            ct.check(not candidate, "Only the last pair may be a candidate")
             ct.check(last is None or key > last, "Versions must increase")
             ct.check(board != "4.2C", "Missing Mono companion")
             if board:
-                pending = (v, cells[1], pair_key(image, board))
+                candidate = not published
+                pending = (v, cells[1], published, pair_key(image, board))
         program, ram = (int(c.replace(",", "")) for c in cells[7:9])
-        expected = row(v, date.fromisoformat(cells[1]), image, program, ram, previous[board or "Mono"], board)
+        expected = row(v, date.fromisoformat(cells[1]), image, program, ram, previous[board or "Mono"], board, published=published)
         ct.check(line == expected, f"Release row or image mismatch for {v}")
         files.add(filename)
-        last, previous[board or "Mono"] = key, len(image)
+        last = key
+        if not candidate:
+            previous[board or "Mono"] = len(image)
     ct.check(not pending, "Incomplete board pair")
+    ct.check(not (require_published and candidate), "Unpublished candidate pair")
     ct.check(files == {p.name for p in folder.glob("*.bin")}, "Unlisted firmware in build/")
     return doc, last, previous
 
@@ -121,7 +135,7 @@ def check_v14_budget(size, ram):
 
 
 def stage_pair(folder, v, day):
-    doc, last, previous = check_table(folder)
+    doc, last, previous = check_table(folder, require_published=True)
     key = version_key(v)
     ct.check(key >= (2,1,0) and (last is None or key > last), "Version must be new")
     entries, images = [], {}
@@ -132,7 +146,43 @@ def stage_pair(folder, v, day):
         program, ram = build_metrics(app, board)
         entries.append(row(v, day, app, program, ram, previous[board], board))
         images[f"CyberTerm-{v}-{board}.bin"] = app
-    updated = doc.replace(END, "\n".join(entries) + "\n" + END)
+    update_table(folder, doc, entries, images)
+
+
+def check_source(commit):
+    ct.check(not firmware.revision()[1], "Dirty checkout")
+    same = subprocess.run(["git", "-C", str(firmware.ROOT), "diff", "--quiet", commit,
+                           "HEAD", "--", "CyberTerm/firmware"]).returncode
+    ct.check(same == 0, "Firmware source changed since staging")
+
+
+def publish_pair(folder, v, day):
+    """Promote the last accepted pair without rebuilding or replacing either binary."""
+    doc, last, previous = check_table(folder)
+    ct.check(last == version_key(v) and last >= (2,1,0), "Expected the latest staged version")
+    lines = doc.split(END)[0].rstrip().splitlines()
+    entries = []
+    defaults = features.parse_file(features.EXAMPLE_PATH)
+    for board, line in zip(firmware.TARGETS, lines[-2:]):
+        cells = [value.strip() for value in line.strip("|").split("|")]
+        ct.check(cells[0].startswith(f"[{v} {board}]") and ") 候选 " in cells[0], "Expected a candidate pair")
+        ct.check(day >= date.fromisoformat(cells[1]), "Release date precedes staging")
+        app, record = firmware.verified(firmware.folder(board), board)
+        ct.check(record["features"] == defaults, "Expected default features")
+        if not entries:  # check_table already proved the pair shares one commit.
+            check_source(record["commit"])
+        ct.check(app == (folder/f"CyberTerm-{v}-{board}.bin").read_bytes(), "Original build required")
+        program, ram = build_metrics(app, board)
+        ct.check([f"{program:,}", f"{ram:,}"] == cells[7:9], "ELF resources differ from staged values")
+        entries.append(row(v, day, app, program, ram, previous[board], board, published=True))
+    update_table(folder, doc, entries, {})
+
+
+def update_table(folder, doc, entries, images):
+    head, tail = doc.split(END)
+    if not images:
+        head = head.rstrip().rsplit("\n", 2)[0] + "\n"
+    updated = head + "\n".join(entries) + "\n" + END + tail
     table = folder / "README.md"
     scratch = folder.parent / ".cyberterm/tmp"
     scratch.mkdir(parents=True, exist_ok=True)
@@ -143,7 +193,7 @@ def stage_pair(folder, v, day):
         for name, app in images.items():
             (draft/name).write_bytes(app)
         (draft/table.name).write_text(updated, encoding="utf-8", newline="\n")
-        check_table(draft)
+        check_table(draft, require_published=not images)
         created = []
         try:
             for name, app in images.items():
@@ -165,6 +215,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--candidate")
+    mode.add_argument("--publish", help="Promote both hardware-accepted images in the local release table")
     parser.add_argument("--boards", nargs=2)
     mode.add_argument("--check-v14", action="store_true", help="Check a local V1.4 candidate without publishing")
     args = parser.parse_args()
@@ -175,9 +226,12 @@ if __name__ == "__main__":
             check_v14_budget(len(app), ram)
             print(f"V1.4 budget OK: image {len(app)} B, program {program} B, static RAM {ram} B")
             print(f"SHA256 {ct.digest(app)}")
-        elif args.candidate:
+        elif args.candidate or args.publish:
             ct.check(args.boards==list(firmware.TARGETS), "Explicit Mono and 4.2C required")
-            stage_pair(OUT, args.candidate, date.today())
+            if args.candidate:
+                stage_pair(OUT, args.candidate, date.today())
+            else:
+                publish_pair(OUT, args.publish, date.today())
         ct.check(check_table(OUT)[1] is not None, "Empty release table")
         print("OK: build/README.md and release images")
     except (OSError, ValueError, RuntimeError, IndexError, KeyError, StopIteration, subprocess.CalledProcessError) as exc:
