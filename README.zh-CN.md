@@ -1,0 +1,179 @@
+# CyberTerm
+
+### 基于 ESP32-S3 的独立字符终端
+
+**Simple Primitives. Infinite Possibilities.**
+
+<p align="center">
+  <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm 实际使用场景" width="800">
+</p>
+
+<p align="center">
+  简体中文 | <a href="README.md">English</a>
+</p>
+
+CyberTerm 是一款基于 ESP32-S3 的独立字符终端，采用 4.2 英寸反射式 LCD 屏幕。它将传统计算机终端熟悉的交互方式，与小型嵌入式设备的便携性结合起来。
+
+连接蓝牙 HID 键盘，或通过 USB 使用电脑键盘；通过 Wi-Fi 连接 Linux 主机，直接使用 SSH 访问远程系统。CyberTerm 首先是一台终端：专注、独立，并重视资源效率。
+
+## 硬件平台
+
+CyberTerm 支持微雪科技的两款 ESP32-S3 显示设备。
+
+### 黑白屏版本
+
+<p align="center">
+  <img src="TheHolyGrail/两个串口终端.webp" alt="CyberTerm 黑白屏设备" width="700">
+</p>
+
+**Waveshare ESP32-S3-RLCD-4.2**
+
+- 4.2 英寸黑白反射式 LCD
+- ESP32-S3 微控制器
+- 蓝牙 HID 键盘输入
+- USB CDC 连接
+- Wi-Fi 网络连接
+
+### 三色屏版本
+
+<p align="center">
+  <img src="TheHolyGrail/三色屏到货.webp" alt="CyberTerm 三色屏硬件" width="700">
+</p>
+
+**Waveshare ESP32-S3-Touch-RLCD-4.2C**
+
+- 4.2 英寸三色反射式 LCD
+- ESP32-S3 微控制器
+- 蓝牙 HID 键盘输入
+- USB CDC 连接
+- Wi-Fi 网络连接
+
+三色屏硬件具备触控能力，但目前尚未实现触控交互。键盘仍然是主要操作方式。
+
+### 一套源码，两种专用构建
+
+两种板卡共用同一套应用源码、命令体系、交互模型和可复用服务。每种板卡根据自身硬件配置独立构建。这使硬件差异集中在构建配置和驱动边界，而不必让板型判断散布在整个应用层。
+
+## 核心能力
+
+### 紧凑而完整的终端环境
+
+<p align="center">
+  <img src="TheHolyGrail/四个菜单.webp" alt="CyberTerm 主菜单" width="700">
+</p>
+
+- 通过 USB CDC 使用本地终端
+- 通过 Wi-Fi 和 SSH 访问远程 Linux
+- 最多支持 4 路并发 SSH 会话
+- 支持蓝牙 HID 和 USB 连接的电脑键盘
+- 内置本地命令环境
+- 统一虚拟文件系统
+- 内置中英文帮助和离线手册
+
+### 两套独立的交互环境
+
+<p align="center">
+  <img src="TheHolyGrail/四个菜单2.webp" alt="CyberTerm 交互界面" width="700">
+</p>
+
+**Vi 模式**是一种以设备屏幕为中心、借鉴 Vim 交互思想的操作环境，提供键盘导航、Buffer 页面、命令行和上下文帮助。
+
+**Local Shell** 是一种以终端为中心的命令环境，提供直接命令执行、命令历史、Tab 补全、帮助与手册，以及密码管理等交互操作。
+
+两种环境共享底层能力，但保持各自独立的命令语言、输出行为和交互边界。Local Shell 的输出在设备屏幕与接入的 PC 终端之间保持一致的语义。
+
+### SSH 远程连接
+
+<p align="center">
+  <img src="TheHolyGrail/SSH远程主机.webp" alt="CyberTerm 连接远程 Linux 主机" width="800">
+</p>
+
+通过 Wi-Fi 连接远程 Linux 系统，管理连接配置，使用多路并发会话和 SSH 密钥。CyberTerm 希望成为访问现有计算机与服务器的实用入口，而不是取代它们。
+
+### 统一虚拟文件系统
+
+CyberTerm 使用统一的虚拟命名空间组织本地资源。例如：
+
+- `/connections` — 已保存的连接配置
+- `/dev` — 设备接口
+- `/proc` — 系统信息
+- `/mnt/sd` — SD 卡存储
+
+### 日常使用体验
+
+- 命令和路径的上下文感知 Tab 补全
+- 内置中英文帮助与离线手册
+- 命令历史
+- 加密 `.ctbak` 备份与恢复
+
+## 设计思想
+
+CyberTerm 并不打算完整复刻历史上的 Unix 系统，也不追求为了功能数量而不断增加复杂性。
+
+| 原则 | 含义 |
+|---|---|
+| Simple Primitives. Infinite Possibilities. | 用少量可靠、可组合的原语构建能力。 |
+| Think in Vim. | 继承有价值的交互思想，而不是照搬不必要的复杂性。 |
+| One Namespace. One Mental Model. | 保持资源访问方式和用户心智模型的一致。 |
+| A Terminal First. Intelligence When Needed. | 保持终端的本质，需要时再引入智能。 |
+| Understand Before Adapting. | 理解问题，再决定如何改变设计。 |
+
+CyberTerm 的许多设计取舍来自真实的开发与使用过程。历史上的思想在这里并非怀旧装饰，而是因为它们至今仍能解决实际问题。
+
+## 版本与项目状态
+
+当前固件源码标识为 **V2.2**，重点是交互体系精炼，以及进一步明确 Vi 模式与 Local Shell 之间的边界。具体设计见 [V2.2 详细设计](docs/V2.2详细设计.md)。
+
+**版本状态说明：** 源码中的版本号本身并不代表 V2.2 已经作为当前正式固件版本发布。正式发布状态、各板型下载镜像、资源数据和校验值，以[固件与版本发布信息](build/README.md)为准。
+
+项目文档：
+
+- [架构思想与设计准则](docs/architecture/架构思想与设计准则.md)
+- [硬件文档](docs/hardware/README.md)
+- [用户操作指南](docs/独立联网终端.md)
+- [固件构建与烧写工具](CyberTerm/tools/README.md)
+
+## 快速开始
+
+CyberTerm 是一个嵌入式固件项目。官方开发流程使用 Windows x64 和 PowerShell 7，项目脚本负责准备工具链与依赖。
+
+在仓库根目录执行：
+
+```powershell
+.\cyberterm.ps1 Init -BuildOnly
+.\cyberterm.ps1 Build -Board Mono -DefaultFeatures
+.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures
+```
+
+烧写前务必阅读[硬件与分区说明](docs/hardware/README.md)，并选择与实际板型完全匹配的固件。禁止在黑白屏和三色屏设备之间混刷。
+
+完整环境配置和贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 仓库结构
+
+| 路径 | 用途 |
+|---|---|
+| `CyberTerm/firmware/` | ESP32-S3 固件源码 |
+| `CyberTerm/tests/` | 自动化与集成测试 |
+| `CyberTerm/tools/` | 构建、烧写和开发工具 |
+| `CyberTerm/host/` | Linux 主机集成 |
+| `build/` | 正式固件及版本资源对照表 |
+| `docs/` | 产品、设计、架构和用户文档 |
+| `TheHolyGrail/` | 设备与显示屏实拍照片 |
+| `skills/` | AI 辅助开发工作流 |
+
+## 参与项目
+
+CyberTerm 是一个持续演进的工程项目。欢迎提交问题、参与技术讨论和贡献代码。开始修改前，请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+请参阅仓库中的许可证及第三方组件声明，了解适用的授权条款。
+
+---
+
+<p align="center">
+  <strong>Simple Primitives. Infinite Possibilities.</strong>
+  <br>
+  带着好奇心、工程纪律，以及对历经时间检验的思想的尊重，认真做好一件喜欢的东西。
+</p>
