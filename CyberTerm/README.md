@@ -1,6 +1,6 @@
 # CyberTerm 固件开发
 
-V2.1 同源构建 [Mono 和 4.2C](../docs/hardware/README.md)，均为键盘输入。两款开发板分别使用[受保护的 USB 直连入口](tools/README.md)。V0.5 通过 USB CDC 与 X5 串口登录服务交互。V1.0 增加 [笔记本键盘模式、K99 菜单、Wi-Fi 和 SSH](../docs/独立联网终端.md)，可由屏端直接连接服务器。串口在 Local TTY 和 PC 键盘模式中互斥使用。
+自 V2.1 起同源构建 [Mono 和 4.2C](../docs/hardware/README.md)（当前源码版本为 **V2.2**，`build/` 最新归档正式版为 V2.1），均为键盘输入。两款开发板分别使用[受保护的 USB 直连入口](tools/README.md)。V0.5 通过 USB CDC 与 X5 串口登录服务交互，后续版本陆续增加 [笔记本键盘模式、蓝牙键盘、Wi-Fi/SSH、统一 VFS 与 V2.2 Vi/Shell 严格分离](../docs/独立联网终端.md)，可由屏端直接连接服务器。串口在 Local TTY 和 PC 键盘模式中互斥使用。
 
 | 目录 | 内容 |
 |---|---|
