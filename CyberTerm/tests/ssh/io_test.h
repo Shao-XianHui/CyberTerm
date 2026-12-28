@@ -9,8 +9,12 @@ static int digitalRead(int pin){assert(pin==18);return level;}
 static void pinMode(int,int){}
 static void delay(int){}
 static bool psramFound(){return true;}
-static bool failAllocation;
-static void *ps_calloc(size_t n,size_t len){return failAllocation?nullptr:calloc(n,len);}
+static bool failPanel,failAllocation;
+static size_t allocations,firstBytes;
+static void *ps_calloc(size_t n,size_t len){
+  if(!allocations++)firstBytes=n*len;
+  return failAllocation?nullptr:calloc(n,len);
+}
 static struct Port {
   std::string in,out;
   bool attached=true;
@@ -32,6 +36,7 @@ static struct Port {
 #include "Console.cpp"
 #if CT_RLCD_42C
 U8G2 *CT::ST7306::begin(){
+  if(failPanel)return nullptr;
   static U8G2 panel;
   static Ink mask;
   ink=&mask;
@@ -40,7 +45,7 @@ U8G2 *CT::ST7306::begin(){
 #else
 ST7305_U8g2::ST7305_U8g2(int,int,int,int,int){}
 ST7305_U8g2::~ST7305_U8g2(){}
-bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return true;}
+bool ST7305_U8g2::begin(uint8_t,const u8g2_cb_t*){return !failPanel;}
 #endif
 void startKeyboard(){}
 bool pollKeyboard(KeySink){return false;}
@@ -146,11 +151,16 @@ static void testRefresh(){
   Launcher::page=Launcher::Home;render();
 }
 static void testConsoleRouting(){
+  failPanel=true;
+  startConsole();pollConsole();
+  assert(!started && !g && !shown && !allocations);
+  failPanel=false;
   failAllocation=true;
   startConsole();pollConsole();
-  assert(!started && !shown);
+  assert(!started && g && !shown && allocations==1 && firstBytes==3600);
   failAllocation=false;
-  startConsole();assert(started && shown);
+  allocations=0;
+  startConsole();assert(started && shown && firstBytes==3600 && allocations>=1);
   // The bytes for F12, menu item 2 and Enter must not take over the UI.
   Serial.in="\x1b[24~2\r\x1b[5;1H\x1b[6n";
   pollConsole();

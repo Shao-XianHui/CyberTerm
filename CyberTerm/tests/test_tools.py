@@ -16,14 +16,14 @@ from datetime import date
 from types import SimpleNamespace
 
 
-def sample(board="Mono", commit="a"*40, extra=b""):
+def sample(board="Mono", commit="a"*40, extra=b"", flags="10"):
     data = bytearray(512)
     data[0:2] = bytes([233,1])
     data[12], data[23] = 9,1
     struct.pack_into("<II", data, 24, 0x3c000020, 472)
     data[32:36] = bytes.fromhex("3254cdab")
     data[176:208] = bytes.fromhex(ct.digest(b"elf"))
-    tag = f"CTFW1|V2.1|{board}|{commit}|0|10".encode()+b"\0"+extra
+    tag = f"CTFW1|V2.1|{board}|{commit}|0|{flags}".encode()+b"\0"+extra
     data[224:224+len(tag)] = tag
     checksum=0xef
     for value in data[32:504]:
@@ -108,6 +108,14 @@ class Tools(unittest.TestCase):
                 self.assertRaises(RuntimeError,ct.application,root,tricolor=True)
                 with patch.object(firmware,"revision",return_value=("a"*40,True)):
                     self.assertRaises(RuntimeError,ct.application,root,current=True)
+                with patch.object(firmware,"revision",return_value=("b"*40,False)):
+                    self.assertRaises(RuntimeError,ct.application,root,current=True)
+                args.write_text("0x0 CyberTerm.ino.bin")
+                self.assertRaisesRegex(RuntimeError,"offset",firmware.inspect,root,"Mono")
+                args.write_text("0x10000 CyberTerm.ino.bin")
+                (root/"CyberTerm.ino.elf").write_bytes(b"unrelated")
+                self.assertRaisesRegex(RuntimeError,"ELF",firmware.inspect,root,"Mono")
+                (root/"CyberTerm.ino.elf").write_bytes(b"elf")
                 for file in (img,part,args,root/"CyberTerm.ino.elf",root/"CyberTerm.ino.map",root/"build.options.json"):
                     original=file.read_bytes()
                     file.write_bytes(original+b" ")
@@ -150,10 +158,27 @@ class Tools(unittest.TestCase):
                 release.check_table(root)
                 self.assertRaises(RuntimeError,release.stage_pair,root,"V2.1.0",day)
             color=root/"CyberTerm-V2.1-4.2C.bin"
+            color.write_bytes(sample("4.2C",flags="11"))
+            self.assertRaisesRegex(RuntimeError,"companion",release.check_table,root)
+            color.write_bytes(sample("Mono"))
+            self.assertRaisesRegex(RuntimeError,"target mismatch",release.check_table,root)
             color.write_bytes(sample("4.2C","b"*40))
             self.assertRaises(RuntimeError,release.check_table,root)
             color.unlink()
             self.assertRaises(OSError,release.check_table,root)
+
+    def test_candidate_rejects_nondefault_before_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            table=root/"README.md"
+            old="|---|\n"+release.END+"\n"
+            table.write_text(old)
+            pair=sample(flags="00"),{"features":{"CT_FEATURE_PING":0,"CT_FEATURE_SCP":0}}
+            with patch.object(firmware,"verified",return_value=pair),patch.object(release,"build_metrics") as metrics:
+                self.assertRaisesRegex(RuntimeError,"default features",release.stage_pair,root,"V2.1",date.today())
+                metrics.assert_not_called()
+            self.assertEqual(list(root.glob("*.bin")),[])
+            self.assertEqual(table.read_text(),old)
 
     def test_active_session(self):
         for procs in (["login","bash"],["vi"],["agetty","bash"],["top"]):

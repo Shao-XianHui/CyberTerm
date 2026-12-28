@@ -151,9 +151,9 @@ def flash(client, tty, app):
     image = LOCAL / "tools/esptool-linux-aarch64/esptool"
     check(run(client,"sha256sum "+ESPTOOL).split()[0]==digest(image.read_bytes()),
           "Remote esptool differs from validated tool")
-    folder = stage(client,{"CyberTerm.bin":app})
+    folder = stage(client,{"CyberTerm.bin":app, "firmware.py":Path(firmware.__file__).read_bytes()})
     script = (CT/"tools/flash-x5.sh").read_text(encoding="utf-8")
-    command = f"cd {folder}\nset -- {PORT} {tty} {ESPTOOL} {digest(app)}\n"+script
+    command = f"cd {folder} || exit 1\nset -- {PORT} {tty} {ESPTOOL} {digest(app)} Mono\n"+script
     try:
         print(run(client,command,timeout=110))
     finally:

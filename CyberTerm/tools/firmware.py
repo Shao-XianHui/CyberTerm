@@ -10,7 +10,6 @@ import struct
 import subprocess
 import sys
 
-import features
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL = ROOT / ".cyberterm"
@@ -115,6 +114,7 @@ def mono_port(ports, registered, request):
 
 
 def seal(board, cli):
+    import features  # The X5 image check runs without the host feature resolver.
     directory = folder(board)
     _, meta = inspect(directory, board)
     check((meta["commit"], meta["dirty"]) == revision(), "Source changed during build")

@@ -5,11 +5,20 @@ port=$1
 tty=$2
 tool=$3
 expected=$4
+test "$5" = Mono
 unit=cyberterm-getty@$tty.service
 test "$port" = /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00
 printf '%s\n' "$tty" | grep -Eq '^ttyACM[0-9]+$'
 test "$(readlink -e "$port")" = "/dev/$tty"
 printf '%s  CyberTerm.bin\n' "$expected" | sha256sum -c -
+# Verify the transferred application with the same parser as the host.
+python3 -I -B - <<'PY'
+import runpy
+from pathlib import Path
+fw = runpy.run_path("firmware.py")
+meta = fw["identity"](Path("CyberTerm.bin").read_bytes(), "Mono")
+fw["check"](not meta["dirty"] and meta["commit"] != "unknown", "Unverified build")
+PY
 command -v fuser >/dev/null
 exec 9>/run/lock/cyberterm-flash.lock
 flock -n 9 || { echo "CyberTerm update in progress"; exit 1; }
