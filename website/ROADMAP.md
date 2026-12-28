@@ -33,6 +33,10 @@ vimer.top 是 CyberTerm 项目介绍、固件烧录工具与《终端之外》�
 
 建议目录：website/index.html、css/、js/、images/、vendor/、deploy/、README.md；仅在实际需要时创建目录。规划文件为本目录 ROADMAP.md。第一版不实现文章出版、发布日志同步、Vi Mode 或自动化部署。
 
+### Web 烧写专项研究（V0.1 深化）
+
+见 [Web 固件烧写专项研究计划](docs/Web固件烧写专项研究计划.md)。以桌面/Web 对照实验定位复位、USB 重枚举与版本确认问题，目标为双板正常流程自动下载、写入校验、重启、重连与实际版本确认。允许重新选型或修改第三方库；固件协作接口须独立评审。本专项不代表现有 V0.1 已支持三色板或已通过验收，不改变现有烧录安全门槛。
+
 ### V0.2 自动化发布
 
 源：Shao-XianHui/beyond-the-terminal（私有 TeX 仓库）、Shao-XianHui/CyberTerm（固件、文档、发布日志）。文章完成或固件 Release 发布不等于网站公开授权。
