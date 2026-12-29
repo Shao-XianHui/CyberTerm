@@ -37,7 +37,7 @@
 {"ls","",CT::I18n::TextId::UsageLs,ShellEntry,intent<Action::List>,
  "ls /connections\0List the current directory or a path. A final slash marks a directory.\0列出当前目录或指定路径，末尾斜线表示目录。"},
 {"cd","",CT::I18n::TextId::UsageCd,ShellEntry,intent<Action::ChangeDir>,
- "cd /connections\0Change the working directory. Use .. for the parent and / for root.\0改变工作目录。.. 到上级，/ 到根目录。"},
+ "cd /connections\0Change the working directory. Bare cd returns to the session initial directory, ~ goes to /mnt/sd/cyberterm, - returns to the previous directory, .. to parent, and / to root.\0改变工作目录。空参数 cd 返回当前会话初始目录，~ 到 /mnt/sd/cyberterm，- 返回上一次目录，.. 到上级，/ 到根目录。"},
 {"pwd","",CT::I18n::TextId::UsagePwd,NoArgs|ShellEntry,intent<Action::Pwd>,
  "pwd\0Print the absolute working path. Check this after a card change.\0输出当前绝对路径。换卡后请核对。"},
 {"rm","",CT::I18n::TextId::UsageRm,ShellEntry,intent<Action::Remove>,

@@ -137,6 +137,7 @@ namespace O=CT::Objects;
 namespace V=CT::Vfs;
 using K=V::Kind;
 static K location=K::Root;
+static V::Path shellInitDir="/",shellPrevDir{};
 static uint32_t mountedGeneration,mountedSerial;
 static void selectMount(K k){
   location=k;
@@ -294,6 +295,8 @@ static void menuOption(CT::Options::Key key,int value){
 
 void begin(VTermAllocatorFunctions *a){
   selectMount(K::Root);
+  strcpy(shellInitDir,"/");
+  shellPrevDir[0]=0;
   allocator=a;port.set("22");Profiles::begin();CT::Identity::init();
   Sound::begin(Profiles::soundEnabled());
   idleMin=Profiles::idleMinutes();stbStyle=Profiles::standbyStyle();
@@ -1110,6 +1113,8 @@ static Result openLocalShell(bool promptNow){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
+    strlcpy(shellInitDir,cwd(),sizeof shellInitDir);
+    shellPrevDir[0]=0;
     shellWrite("CyberTerm " CT_VERSION);shellWrite(CT_TEXT(ShellGreeting));
   }
   if(promptNow)shellPrompt();
@@ -2030,12 +2035,20 @@ static Result objects(CT::Action action,const char *args){
   if(action==A::SdRemove)return {Status::Denied,CT_TEXT(MigrateRm)};
   if(action==A::CtBrowse)return {Status::Denied,CT_TEXT(MigrateCdRoot)};
   if(action==A::SdBrowse)return {Status::Denied,CT_TEXT(MigrateCdSd)};
+  while(*args==' ')++args;
   bool pair=action==A::Move || action==A::Copy;
   V::Path first{},second{};
   if(*args && !O::parse(args,first,pair?&second:nullptr))
     return {Status::Invalid,pair?CT_TEXT(UsageCp):CT_TEXT(VfsPath)};
   if(action==A::Pwd)return {Status::Ok,cwd()};
   if(action==A::List && !*first)strcpy(first,".");
+  if(action==A::ChangeDir){
+    if(!*first)strlcpy(first,*shellInitDir?shellInitDir:"/",sizeof first);
+    else if(!strcmp(first,"-")){
+      if(!*shellPrevDir)return {Status::Failed,CT_TEXT(NoPreviousDir)};
+      strlcpy(first,shellPrevDir,sizeof first);
+    }
+  }
   if(!*first)return {Status::Invalid,action==A::ChangeDir?CT_TEXT(UsageCd):action==A::Copy?CT_TEXT(UsageCp):
       action==A::Cat?CT_TEXT(UsageCat):action==A::Ed?CT_TEXT(UsageEd):action==A::Touch?CT_TEXT(UsageTouch):CT_TEXT(UsageRm)};
   V::Target src,dst;
@@ -2120,6 +2133,8 @@ static Result objects(CT::Action action,const char *args){
     return {};
   }
   if(action==A::ChangeDir){
+    V::Path &oldCwd=second;
+    strlcpy(oldCwd,cwd(),sizeof oldCwd);
     if(sd){
       auto e=loadSdDir(rel);
       if(e!=S::Error::Ok){
@@ -2142,6 +2157,7 @@ static Result objects(CT::Action action,const char *args){
       selectMount(src.kind);
       if(!shellActive && (page==Accounts || page==SdBrowser || page==SdViewer))go(Home);
     }
+    if(strcmp(oldCwd,cwd()))strlcpy(shellPrevDir,oldCwd,sizeof shellPrevDir);
     prefix.reset();
     return {};
   }
