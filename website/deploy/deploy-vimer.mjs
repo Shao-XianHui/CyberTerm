@@ -243,6 +243,7 @@ export async function verifyHttpEndpoints(verifyUrl, { checkHttpRedirect = false
   const requiredAssets = [
     "/favicon.svg",
     "/css/site.css",
+    "/images/hero-hardware.webp",
     "/js/product-copy.js",
     "/js/i18n.js",
     "/js/main.js",
@@ -454,7 +455,7 @@ function createSshTransport({ host, port = 22, identityFile = null, targetDir, b
     async copyWhitelistTo(dstDir, websiteRoot) {
       const safeDst = assertSafeTargetPath(dstDir, { isLocalMock: false });
       const tmpStage = `/tmp/cyberterm-stage-${Date.now()}`;
-      sshRun(`rm -rf '${tmpStage}' && mkdir -p '${tmpStage}/en' '${tmpStage}/css' '${tmpStage}/js/core' '${tmpStage}/vendor/esptool-js'`);
+      sshRun(`rm -rf '${tmpStage}' && mkdir -p '${tmpStage}/en' '${tmpStage}/css' '${tmpStage}/images' '${tmpStage}/js/core' '${tmpStage}/vendor/esptool-js'`);
       try {
         for (const rel of DEPLOY_WHITELIST) {
           execFileSync("scp", [...scpBaseArgs, path.join(websiteRoot, rel), `${host}:${tmpStage}/${rel}`], {

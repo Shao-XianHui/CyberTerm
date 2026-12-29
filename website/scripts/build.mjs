@@ -34,6 +34,10 @@ export const DIST_DIR = path.join(WEBSITE_ROOT, "dist");
 export const STATIC_COPY_FILES = Object.freeze([
   "favicon.svg",
   "css/site.css",
+  "images/hero-hardware.webp",
+  "images/dual-editions.webp",
+  "images/ssh-session.webp",
+  "images/field-usage.webp",
   "js/firmware.js",
   "js/flasher.js",
   "js/product-copy.js",
@@ -75,6 +79,7 @@ export function renderPageFromTemplate(templateHtml, { lang, product, ui }) {
     HTML_LANG: lang,
     PAGE_TITLE: escapeHtml(ui.pageTitle),
     META_DESCRIPTION: escapeHtml(`${product.tagline} ${product.summary}`),
+    CANONICAL_URL: isEn ? "https://vimer.top/en/" : "https://vimer.top/",
     ASSET_PREFIX: isEn ? "../" : "",
     ZH_HREF: isEn ? "../" : "./",
     EN_HREF: isEn ? "./" : "en/",

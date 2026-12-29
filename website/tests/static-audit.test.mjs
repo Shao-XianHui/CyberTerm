@@ -33,12 +33,20 @@ test("Built dist/ HTML/CSS/JS contain zero external CDN, font, script, or upload
 
   assert.doesNotMatch(css, /https?:\/\//i);
 
+  const allowedHtmlUrls = new Set([
+    "https://github.com/Shao-XianHui/CyberTerm",
+    "https://vimer.top/",
+    "https://vimer.top/en/",
+  ]);
+
   for (const h of htmlFiles) {
     const html = readDistUtf8(h);
-    assert.doesNotMatch(html, /<(script|link|img|iframe)[^>]+(src|href)\s*=\s*["']https?:/i, `${h} has external resource`);
+    // Block any external script, stylesheet, icon, img, or iframe (canonical/alternate SEO links are metadata only)
+    assert.doesNotMatch(html, /<(script|img|iframe)[^>]+src\s*=\s*["']https?:/i, `${h} has external media/script`);
+    assert.doesNotMatch(html, /<link[^>]+rel\s*=\s*["'](stylesheet|icon|preload|preconnect)["'][^>]+href\s*=\s*["']https?:/i, `${h} has external stylesheet/icon`);
     const urls = html.match(/https?:\/\/[^\s"'<>]+/g) || [];
     for (const url of urls) {
-      assert.equal(url, "https://github.com/Shao-XianHui/CyberTerm");
+      assert.ok(allowedHtmlUrls.has(url), `${h} contains unexpected external URL: ${url}`);
     }
   }
 
@@ -94,4 +102,8 @@ test("Built dist/index.html and dist/en/index.html include localized noscript fa
     assert.ok(html.includes(`href="${iconHref}"`), `${label} missing same-origin icon ${iconHref}`);
   }
   assert.ok(fs.existsSync(path.join(DIST_DIR, "favicon.svg")), "dist/favicon.svg must exist");
+  assert.ok(zhHtml.includes('<link rel="canonical" href="https://vimer.top/">'));
+  assert.ok(enHtml.includes('<link rel="canonical" href="https://vimer.top/en/">'));
+  assert.ok(zhHtml.includes('hreflang="en" href="https://vimer.top/en/"'));
+  assert.ok(enHtml.includes('hreflang="zh-CN" href="https://vimer.top/"'));
 });

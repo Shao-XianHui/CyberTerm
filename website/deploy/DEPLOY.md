@@ -13,11 +13,12 @@
   + 静态资产 (favicon.svg, css/, js/, vendor/esptool-js/)
           │
           ▼  cd website && npm run build  (Node.js 原生零依赖构建)
-独立静态发布目录 website/dist/ (19 个确定性静态文件，Git 忽略)
+独立静态发布目录 website/dist/ (23 个确定性静态文件，Git 忽略)
   ├── index.html          (中文正式页，URL: https://vimer.top/)
   ├── en/index.html       (英文正式页，URL: https://vimer.top/en/)
   ├── favicon.svg
   ├── css/site.css
+  ├── images/*.webp       (4 张真实 CyberTerm 硬件实拍图)
   ├── js/{firmware,flasher,product-copy,i18n,main}.js
   ├── js/core/*.js        (8 个核心 ES Module)
   └── vendor/esptool-js/{bundle.js,LICENSE}
@@ -34,13 +35,17 @@
   - 禁用 JS（`<noscript>`）或页面空闲时，顶栏 `中文 / EN` 通过原生 `<a href>` 在 `/` 与 `/en/` 之间直接切换；
   - 若设备已连接或正在选择/烧写固件，前端自动转为**原地无刷新切换语言**，绝不中断当前 Web Serial 会话或丢失状态。
 
-### 1.2 19 项构建产物发布白名单（唯一允许进入 `/var/www/vimer.top/`）
+### 1.2 23 项构建产物发布白名单（唯一允许进入 `/var/www/vimer.top/`）
 
 ```text
 index.html
 en/index.html
 favicon.svg
 css/site.css
+images/hero-hardware.webp
+images/dual-editions.webp
+images/ssh-session.webp
+images/field-usage.webp
 js/firmware.js
 js/flasher.js
 js/product-copy.js

@@ -41,7 +41,9 @@ function startMockNginx(siteRootDir) {
             ? "text/css; charset=utf-8"
             : rel.endsWith(".svg")
               ? "image/svg+xml"
-              : "text/html; charset=utf-8",
+              : rel.endsWith(".webp")
+                ? "image/webp"
+                : "text/html; charset=utf-8",
         "Content-Security-Policy": VIMER_CSP,
         "Permissions-Policy": VIMER_PERMS,
         "Cache-Control": rel === "/index.html" || rel === "/en/index.html" ? "no-cache, must-revalidate" : "public, max-age=3600, must-revalidate",
@@ -87,7 +89,7 @@ test("Path safety guard blocks dangerous paths and requires --confirm-production
   );
 });
 
-test("Local mock inplace deployment: builds dist/, runs full pre-deploy tests, backs up, clears, copies 19 whitelisted built files, verifies SHA-256 & HTTP (/ and /en/)", async () => {
+test("Local mock inplace deployment: builds dist/, runs full pre-deploy tests, backs up, clears, copies 23 whitelisted built files, verifies SHA-256 & HTTP (/ and /en/)", async () => {
   const env = seedMockProductionSite();
   const { server, verifyUrl } = await startMockNginx(env.targetDir);
   try {

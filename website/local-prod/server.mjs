@@ -43,6 +43,7 @@ const MIME_MAP = Object.freeze({
   ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
   ".txt": "text/plain; charset=utf-8",
 });
 
@@ -55,7 +56,7 @@ function buildSecurityHeaders(relPath) {
   };
   if (relPath === "index.html" || relPath === "en/index.html") {
     headers["Cache-Control"] = "no-cache, must-revalidate";
-  } else if (/^(css|js|vendor)\//.test(relPath)) {
+  } else if (/^(css|js|vendor|images)\//.test(relPath)) {
     headers["Cache-Control"] = "public, max-age=3600, must-revalidate";
   }
   return headers;

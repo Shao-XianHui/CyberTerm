@@ -13,6 +13,7 @@ import { PRODUCT_COPY } from "./product-copy.js";
 import {
   UI_STRINGS,
   describeDeviceStatus,
+  formatBoardDisplayName,
   formatConfirmAckText,
   getRecoveryHint,
   normalizeLang,
@@ -76,6 +77,8 @@ const els = {
   metaState: document.getElementById("meta-state"),
   metaDevice: document.getElementById("meta-device"),
   metaVerify: document.getElementById("meta-verify"),
+  workbenchDot: document.getElementById("workbench-dot"),
+  workbenchStatePill: document.getElementById("workbench-state-pill"),
   logOutput: document.getElementById("log-output"),
   btnCopyLog: document.getElementById("btn-copy-log"),
 };
@@ -156,9 +159,10 @@ function render(snap) {
   els.reauthPanel.hidden = !showReauth;
   els.btnAuthorizeRom.disabled = !showReauth || snap.busy;
 
+  const boardLabel = formatBoardDisplayName(snap.boardProfile, currentLang);
   els.boardStatus.textContent = snap.boardProfile.verifiedOnHardware
-    ? `${snap.boardProfile.displayName}${ui.boardVerifiedSuffix}`
-    : `${snap.boardProfile.displayName}${ui.boardPendingSuffix}`;
+    ? `${boardLabel}${ui.boardVerifiedSuffix}`
+    : `${boardLabel}${ui.boardPendingSuffix}`;
 
   els.deviceStatus.textContent = describeDeviceStatus(snap, currentLang);
 
@@ -233,8 +237,10 @@ function render(snap) {
     }
   }
 
-  // Technical details & bounded log (strictly textContent)
+  // Technical details, workbench status indicator & bounded log (strictly textContent)
   els.metaState.textContent = snap.state;
+  if (els.workbenchStatePill) els.workbenchStatePill.textContent = snap.state;
+  if (els.workbenchDot) els.workbenchDot.setAttribute("data-state", snap.state);
   els.metaDevice.textContent = snap.deviceMeta;
   els.metaVerify.textContent = snap.verifyMeta;
   els.logOutput.textContent = snap.logText;
