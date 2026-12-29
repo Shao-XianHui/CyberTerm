@@ -7,7 +7,11 @@ tool=$3
 expected=$4
 test "$5" = Mono
 unit=cyberterm-getty@$tty.service
-test "$port" = /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00
+case "$port" in
+    /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00|\
+    /dev/serial/by-id/usb-Espressif_Systems_ESP32S3_DEV_44B176A32C08-if01) ;;
+    *) exit 1 ;;
+esac
 printf '%s\n' "$tty" | grep -Eq '^ttyACM[0-9]+$'
 test "$(readlink -e "$port")" = "/dev/$tty"
 printf '%s  CyberTerm.bin\n' "$expected" | sha256sum -c -

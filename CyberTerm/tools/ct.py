@@ -22,7 +22,12 @@ BUILD_42C = firmware.folder("4.2C")
 HOST = "192.168.128.10"
 KNOWN = LOCAL / "RDK-X5-RLCD-Terminal/known_hosts"
 ID = "44:B1:76:A3:2C:08"
+ID_COMPACT = ID.replace(":", "")
 PORT = "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_" + ID + "-if00"
+PORTS = (
+    "/dev/serial/by-id/usb-Espressif_Systems_ESP32S3_DEV_" + ID_COMPACT + "-if01",
+    PORT,
+)
 REMOTE = "/root/cyberterm-rlcd"
 ESPTOOL = "/root/rdk-x5-rlcd-link/esptool"
 CONFIG = ("install.sh", "cyberterm-getty@.service", "90-cyberterm.rules")
@@ -87,10 +92,18 @@ def run(client, cmd, timeout=45):
 
 
 def identify(client):
-    result = run(client, f'test -c {PORT} && readlink -e {PORT} || echo missing')
+    checks = " ".join(f'"{p}"' for p in PORTS)
+    result = run(client, f'for p in {checks}; do if test -c "$p"; then readlink -e "$p"; fi; done')
     check(re.fullmatch(r"/dev/ttyACM[0-9]+",result),
           f"Expected board {ID} unavailable. No alternative device selected")
     return result.split("/")[-1]
+
+
+def active_port(client):
+    checks = " ".join(f'"{p}"' for p in PORTS)
+    result = run(client, f'for p in {checks}; do if test -c "$p"; then printf "%s\\n" "$p"; fi; done')
+    check(result in PORTS, f"Expected board {ID} unavailable. No alternative device selected")
+    return result
 
 
 def status(client, tty):
@@ -128,10 +141,11 @@ def install(client, tty):
     if users:
         run(client,f"systemctl is-active --quiet cyberterm-getty@{tty}.service")
     else:
+        port = active_port(client)
         # No terminal service may hold the port during a DSR query.
         run(client,f"""command -v fuser >/dev/null
-if fuser -s {PORT}; then echo 'Port busy'; exit 1; fi
-python3 - {PORT} <<'PY'
+if fuser -s {port}; then echo 'Port busy'; exit 1; fi
+python3 - {port} <<'PY'
 import serial,sys
 with serial.Serial(sys.argv[1],115200,timeout=2,exclusive=True) as link:
     link.reset_input_buffer()
@@ -151,9 +165,10 @@ def flash(client, tty, app):
     image = LOCAL / "tools/esptool-linux-aarch64/esptool"
     check(run(client,"sha256sum "+ESPTOOL).split()[0]==digest(image.read_bytes()),
           "Remote esptool differs from validated tool")
+    port = active_port(client)
     folder = stage(client,{"CyberTerm.bin":app, "firmware.py":Path(firmware.__file__).read_bytes()})
     script = (CT/"tools/flash-x5.sh").read_text(encoding="utf-8")
-    command = f"cd {folder} || exit 1\nset -- {PORT} {tty} {ESPTOOL} {digest(app)} Mono\n"+script
+    command = f"cd {folder} || exit 1\nset -- {port} {tty} {ESPTOOL} {digest(app)} Mono\n"+script
     try:
         print(run(client,command,timeout=110))
     finally:

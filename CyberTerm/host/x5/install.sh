@@ -3,8 +3,16 @@
 set -eu
 cd "$(dirname "$0")"
 test "$(id -u)" = 0 || { echo 'Run as root' >&2; exit 1; }
-link=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00
-test -c "$link" || { echo 'Expected CyberTerm board not present' >&2; exit 1; }
+link=''
+for candidate in \
+    /dev/serial/by-id/usb-Espressif_Systems_ESP32S3_DEV_44B176A32C08-if01 \
+    /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00; do
+    if test -c "$candidate"; then
+        link=$candidate
+        break
+    fi
+done
+test -n "$link" && test -c "$link" || { echo 'Expected CyberTerm board not present' >&2; exit 1; }
 dev=$(readlink -f "$link")
 tty=$(basename "$dev")
 echo "$tty" | grep -Eq '^ttyACM[0-9]+$'
