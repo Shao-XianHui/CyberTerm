@@ -9,6 +9,8 @@
 #include "DeviceLabel.h"
 #include "src/services/Nodes.h"
 #include "src/services/Completion.h"
+#include "src/services/ShellRedirect.h"
+#include "src/services/ShellV23.h"
 
 #include "src/services/Session.h"
 #include "src/services/Wireless.h"
@@ -28,6 +30,8 @@ static CT::Wireless wireless;
 static CT::Operation scriptOp,fileOp;
 static CT::Objects::Editor *editor;
 static CT::Objects::FileTask *fileTask;
+static CT::Shell::RedirectSink *redirSink=nullptr;
+static int lastFgSlot=-1;
 static CT::History::Mode historyMode=CT::History::Mode::Vi;
 static void abortLocal();
 static Vi::Prefix prefix;
@@ -137,7 +141,7 @@ namespace O=CT::Objects;
 namespace V=CT::Vfs;
 using K=V::Kind;
 static K location=K::Root;
-static V::Path shellInitDir="/",shellPrevDir{};
+static V::Path shellPrevDir{};
 static uint32_t mountedGeneration,mountedSerial;
 static void selectMount(K k){
   location=k;
@@ -295,8 +299,8 @@ static void menuOption(CT::Options::Key key,int value){
 
 void begin(VTermAllocatorFunctions *a){
   selectMount(K::Root);
-  strcpy(shellInitDir,"/");
   shellPrevDir[0]=0;
+  lastFgSlot=-1;
   allocator=a;port.set("22");Profiles::begin();CT::Identity::init();
   Sound::begin(Profiles::soundEnabled());
   idleMin=Profiles::idleMinutes();stbStyle=Profiles::standbyStyle();
@@ -558,11 +562,13 @@ static void stopAll(Status reason=Status::Cancelled){
   for(int i=0;i<Remote::MaxSessions;++i)
     if(!sshSlots[i].sess.isIdle())stopSlot(i,reason);
 }
+static void shellDataWriteLn(const char *s);
 static bool switchToSlot(int idx){
   if(idx<0 || idx>=Remote::MaxSessions || !sshSlots[idx].sess.isLive() || !sshSlots[idx].term)
     return false;
   if(fgSlot>=0 && fgSlot!=idx && sshSlots[fgSlot].sess.isLive())prevSlot=fgSlot;
   fgSlot=idx;
+  lastFgSlot=idx;
   syncFgRemote();
   if(!sshSlots[idx].sess.temporary())setFields(sshSlots[idx].meta);
   remote->markAllDirty();
@@ -576,6 +582,7 @@ static Result backgroundCurrent(){
     return {Status::Denied,CT_TEXT(NoActiveSshSession)};
   int sid=fgSlot+1;
   prevSlot=fgSlot;
+  lastFgSlot=fgSlot;
   Result r=openLocalShell(false);
   if(!r.ok())return r;
   char msg[48];
@@ -640,7 +647,7 @@ static Result listSessions(bool inlineShell){
   int shownCount=0;
   static char summary[64];
   size_t pos=size_t(snprintf(summary,sizeof summary,"SSH:"));
-  if(inlineShell)shellWriteLn(CT_TEXT(SessionColumns));
+  if(inlineShell)shellDataWriteLn(CT_TEXT(SessionColumns));
   for(int i=0;i<Remote::MaxSessions;++i){
     const auto &sl=sshSlots[i];
     bool live=sl.sess.isLive() && sl.term;
@@ -650,21 +657,21 @@ static Result listSessions(bool inlineShell){
     const char *st=live?(i==fgSlot?"FG":"BG"):(busy?"..":"X ");
     const char *labelName=sl.meta.alias[0]?sl.meta.alias:sl.meta.host;
     if(inlineShell){
-      char line[80];
+      char line[64];
       if(sl.meta.alias[0])
-        snprintf(line,sizeof line," %d  %s  %-10.10s %.12s@%.16s:%u",
+        snprintf(line,sizeof line," %d  %s  %-10.10s %.10s@%.14s:%u",
                  i+1,st,sl.meta.alias,sl.meta.user,sl.meta.host,sl.meta.port);
       else
         snprintf(line,sizeof line," %d  %s  %.14s@%.20s:%u",
                  i+1,st,sl.meta.user,sl.meta.host,sl.meta.port);
-      shellWriteLn(line);
+      shellDataWriteLn(line);
     }else if(pos+12<sizeof summary){
       pos+=size_t(snprintf(summary+pos,sizeof summary-pos," #%d%s%.8s",
                            i+1,(live && i==fgSlot)?"*":(sl.disconnected?"x":""),labelName));
     }
   }
   if(!shownCount){
-    if(inlineShell)shellWriteLn(CT_TEXT(NoSessions));
+    if(inlineShell)shellDataWriteLn(CT_TEXT(NoSessions));
     return {Status::Ok,CT_TEXT(NoActiveSshSessions)};
   }
   return inlineShell?Result{}:Result{Status::Ok,summary};
@@ -789,7 +796,7 @@ static bool switchPcMode(bool enable,PcOutput output){
   return true;
 }
 static bool foregroundBusy(){
-  if(anySshActive() || editor || fileTask || shellPager.active() || shellPasswd.active())return true;
+  if(anySshActive() || editor || fileTask || redirSink || shellPager.active() || shellPasswd.active())return true;
 #if CT_FEATURE_PING
   if(CT::Ping::active())return true;
 #endif
@@ -1051,6 +1058,36 @@ static void shellWriteLn(const char *s){
   if(s && *s)shellWrite(s);
   shellWrite("\r\n");
 }
+static void shellDataWrite(const char *s,size_t n){
+  if(!s || !n)return;
+  if(redirSink && !redirSink->awaitingConfirm){
+    redirSink->writeRaw(s,n);
+    return;
+  }
+  char chunk[128];
+  size_t out=0;
+  for(size_t i=0;i<n;++i){
+    char c=s[i];
+    if(c=='\r' && i+1<n && s[i+1]=='\n')continue;
+    if(out+2>=sizeof chunk){
+      chunk[out]=0;shellWrite(chunk);out=0;
+    }
+    if(c=='\n'){chunk[out++]='\r';chunk[out++]='\n';}
+    else chunk[out++]=c;
+  }
+  if(out){chunk[out]=0;shellWrite(chunk);}
+}
+static void shellDataWriteStr(const char *s){
+  if(s && *s)shellDataWrite(s,strlen(s));
+}
+static void shellDataWriteLn(const char *s){
+  if(redirSink && !redirSink->awaitingConfirm){
+    redirSink->writeLn(s);
+    return;
+  }
+  if(s && *s)shellDataWrite(s,strlen(s));
+  shellWrite("\r\n");
+}
 static const char *prompt(){
   static char text[64];
   snprintf(text,sizeof text,"ct:%s> ",shortPath(21));
@@ -1113,7 +1150,6 @@ static Result openLocalShell(bool promptNow){
   go(LocalShellPage);
   if(!shellStarted){
     shellStarted=true;
-    strlcpy(shellInitDir,cwd(),sizeof shellInitDir);
     shellPrevDir[0]=0;
     shellWrite("CyberTerm " CT_VERSION);shellWrite(CT_TEXT(ShellGreeting));
   }
@@ -1130,34 +1166,34 @@ static void identityLine(unsigned i,char *out,size_t size){
 }
 static void printInfoToShell(){
   char b[80],up[20];
-  shellWriteLn(CT_TEXT(Identity));
-  for(unsigned i=0;i<3;++i){identityLine(i,b,sizeof b);shellWriteLn(b);}
-  shellWriteLn(CT_TEXT(System));
+  shellDataWriteLn(CT_TEXT(Identity));
+  for(unsigned i=0;i<3;++i){identityLine(i,b,sizeof b);shellDataWriteLn(b);}
+  shellDataWriteLn(CT_TEXT(System));
   formatUptime(up,sizeof up);
   snprintf(b,sizeof b,"ESP32-S3 %uMHz Flash %uMiB %s",
            unsigned(ESP.getCpuFreqMHz()),unsigned(ESP.getFlashChipSize()>>20),version);
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   if(Net::online()){
     snprintf(b,sizeof b,"Wi-Fi: %s IP %s %ddBm",Net::ssid,WiFi.localIP().toString().c_str(),int(WiFi.RSSI()));
   }else{
     snprintf(b,sizeof b,"Wi-Fi: %s",wifiStatus());
   }
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   snprintf(b,sizeof b,"BLE: %.18s (%s)",keyboardName(),keyboardStatus());
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(HeapKibFreeLowMax),
            unsigned(ESP.getFreeHeap()/1024),unsigned(ESP.getMinFreeHeap()/1024),
            unsigned(ESP.getMaxAllocHeap()/1024));
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(PsramKibFree),
            unsigned(ESP.getFreePsram()/1024),unsigned(ESP.getPsramSize()/1024));
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(StackHwmLoopBSshB),
            loopStackSpare(),Remote::stackSpare(),up);
-  shellWriteLn(b);
+  shellDataWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(SavedWiFiSsh),
            Profiles::wifi.count,Profiles::ssh.count,Profiles::ssh.capacity,T::groups());
-  shellWriteLn(b);
+  shellDataWriteLn(b);
 }
 static void cancelScript(){
   scriptPlan.clear();
@@ -1454,6 +1490,21 @@ static void pagerEmit(const char *s,bool pcOnly){
   if(pcOnly){if(pc)pcFeedback.emitRaw(s);}
   else shellWrite(s);
 }
+static void pagerRowText(int rowIdx){
+  if(shellPager.lessDoc){
+    auto *doc=static_cast<CT::ShellV23::LessDoc*>(shellPager.lessDoc);
+    doc->getLine(rowIdx,manualLine,sizeof manualLine,48);
+  }else if(shellPager.spec){
+    manualTextFor(*shellPager.spec,CT::Origin::Shell,rowIdx,48);
+  }else manualLine[0]=0;
+}
+static void closeShellPager(){
+  if(shellPager.lessDoc){
+    auto *doc=static_cast<CT::ShellV23::LessDoc*>(shellPager.lessDoc);
+    doc->~LessDoc();Profiles::wipe(doc,sizeof(CT::ShellV23::LessDoc));free(doc);
+  }
+  shellPager.reset();
+}
 static void renderShellPagerStatus(bool pcOnly=false){
   char bar[80];
   if(shellPager.searching){
@@ -1462,8 +1513,14 @@ static void renderShellPagerStatus(bool pcOnly=false){
     int first=shellPager.total?shellPager.top+1:0;
     int last=shellPager.top+ShellPager::PageRows;
     if(last>shellPager.total)last=shellPager.total;
-    snprintf(bar,sizeof bar,"\r\x1b[K\x1b[7m-- man %s %d-%d/%d  Space/b/j/k / q --\x1b[0m",
-             shellPager.spec->name,first,last,shellPager.total);
+    if(shellPager.lessDoc){
+      auto *doc=static_cast<CT::ShellV23::LessDoc*>(shellPager.lessDoc);
+      snprintf(bar,sizeof bar,"\r\x1b[K\x1b[7m-- %.18s %d-%d/%d / q --\x1b[0m",
+               doc->title,first,last,shellPager.total);
+    }else{
+      snprintf(bar,sizeof bar,"\r\x1b[K\x1b[7m-- man %s %d-%d/%d  Space/b/j/k / q --\x1b[0m",
+               shellPager.spec->name,first,last,shellPager.total);
+    }
   }
   pagerEmit(bar,pcOnly);
   redraw=true;
@@ -1474,7 +1531,7 @@ static void renderShellPager(bool pcOnly=false){
   for(int i=0;i<ShellPager::PageRows;++i){
     int rowIdx=shellPager.top+i;
     if(rowIdx<shellPager.total){
-      manualTextFor(*shellPager.spec,CT::Origin::Shell,rowIdx,48);
+      pagerRowText(rowIdx);
       if(shellPager.match==rowIdx){
         pagerEmit("\x1b[7m",pcOnly);
         pagerEmit(manualLine,pcOnly);
@@ -1488,9 +1545,18 @@ static void renderShellPager(bool pcOnly=false){
   renderShellPagerStatus(pcOnly);
 }
 static void openShellManual(const CT::CommandSpec *entry){
-  shellPager.reset();
+  closeShellPager();
   shellPager.spec=entry;
   shellPager.total=manualTextFor(*entry,CT::Origin::Shell,-1,48);
+  shellPrinted=true;
+  Terminal::inputChanged();
+  renderShellPager(false);
+}
+static void openShellLess(CT::ShellV23::LessDoc *doc){
+  closeShellPager();
+  doc->indexWrapped(48);
+  shellPager.lessDoc=doc;
+  shellPager.total=doc->count;
   shellPrinted=true;
   Terminal::inputChanged();
   renderShellPager(false);
@@ -1659,7 +1725,18 @@ static void complete(CommandField &field,bool shell){
   if(!matches)return;
   bool list=tabPending;
   resetCompletion();
-  matches->apply(field,cwd(),shell?CT::Origin::Shell:CT::Origin::Vi);
+  uint8_t liveSidMask=0;
+  for(int i=0;i<Remote::MaxSessions;++i)
+    if(!sshSlots[i].sess.isIdle())liveSidMask|=uint8_t(1u<<i);
+  uint16_t sshReadyMask=0;
+  for(int i=0;i<Profiles::ssh.count;++i){
+    Profiles::Login rec{};
+    if(Profiles::ssh.read(i,rec) && rec.configured()){
+      int slot=Profiles::ssh.slot(i);
+      if(slot>=0 && slot<16)sshReadyMask|=uint16_t(1u<<slot);
+    }
+  }
+  matches->apply(field,cwd(),shell?CT::Origin::Shell:CT::Origin::Vi,liveSidMask,sshReadyMask);
   tabPending=matches->count>1 || matches->incomplete;
   if(list && tabPending){
     auto line=[&](const char *name){
@@ -1691,12 +1768,18 @@ static void finishFile(Result r){
 }
 static void abortLocal(){
   if(shellPager.active()){
-    shellPager.reset();
+    closeShellPager();
     Terminal::inputChanged();
   }
   if(shellPasswd.active()){
     shellPasswd.clear();
     shellWriteLn(CT_TEXT(Cancelled));
+    Terminal::inputChanged();
+  }
+  if(redirSink){
+    release(redirSink);
+    shellWriteLn(CT_TEXT(Cancelled));
+    if(page==LocalShellPage)shellPrompt();
     Terminal::inputChanged();
   }
   if(fileTask)finishFile({Status::Cancelled,CT_TEXT(Cancelled)});
@@ -1714,7 +1797,7 @@ static bool pagerSearch(bool reverse,bool restart){
   int start=restart?(shellPager.top+(reverse?1:-1)):
             (shellPager.match>=0?shellPager.match:shellPager.top);
   int hit=Vi::find(shellPager.total,start,reverse,[&](int i){
-    manualTextFor(*shellPager.spec,CT::Origin::Shell,i,48);
+    pagerRowText(i);
     return ciContains(manualLine,shellPager.query);
   });
   if(hit<0)return false;
@@ -1751,7 +1834,7 @@ static bool pagerKey(uint8_t k,uint8_t m,char c){
     return true;
   }
   if(k==41 || k==69 || ((m&0x11) && k==6) || (isPlain(m) && c=='q')){
-    shellPager.reset();
+    closeShellPager();
     Terminal::inputChanged();
     shellWrite("\r\x1b[K\r\n");
     shellPrompt();
@@ -2013,10 +2096,10 @@ static Result readObject(CT::Action action,bool sd,const char *a,const char *b){
   Terminal::inputChanged();
   if(editor){editor->dot=editor->count;shellWrite("ed> ");return {};}
   if(fileTask)return fileOp.begin(millis());
-  for(unsigned i=0;i<O::ConnectionText::Count;++i){
-    char line[513];
-    O::ConnectionText::format(rec,i,line);shellWriteLn(line);
-  }
+  char pub[V::ConnectionCodec::MaxBytes+1];
+  size_t pubLen=0;
+  if(!V::ConnectionCodec::format(rec,pub,sizeof pub,&pubLen))return {Status::Failed,CT_TEXT(Failed)};
+  shellDataWrite(pub,pubLen);
   if(!shellActive)shellPrompt();
   return {};
 }
@@ -2030,20 +2113,905 @@ static void overwritePrompt(){
   Terminal::inputChanged();
 }
 #endif
+static Result runLsV23(const char *args){
+  bool longFmt=false,showAll=false;
+  V::Path pathArg{};
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  while(*p=='-'){
+    V::Path tok{};
+    if(!O::operand(p,tok,true))return {Status::Invalid,CT_TEXT(UsageLs)};
+    if(!tok[1])return {Status::Invalid,CT_TEXT(UsageLs)};
+    for(const char *f=tok+1;*f;++f){
+      if(*f=='l')longFmt=true;
+      else if(*f=='a')showAll=true;
+      else return {Status::Invalid,CT_TEXT(UsageLs)};
+    }
+  }
+  if(*p){
+    if(!O::parse(p,pathArg))return {Status::Invalid,CT_TEXT(UsageLs)};
+  }else strcpy(pathArg,".");
+
+  V::Target src;
+  if(!src.resolve(cwd(),pathArg))return {Status::Invalid,CT_TEXT(VfsPath)};
+  const char *rel=src.relative();
+  auto emitEntry=[&](bool isDir,int32_t bytes,const char *name){
+    char line[96];
+    if(longFmt){
+      if(isDir)snprintf(line,sizeof line,"d        - %s/",name);
+      else if(bytes<0)snprintf(line,sizeof line,"-        - %s",name);
+      else snprintf(line,sizeof line,"- %8lu %s",(unsigned long)bytes,name);
+      shellDataWriteLn(line);
+    }else{
+      snprintf(line,sizeof line,"%s%s",name,isDir?"/":"");
+      shellDataWriteLn(line);
+    }
+  };
+  auto ctSize=[&](int id)->int32_t{
+    int idx=T::accountIndex(id);
+    Profiles::Login t{};
+    if(idx<0 || !Profiles::ssh.read(idx,t))return -1;
+    char pub[256];
+    size_t n=0;
+    return V::ConnectionCodec::format(t,pub,sizeof pub,&n)?int32_t(n):-1;
+  };
+  auto procSize=[&](const char *name)->int32_t{
+    V::Target node;
+    char pth[32];snprintf(pth,sizeof pth,"/proc/%s",name);
+    if(!node.resolve("/",pth))return -1;
+    Result r=V::snapshot(node);
+    if(!r.ok() || !r.message)return -1;
+    size_t n=strlen(r.message);
+    return int32_t(n+((n==0 || r.message[n-1]!='\n')?1:0));
+  };
+
+  if(src.kind==K::Sd){
+    if(*rel && S::isProtectedPath(rel))return {Status::Denied,CT_TEXT(ProtectedFile)};
+    bool isDir=true;size_t size=0;
+    if(*rel){
+      auto st=S::statPath(rel,isDir,size);
+      if(st!=S::Error::Ok)return O::result(st);
+      if(!isDir){
+        if(O::trailing(pathArg))return O::result(S::Error::NotDir);
+        const char *base=strrchr(rel,'/');
+        emitEntry(false,int32_t(size),base?base+1:rel);
+        shellPrinted=true;return {};
+      }
+    }
+    size_t cnt=0;bool trunc=false;
+    listingOwner=Home;
+    auto e=S::listDir(rel,sdEntries,S::MaxEntries,cnt,trunc,false,showAll);
+    if(e!=S::Error::Ok)return O::result(e);
+    if(longFmt)shellDataWriteLn("d        - ../");
+    else shellDataWriteLn("../");
+    for(size_t i=0;i<cnt;++i)
+      emitEntry(sdEntries[i].isDir,sdEntries[i].isDir?-1:int32_t(sdEntries[i].size),sdEntries[i].name);
+    if(trunc)shellDataWriteLn(CT_TEXT(SdTruncated));
+    shellPrinted=true;return {};
+  }
+  if(src.kind==K::Connections){
+    int id=*rel?T::resolve(0,rel):0;
+    if(id<0)return O::result(T::Error::Missing);
+    if(id>0 && !T::group(id)){
+      if(O::trailing(pathArg))return O::result(S::Error::NotDir);
+      const char *name=T::name(id);
+      char fallback[64]{};
+      if(!*name){
+        Profiles::Login t{};
+        if(Profiles::ssh.read(T::accountIndex(id),t))
+          snprintf(fallback,sizeof fallback,"%s@%s",t.user,t.host);
+        name=fallback;
+      }
+      emitEntry(false,longFmt?ctSize(id):-1,name);
+      shellPrinted=true;return {};
+    }
+    uint8_t ids[T::Up];
+    int n=T::list(id,ids);
+    if(longFmt)shellDataWriteLn("d        - ../");
+    else shellDataWriteLn("../");
+    for(int i=0;i<n;++i){
+      int child=ids[i];
+      if(child==T::Up)continue;
+      bool grp=T::group(child);
+      const char *name=T::name(child);
+      char fallback[64]{};
+      if(!*name){
+        Profiles::Login t{};
+        if(Profiles::ssh.read(T::accountIndex(child),t))
+          snprintf(fallback,sizeof fallback,"%s@%s",t.user,t.host);
+        name=fallback;
+      }
+      emitEntry(grp,(!grp && longFmt)?ctSize(child):-1,name);
+    }
+    shellPrinted=true;return {};
+  }
+  if(*rel){
+    if(O::trailing(pathArg))return O::result(S::Error::NotDir);
+    bool found=false;
+    V::fixed(src.kind,[&](const char *name,bool dir){
+      if(!dir && !strcmp(name,rel))found=true;
+    });
+    if(!found)return O::result(S::Error::NotFound);
+    emitEntry(false,(longFmt && src.kind==K::Proc)?procSize(rel):-1,rel);
+    shellPrinted=true;return {};
+  }
+  V::fixed(src.kind,[&](const char *name,bool dir){
+    int32_t sz=(!dir && longFmt && src.kind==K::Proc)?procSize(name):-1;
+    emitEntry(dir,sz,name);
+  });
+  shellPrinted=true;return {};
+}
+
+static Result runCatV23(const char *args){
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  if(!*p)return {Status::Invalid,CT_TEXT(UsageCat)};
+  bool numberLines=false;
+  if(!strncmp(p,"-n",2) && (p[2]==' ' || p[2]==0)){
+    numberLines=true;p+=2;
+    while(*p==' ')++p;
+    if(!*p)return {Status::Invalid,CT_TEXT(UsageCat)};
+  }
+  struct CatScratch {
+    V::Path paths[8]{};
+    char raw[260]{};
+    char norm[260]{};
+  };
+  auto *cs=workspace<CatScratch>();
+  if(!cs)return {Status::Failed,CT_TEXT(OutOfMemory)};
+  int count=0;
+  if(!numberLines && !strchr(p,'"')){
+    V::Target direct;
+    if(direct.resolve(cwd(),p)){
+      bool exists=false;
+      if(direct.kind==K::Sd){
+        bool d=false;size_t sz=0;
+        if(*direct.relative() && S::statPath(direct.relative(),d,sz)==S::Error::Ok)exists=true;
+      }else if(direct.kind==K::Connections){
+        if(*direct.relative() && T::resolve(0,direct.relative())>0)exists=true;
+      }else if(direct.kind==K::Dev || direct.kind==K::Proc){
+        if(*direct.relative())exists=true;
+      }
+      if(exists && strlen(p)<sizeof cs->paths[0]){
+        strcpy(cs->paths[0],p);count=1;
+      }
+    }
+  }
+  if(!count){
+    bool err=false;
+    count=CT::ShellV23::splitArgs(p,cs->paths,err);
+    if(err || !count){release(cs);return {Status::Invalid,CT_TEXT(UsageCat)};}
+  }
+  // Single non-numbered non-redirected SD file keeps async FileTask for protocol compatibility;
+  // single dev/proc node returns V::snapshot directly so Result.message stays populated.
+  if(count==1 && !numberLines && !redirSink){
+    V::Target t;
+    if(!t.resolve(cwd(),cs->paths[0])){release(cs);return {Status::Invalid,CT_TEXT(VfsPath)};}
+    if(t.kind==K::Dev || t.kind==K::Proc){
+      bool tr=O::trailing(cs->paths[0]);
+      release(cs);
+      if(tr)return {Status::Denied,CT_TEXT(ReadOnlyNode)};
+      return V::snapshot(t);
+    }
+    if(t.kind==K::Sd){
+      const char *rel=t.relative();
+      bool tr=O::trailing(cs->paths[0]);
+      if(!*rel || tr){release(cs);return {Status::Invalid,CT_TEXT(VfsPath)};}
+      if(S::isProtectedPath(rel)){release(cs);return {Status::Denied,CT_TEXT(ProtectedFile)};}
+      V::Path relCopy{};strlcpy(relCopy,rel,sizeof relCopy);
+      release(cs);
+      return readObject(CT::Action::Cat,true,relCopy,"");
+    }
+  }
+
+  size_t totalBytes=0;
+  unsigned lineNo=1;
+  bool atLineStart=true;
+  bool lastEndedLf=true;
+  auto emitText=[&](const char *buf,size_t n){
+    for(size_t i=0;i<n;++i){
+      char c=buf[i];
+      if(atLineStart && numberLines){
+        char num[16];
+        int nl=snprintf(num,sizeof num,"%6u  ",lineNo++);
+        shellDataWrite(num,size_t(nl));
+        atLineStart=false;
+      }
+      if(!redirSink && c!='\n' && c!='\t' && (uint8_t(c)<32 || c==127))c='?';
+      shellDataWrite(&c,1);
+      lastEndedLf=(c=='\n');
+      if(lastEndedLf)atLineStart=true;
+    }
+  };
+
+  for(int fi=0;fi<count;++fi){
+    V::Target t;
+    if(!t.resolve(cwd(),cs->paths[fi])){release(cs);return {Status::Invalid,CT_TEXT(VfsPath)};}
+    if(t.kind==K::Sd){
+      const char *rel=t.relative();
+      if(!*rel || O::trailing(cs->paths[fi])){release(cs);return O::result(S::Error::NotFile);}
+      if(S::isProtectedPath(rel)){release(cs);return {Status::Denied,CT_TEXT(ProtectedFile)};}
+      bool isDir=false;size_t fsz=0;
+      auto st=S::statPath(rel,isDir,fsz);
+      if(st!=S::Error::Ok){release(cs);return O::result(st);}
+      if(isDir){release(cs);return O::result(S::Error::NotFile);}
+      if(totalBytes+fsz>65536){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
+      uint32_t gen=S::generation;
+      size_t off=0;
+      while(off<fsz){
+        size_t want=fsz-off;
+        if(want>256)want=256;
+        size_t got=0,curSz=0;
+        auto re=S::readChunk(rel,off,cs->raw,want,got,curSz);
+        if(re!=S::Error::Ok || got!=want || curSz!=fsz || S::generation!=gen){
+          release(cs);return {Status::Failed,CT_TEXT(EdStale)};
+        }
+        size_t i=0,out=0;
+        while(i<got){
+          int k=O::utf8(cs->raw+i,got-i);
+          if(!k && off+got<fsz)break;
+          if(k<=0){release(cs);return {Status::Invalid,CT_TEXT(EdText)};}
+          if(cs->raw[i]=='\r'){
+            if(i+1==got && off+got<fsz)break;
+            if(i+1<got && cs->raw[i+1]=='\n'){++i;continue;}
+          }
+          memcpy(cs->norm+out,cs->raw+i,size_t(k));
+          out+=size_t(k);i+=size_t(k);
+        }
+        emitText(cs->norm,out);
+        totalBytes+=i;
+        off+=i;
+        if(redirSink && redirSink->overflow){release(cs);return {Status::Denied,CT_TEXT(RedirectLimit)};}
+      }
+    }else if(t.kind==K::Connections || t.kind==K::Dev || t.kind==K::Proc){
+      size_t vlen=0;
+      Result vr=CT::ShellV23::readPublicVirtual(t,O::trailing(cs->paths[fi]),cs->raw,sizeof cs->raw,vlen);
+      if(!vr.ok()){release(cs);return vr;}
+      if(totalBytes+vlen>65536){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
+      emitText(cs->raw,vlen);
+      totalBytes+=vlen;
+    }else{
+      release(cs);return O::result(S::Error::NotFile);
+    }
+  }
+  release(cs);
+  if(!redirSink && !lastEndedLf)shellWrite("\r\n");
+  shellPrinted=true;
+  return {};
+}
+
+static Result runCopyV23(const char *args){
+  V::Path first{},second{};
+  if(!args || !*args || !O::parse(args,first,&second))
+    return {Status::Invalid,CT_TEXT(UsageCp)};
+  V::Target src,dst;
+  if(!src.resolve(cwd(),first) || !dst.resolve(cwd(),second))
+    return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(!dst.writable())return {Status::Denied,CT_TEXT(ReadOnlyNode)};
+  if(src.kind==K::Root || src.kind==K::Mnt)return {Status::Denied,CT_TEXT(ReadOnlyNode)};
+  if(O::pseudo(first) || !*src.relative())return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(src.kind==K::Sd && S::isProtectedPath(src.relative()))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+  if(dst.kind==K::Sd && *dst.relative() && S::isProtectedPath(dst.relative()))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+
+  const char *srel=src.relative();
+  const char *sl=strrchr(srel,'/');
+  const char *base=sl?sl+1:srel;
+
+  if(src.kind==K::Connections && dst.kind==K::Connections){
+    if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+    if(O::trailing(first))return O::result(S::Error::NotFile);
+    int id=T::resolve(0,srel);
+    if(id<0)return {Status::Failed,CT_TEXT(FileOrFolderNotFound)};
+    if(T::group(id))return O::result(S::Error::NotFile);
+    V::Path drel{};
+    if(*dst.relative())strcpy(drel,dst.relative());
+    else strcpy(drel,"/");
+    if(O::trailing(second) && *dst.relative())strcat(drel,"/");
+    int did=*dst.relative()?T::resolve(0,dst.relative()):0;
+    if(did>=0 && (did==0 || T::group(did)))return {Status::Failed,CT_TEXT(CopyAlias)};
+    auto e=T::create(0,drel,id);
+    if(e==T::Error::Exists)return {Status::Failed,CT_TEXT(CopyAlias)};
+    if(e==T::Error::Full)return {Status::Failed,CT_TEXT(LoginLimit)};
+    return O::result(e);
+  }
+
+  if(src.kind==K::Sd && dst.kind==K::Sd){
+    V::Path a{},b{};
+    strcpy(a,srel);if(O::trailing(first))strcat(a,"/");
+    if(*dst.relative()){strcpy(b,dst.relative());if(O::trailing(second))strcat(b,"/");}
+    else strcpy(b,"/");
+    return readObject(CT::Action::Copy,true,a,b);
+  }
+
+  if((src.kind==K::Connections || src.kind==K::Dev || src.kind==K::Proc) && dst.kind==K::Sd){
+    char pub[256];
+    size_t pubLen=0;
+    Result vr=CT::ShellV23::readPublicVirtual(src,O::trailing(first),pub,sizeof pub,pubLen);
+    if(!vr.ok())return vr;
+    return CT::ShellV23::writeNewSdFromMem(dst.relative(),O::trailing(second),base,
+                                          reinterpret_cast<const uint8_t*>(pub),pubLen);
+  }
+
+  if(src.kind==K::Sd && dst.kind==K::Connections){
+    if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+    if(O::trailing(first))return O::result(S::Error::NotFile);
+    bool isDir=false;size_t sz=0;
+    auto st=S::statPath(srel,isDir,sz);
+    if(st!=S::Error::Ok)return O::result(st);
+    if(isDir)return O::result(S::Error::NotFile);
+    if(sz>V::ConnectionCodec::MaxBytes)return {Status::Invalid,CT_TEXT(InvalidConnectionFormat)};
+    struct ImportBuf { char data[V::ConnectionCodec::MaxBytes+1]{}; };
+    auto *ib=workspace<ImportBuf>();
+    if(!ib)return {Status::Failed,CT_TEXT(OutOfMemory)};
+    size_t got=0;
+    auto rd=S::readBytes(srel,reinterpret_cast<uint8_t*>(ib->data),V::ConnectionCodec::MaxBytes,got);
+    if(rd!=S::Error::Ok){release(ib);return O::result(rd);}
+    Profiles::Login parsed{};
+    bool ok=V::ConnectionCodec::parse(ib->data,got,parsed);
+    release(ib);
+    if(!ok)return {Status::Invalid,CT_TEXT(InvalidConnectionFormat)};
+
+    char ctTarget[T::Path]{};
+    const char *drel=dst.relative();
+    int did=*drel?T::resolve(0,drel):0;
+    if(did>=0 && (did==0 || T::group(did))){
+      if(!*base)return O::result(T::Error::Invalid);
+      int n=*drel?snprintf(ctTarget,sizeof ctTarget,"%s/%s",drel,base)
+                 :snprintf(ctTarget,sizeof ctTarget,"%s",base);
+      if(n<=0 || size_t(n)>=sizeof ctTarget)return O::result(T::Error::Invalid);
+    }else{
+      if(O::trailing(second))return O::result(S::Error::NotDir);
+      strlcpy(ctTarget,drel,sizeof ctTarget);
+    }
+    auto e=T::importRecord(0,ctTarget,parsed,false);
+    if(e==T::Error::Full)return {Status::Failed,CT_TEXT(LoginLimit)};
+    return O::result(e);
+  }
+
+  return {Status::Denied,CT_TEXT(SameBackend)};
+}
+
+static Result runMkdirV23(const char *args){
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  bool parents=false;
+  if(!strncmp(p,"-p",2) && (p[2]==' ' || p[2]==0)){
+    parents=true;p+=2;
+    while(*p==' ')++p;
+  }
+  V::Path raw{};
+  if(!*p || !O::parse(p,raw) || raw[0]=='-')return {Status::Invalid,CT_TEXT(UsageMkdir)};
+  V::Target src;
+  if(!src.resolve(cwd(),raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(!src.writable())return {Status::Denied,CT_TEXT(ReadOnlyNode)};
+  const char *rel=src.relative();
+  if(!*rel || O::pseudo(raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(src.kind==K::Connections){
+    if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
+    return O::result(parents?T::mkdirP(0,rel):T::mkdir(0,rel));
+  }
+  if(S::isProtectedPath(rel))return {Status::Denied,CT_TEXT(ProtectedFile)};
+  if(parents){
+    int created=0;bool partial=false;
+    auto e=S::makeDirP(rel,created,partial);
+    if(e!=S::Error::Ok){
+      if(partial)return {Status::Failed,CT_TEXT(MkdirPartialRollback)};
+      return O::result(e);
+    }
+    if(page==SdBrowser)loadSdDir(sdDir);
+    return {};
+  }
+  auto e=O::checkParent(rel);
+  if(e!=S::Error::Ok)return O::result(e);
+  auto r=O::result(S::makeDir(rel));
+  if(r.ok() && page==SdBrowser)loadSdDir(sdDir);
+  return r;
+}
+
+static Result runTreeV23(const char *args){
+  int maxDepth=2;
+  V::Path pathArg{};
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  if(!strncmp(p,"-L",2) && (p[2]==' ' || (p[2]>='0' && p[2]<='9'))){
+    p+=2;
+    while(*p==' ')++p;
+    V::Path numTok{};
+    if(!O::operand(p,numTok,true) || !CT::ShellV23::parseRangeInt(numTok,1,4,maxDepth))
+      return {Status::Invalid,CT_TEXT(UsageTree)};
+  }
+  if(*p){
+    if(!O::parse(p,pathArg) || pathArg[0]=='-')return {Status::Invalid,CT_TEXT(UsageTree)};
+  }else strcpy(pathArg,".");
+
+  V::Target root;
+  if(!root.resolve(cwd(),pathArg))return {Status::Invalid,CT_TEXT(VfsPath)};
+  const char *rel=root.relative();
+  if(root.kind==K::Sd && *rel && S::isProtectedPath(rel))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+
+  // Verify target is a directory before printing anything.
+  int ctRoot=0;
+  if(root.kind==K::Sd){
+    bool isDir=true;size_t sz=0;
+    auto st=*rel?S::statPath(rel,isDir,sz):S::ensureMounted();
+    if(st!=S::Error::Ok)return O::result(st);
+    if(!isDir)return O::result(S::Error::NotDir);
+  }else if(root.kind==K::Connections){
+    ctRoot=*rel?T::resolve(0,rel):0;
+    if(ctRoot<0)return O::result(T::Error::Missing);
+    if(ctRoot>0 && !T::group(ctRoot))return O::result(S::Error::NotDir);
+  }else if(*rel){
+    return O::result(S::Error::NotDir);
+  }
+
+  auto *sc=workspace<CT::ShellV23::TreeScratch>();
+  if(!sc)return {Status::Failed,CT_TEXT(OutOfMemory)};
+
+  int nodes=0;
+  bool limitHit=false;
+  shellDataWriteLn(root.path);
+
+  auto emitPrefix=[&](int depth,bool last,const char *name,bool isDir){
+    char line[96];
+    size_t pos=0;
+    for(int d=0;d<depth;++d){
+      const char *seg=sc->lastFlags[d]?"    ":"|   ";
+      if(pos+4<sizeof line){memcpy(line+pos,seg,4);pos+=4;}
+    }
+    const char *branch=last?"`-- ":"|-- ";
+    if(pos+4<sizeof line){memcpy(line+pos,branch,4);pos+=4;}
+    snprintf(line+pos,sizeof line-pos,"%s%s",name,isDir?"/":"");
+    shellDataWriteLn(line);
+  };
+
+  // Fixed mounts (/, /dev, /proc, /mnt) list direct children without crossing mounts.
+  if(root.kind==K::Root || root.kind==K::Dev || root.kind==K::Proc || root.kind==K::Mnt){
+    char names[8][20]{};
+    bool dirs[8]{};
+    int cnt=0;
+    V::fixed(root.kind,[&](const char *n,bool d){
+      if(cnt<8){strlcpy(names[cnt],n,20);dirs[cnt]=d;++cnt;}
+    });
+    for(int i=0;i<cnt;++i){
+      emitPrefix(0,i==cnt-1,names[i],dirs[i]);
+      ++nodes;
+    }
+    release(sc);
+    shellPrinted=true;
+    return {};
+  }
+
+  // Bounded recursion (depth 0..maxDepth-1 <= 3) using PSRAM frames.
+  if(root.kind==K::Connections){
+    auto walkCt=[&](auto &self,int dirId,int depth)->void{
+      if(depth>=maxDepth || limitHit)return;
+      int n=T::list(dirId,sc->ctFrames[depth]);
+      int start=(n>0 && sc->ctFrames[depth][0]==T::Up)?1:0;
+      int count=n-start;
+      for(int i=0;i<count;++i){
+        if(++nodes>CT::ShellV23::TreeScratch::MaxNodes){limitHit=true;return;}
+        int cid=sc->ctFrames[depth][start+i];
+        bool grp=T::group(cid);
+        const char *nm=T::name(cid);
+        char fb[40]{};
+        if(!*nm){
+          Profiles::Login t{};
+          if(Profiles::ssh.read(T::accountIndex(cid),t))snprintf(fb,sizeof fb,"%s@%s",t.user,t.host);
+          nm=fb;
+        }
+        bool last=(i==count-1);
+        sc->lastFlags[depth]=last;
+        emitPrefix(depth,last,nm,grp);
+        if(grp && depth+1<maxDepth)self(self,cid,depth+1);
+      }
+    };
+    walkCt(walkCt,ctRoot,0);
+  }else if(root.kind==K::Sd){
+    uint32_t gen=S::generation;
+    auto walkSd=[&](auto &self,const char *dirRel,int depth)->Result{
+      if(depth>=maxDepth || limitHit)return {};
+      if(S::generation!=gen)return O::result(S::Error::NoCard);
+      size_t cnt=0;bool trunc=false;
+      auto e=S::listDir(dirRel,sc->frames[depth],S::MaxEntries,cnt,trunc);
+      if(e!=S::Error::Ok)return O::result(e);
+      if(trunc)limitHit=true;
+      for(size_t i=0;i<cnt;++i){
+        if(++nodes>CT::ShellV23::TreeScratch::MaxNodes){limitHit=true;return {};}
+        bool last=(i+1==cnt);
+        sc->lastFlags[depth]=last;
+        emitPrefix(depth,last,sc->frames[depth][i].name,sc->frames[depth][i].isDir);
+        if(sc->frames[depth][i].isDir && depth+1<maxDepth){
+          if(!S::joinPath(dirRel,sc->frames[depth][i].name,sc->paths[depth],sizeof sc->paths[depth]))
+            continue;
+          if(S::isProtectedPath(sc->paths[depth]))continue;
+          Result sr=self(self,sc->paths[depth],depth+1);
+          if(!sr.ok())return sr;
+        }
+      }
+      return {};
+    };
+    Result sr=walkSd(walkSd,rel,0);
+    if(!sr.ok()){release(sc);return sr;}
+  }
+
+  release(sc);
+  shellPrinted=true;
+  if(limitHit)return {Status::Failed,CT_TEXT(TreeLimit)};
+  return {};
+}
+
+static Result runLessV23(const char *args){
+  if(pcFeedback.protocol())return {Status::Denied,CT_TEXT(ManualLocal)};
+  V::Path raw{};
+  if(!args || !*args || !O::parse(args,raw))return {Status::Invalid,CT_TEXT(UsageLess)};
+  V::Target src;
+  if(!src.resolve(cwd(),raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(O::trailing(raw))return O::result(S::Error::NotFile);
+  if(src.kind==K::Sd && S::isProtectedPath(src.relative()))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+
+  auto *doc=workspace<CT::ShellV23::LessDoc>();
+  if(!doc)return {Status::Failed,CT_TEXT(OutOfMemory)};
+
+  const char *base=strrchr(src.path,'/');
+  strlcpy(doc->title,base && base[1]?base+1:src.path,sizeof doc->title);
+
+  if(src.kind==K::Sd){
+    const char *rel=src.relative();
+    if(!*rel){release(doc);return O::result(S::Error::NotFile);}
+    bool isDir=false;size_t sz=0;
+    auto st=S::statPath(rel,isDir,sz);
+    if(st!=S::Error::Ok){release(doc);return O::result(st);}
+    if(isDir){release(doc);return O::result(S::Error::NotFile);}
+    if(sz>CT::ShellV23::LessDoc::MaxBytes){release(doc);return {Status::Denied,CT_TEXT(CatLimit)};}
+    // Stream-read and validate UTF-8 into doc->text.
+    uint32_t gen=S::generation;
+    size_t off=0,out=0;
+    char chunk[260];
+    while(off<sz){
+      size_t want=sz-off;if(want>256)want=256;
+      size_t got=0,curSz=0;
+      auto re=S::readChunk(rel,off,chunk,want,got,curSz);
+      if(re!=S::Error::Ok || got!=want || curSz!=sz || S::generation!=gen){
+        release(doc);return {Status::Failed,CT_TEXT(EdStale)};
+      }
+      size_t i=0;
+      while(i<got){
+        int k=O::utf8(chunk+i,got-i);
+        if(!k && off+got<sz)break;
+        if(k<=0){release(doc);return {Status::Invalid,CT_TEXT(EdText)};}
+        if(chunk[i]=='\r'){
+          if(i+1==got && off+got<sz)break;
+          if(i+1<got && chunk[i+1]=='\n'){++i;continue;}
+        }
+        if(out+size_t(k)>=sizeof doc->text){release(doc);return {Status::Denied,CT_TEXT(CatLimit)};}
+        memcpy(doc->text+out,chunk+i,size_t(k));
+        out+=size_t(k);i+=size_t(k);
+      }
+      off+=i;
+    }
+    doc->text[out]=0;
+  }else if(src.kind==K::Connections || src.kind==K::Dev || src.kind==K::Proc){
+    size_t vlen=0;
+    Result vr=CT::ShellV23::readPublicVirtual(src,false,doc->text,sizeof doc->text,vlen);
+    if(!vr.ok()){release(doc);return vr;}
+  }else{
+    release(doc);return O::result(S::Error::NotFile);
+  }
+  openShellLess(doc);
+  return {};
+}
+
+static Result runHeadTailV23(bool isTail,const char *args){
+  int lines=10;
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  if(!strncmp(p,"-n",2) && (p[2]==' ' || (p[2]>='0' && p[2]<='9'))){
+    p+=2;while(*p==' ')++p;
+    V::Path numTok{};
+    if(!O::operand(p,numTok,true) || !CT::ShellV23::parseRangeInt(numTok,1,1000,lines))
+      return {Status::Invalid,isTail?CT_TEXT(UsageTail):CT_TEXT(UsageHead)};
+  }
+  V::Path raw{};
+  if(!*p || !O::parse(p,raw) || raw[0]=='-')
+    return {Status::Invalid,isTail?CT_TEXT(UsageTail):CT_TEXT(UsageHead)};
+  V::Target src;
+  if(!src.resolve(cwd(),raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(O::trailing(raw))return O::result(S::Error::NotFile);
+  if(src.kind==K::Sd && S::isProtectedPath(src.relative()))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+
+  bool lastEndedLf=true;
+  bool emittedAny=false;
+  auto emitSlice=[&](const char *buf,size_t len){
+    size_t totalLines=0;
+    for(size_t i=0;i<len;++i)if(buf[i]=='\n')++totalLines;
+    if(len && buf[len-1]!='\n')++totalLines;
+    size_t skip=(isTail && totalLines>size_t(lines))?(totalLines-size_t(lines)):0;
+    size_t curLine=0,printed=0;
+    for(size_t i=0;i<len;++i){
+      char c=buf[i];
+      if(curLine>=skip && (isTail || printed<size_t(lines))){
+        if(!redirSink && c!='\n' && c!='\t' && (uint8_t(c)<32 || c==127))c='?';
+        shellDataWrite(&c,1);
+        emittedAny=true;
+        lastEndedLf=(c=='\n');
+      }
+      if(buf[i]=='\n'){
+        if(curLine>=skip)++printed;
+        ++curLine;
+      }
+    }
+  };
+
+  if(src.kind==K::Connections || src.kind==K::Dev || src.kind==K::Proc){
+    char vbuf[256];
+    size_t vlen=0;
+    Result vr=CT::ShellV23::readPublicVirtual(src,false,vbuf,sizeof vbuf,vlen);
+    if(!vr.ok())return vr;
+    emitSlice(vbuf,vlen);
+    if(!redirSink && emittedAny && !lastEndedLf)shellWrite("\r\n");
+    shellPrinted=true;
+    return {};
+  }
+  if(src.kind!=K::Sd || !*src.relative())return O::result(S::Error::NotFile);
+  const char *rel=src.relative();
+  bool isDir=false;size_t sz=0;
+  auto st=S::statPath(rel,isDir,sz);
+  if(st!=S::Error::Ok)return O::result(st);
+  if(isDir)return O::result(S::Error::NotFile);
+  if(sz>1048576)return {Status::Denied,CT_TEXT(FileTooLarge)};
+  uint32_t gen=S::generation;
+
+  size_t skipLines=0;
+  if(isTail && sz>0){
+    // Pass 1: count lines and validate UTF-8 cleanly without loading full file into RAM.
+    size_t totalLines=0,off=0;
+    bool endedLf=true;
+    char rawBuf[260];
+    while(off<sz){
+      size_t want=sz-off;if(want>256)want=256;
+      size_t got=0,curSz=0;
+      auto re=S::readChunk(rel,off,rawBuf,want,got,curSz);
+      if(re!=S::Error::Ok || got!=want || curSz!=sz || S::generation!=gen)
+        return {Status::Failed,CT_TEXT(EdStale)};
+      size_t i=0;
+      while(i<got){
+        int k=O::utf8(rawBuf+i,got-i);
+        if(!k && off+got<sz)break;
+        if(k<=0)return {Status::Invalid,CT_TEXT(EdText)};
+        if(rawBuf[i]=='\r'){
+          if(i+1==got && off+got<sz)break;
+          if(i+1<got && rawBuf[i+1]=='\n'){++i;continue;}
+        }
+        endedLf=(rawBuf[i]=='\n');
+        if(endedLf)++totalLines;
+        i+=size_t(k);
+      }
+      off+=i;
+    }
+    if(!endedLf)++totalLines;
+    if(totalLines>size_t(lines))skipLines=totalLines-size_t(lines);
+  }
+
+  // Pass 2 (or single pass for head): stream desired lines.
+  size_t off=0,curLine=0,printedLines=0,emittedBytes=0;
+  char rawBuf[260];
+  while(off<sz){
+    if(!isTail && printedLines>=size_t(lines))break;
+    size_t want=sz-off;if(want>256)want=256;
+    size_t got=0,curSz=0;
+    auto re=S::readChunk(rel,off,rawBuf,want,got,curSz);
+    if(re!=S::Error::Ok || got!=want || curSz!=sz || S::generation!=gen)
+      return {Status::Failed,CT_TEXT(EdStale)};
+    size_t i=0;
+    while(i<got){
+      if(!isTail && printedLines>=size_t(lines))break;
+      int k=O::utf8(rawBuf+i,got-i);
+      if(!k && off+got<sz)break;
+      if(k<=0)return {Status::Invalid,CT_TEXT(EdText)};
+      if(rawBuf[i]=='\r'){
+        if(i+1==got && off+got<sz)break;
+        if(i+1<got && rawBuf[i+1]=='\n'){++i;continue;}
+      }
+      bool emit=(curLine>=skipLines && (isTail || printedLines<size_t(lines)));
+      if(emit){
+        if(emittedBytes+size_t(k)>65536)return {Status::Denied,CT_TEXT(CatLimit)};
+        if(k==1 && !redirSink && rawBuf[i]!='\n' && rawBuf[i]!='\t' &&
+           (uint8_t(rawBuf[i])<32 || rawBuf[i]==127)){
+          char q='?';shellDataWrite(&q,1);
+        }else{
+          shellDataWrite(rawBuf+i,size_t(k));
+        }
+        emittedBytes+=size_t(k);
+        emittedAny=true;
+        lastEndedLf=(rawBuf[i]=='\n');
+        if(redirSink && redirSink->overflow)return {Status::Denied,CT_TEXT(RedirectLimit)};
+      }
+      if(rawBuf[i]=='\n'){
+        if(curLine>=skipLines)++printedLines;
+        ++curLine;
+      }
+      i+=size_t(k);
+    }
+    off+=i;
+  }
+  if(!redirSink && emittedAny && !lastEndedLf)shellWrite("\r\n");
+  shellPrinted=true;
+  return {};
+}
+
+static Result runDfV23(const char *args){
+  V::Path raw{};
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  if(*p){
+    if(!O::parse(p,raw))return {Status::Invalid,CT_TEXT(UsageDf)};
+  }else strcpy(raw,"/mnt/sd");
+  V::Target target;
+  if(!target.resolve(cwd(),raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(target.kind!=K::Sd)return {Status::Denied,CT_TEXT(UsageDf)};
+  S::SpaceInfo sp{};
+  auto e=S::statFs(sp);
+  if(e!=S::Error::Ok)return O::result(e);
+  char tot[16],usd[16],avl[16],line[64];
+  CT::ShellV23::formatBytesHuman(sp.total,tot,sizeof tot);
+  CT::ShellV23::formatBytesHuman(sp.used,usd,sizeof usd);
+  CT::ShellV23::formatBytesHuman(sp.free,avl,sizeof avl);
+  unsigned pct=sp.total?unsigned((sp.used*100ULL)/sp.total):0;
+  shellDataWriteLn("Filesystem  Total   Used  Avail Use%");
+  snprintf(line,sizeof line,"/mnt/sd  %7s %6s %6s %3u%%",tot,usd,avl,pct);
+  shellDataWriteLn(line);
+  shellPrinted=true;
+  return {};
+}
+
+static Result runFreeV23(){
+#ifdef ARDUINO_ARCH_ESP32
+  uint32_t ramTot=ESP.getHeapSize(),ramFree=ESP.getFreeHeap();
+  uint32_t psTot=ESP.getPsramSize(),psFree=ESP.getFreePsram();
+#else
+  uint32_t ramTot=327680,ramFree=ESP.getFreeHeap();
+  uint32_t psTot=ESP.getPsramSize(),psFree=ESP.getFreePsram();
+#endif
+  uint32_t ramUsed=ramTot>=ramFree?ramTot-ramFree:0;
+  uint32_t psUsed=psTot>=psFree?psTot-psFree:0;
+  char line[64];
+  shellDataWriteLn("          total       used       free");
+  snprintf(line,sizeof line,"RAM   %9lu  %9lu  %9lu",(unsigned long)ramTot,(unsigned long)ramUsed,(unsigned long)ramFree);
+  shellDataWriteLn(line);
+  snprintf(line,sizeof line,"PSRAM %9lu  %9lu  %9lu",(unsigned long)psTot,(unsigned long)psUsed,(unsigned long)psFree);
+  shellDataWriteLn(line);
+  shellPrinted=true;
+  return {};
+}
+
+static Result runUptimeV23(){
+  uint64_t s=V::uptimeSeconds();
+  uint64_t days=s/86400ULL;
+  unsigned h=unsigned((s%86400ULL)/3600ULL);
+  unsigned m=unsigned((s%3600ULL)/60ULL);
+  unsigned sec=unsigned(s%60ULL);
+  char line[64];
+  if(days)snprintf(line,sizeof line,"up %llud %02u:%02u:%02u (%llus)",(unsigned long long)days,h,m,sec,(unsigned long long)s);
+  else snprintf(line,sizeof line,"up %02u:%02u:%02u (%llus)",h,m,sec,(unsigned long long)s);
+  shellDataWriteLn(line);
+  shellPrinted=true;
+  return {};
+}
+
+static Result runDateV23(){
+  struct tm t{};
+  if(!Clock::currentLocal(t)){
+    shellDataWriteLn(CT_TEXT(DateUnsynced));
+    shellPrinted=true;
+    return {};
+  }
+  char line[48];
+  snprintf(line,sizeof line,"%04d-%02d-%02d %02d:%02d:%02d CST",
+           t.tm_year+1900,t.tm_mon+1,t.tm_mday,t.tm_hour,t.tm_min,t.tm_sec);
+  shellDataWriteLn(line);
+  shellPrinted=true;
+  return {};
+}
+
+static Result runSha256V23(const char *args){
+  V::Path raw{};
+  if(!args || !*args || !O::parse(args,raw))return {Status::Invalid,CT_TEXT(UsageSha256)};
+  V::Target src;
+  if(!src.resolve(cwd(),raw))return {Status::Invalid,CT_TEXT(VfsPath)};
+  if(O::trailing(raw))return O::result(S::Error::NotFile);
+  if(src.kind==K::Sd && S::isProtectedPath(src.relative()))
+    return {Status::Denied,CT_TEXT(ProtectedFile)};
+
+  Profiles::Sha256 ctx;
+  ctx.init();
+  if(src.kind==K::Sd){
+    const char *rel=src.relative();
+    if(!*rel)return O::result(S::Error::NotFile);
+    bool isDir=false;size_t sz=0;
+    auto st=S::statPath(rel,isDir,sz);
+    if(st!=S::Error::Ok)return O::result(st);
+    if(isDir)return O::result(S::Error::NotFile);
+    if(sz>1048576)return {Status::Denied,CT_TEXT(FileTooLarge)};
+    uint32_t gen=S::generation;
+    size_t off=0;
+    char buf[256];
+    while(off<sz){
+      size_t want=sz-off;if(want>sizeof buf)want=sizeof buf;
+      size_t got=0,curSz=0;
+      auto re=S::readChunk(rel,off,buf,want,got,curSz);
+      if(re!=S::Error::Ok || got!=want || curSz!=sz || S::generation!=gen)
+        return {Status::Failed,CT_TEXT(EdStale)};
+      ctx.update(reinterpret_cast<const uint8_t*>(buf),got);
+      off+=got;
+    }
+  }else if(src.kind==K::Connections || src.kind==K::Dev || src.kind==K::Proc){
+    char vbuf[256];
+    size_t vlen=0;
+    Result vr=CT::ShellV23::readPublicVirtual(src,false,vbuf,sizeof vbuf,vlen);
+    if(!vr.ok())return vr;
+    ctx.update(reinterpret_cast<const uint8_t*>(vbuf),vlen);
+  }else{
+    return O::result(S::Error::NotFile);
+  }
+  uint8_t digest[32];
+  ctx.finish(digest);
+  char hex[65];
+  static constexpr char Hex[]="0123456789abcdef";
+  for(int i=0;i<32;++i){hex[i*2]=Hex[digest[i]>>4];hex[i*2+1]=Hex[digest[i]&15];}
+  hex[64]=0;
+  char line[280];
+  snprintf(line,sizeof line,"%s  %s",hex,src.path);
+  shellDataWriteLn(line);
+  shellPrinted=true;
+  return {};
+}
+
+static Result runIpV23(){
+  if(!Net::online()){
+    shellDataWriteLn(CT_TEXT(WifiNotConnected));
+    shellPrinted=true;
+    return {};
+  }
+  char line[80];
+  snprintf(line,sizeof line,"wlan0: UP (%s)",Net::ssid);
+  shellDataWriteLn(line);
+#ifdef ARDUINO_ARCH_ESP32
+  snprintf(line,sizeof line,"inet %s mask %s",
+           WiFi.localIP().toString().c_str(),WiFi.subnetMask().toString().c_str());
+  shellDataWriteLn(line);
+  snprintf(line,sizeof line,"gw %s",WiFi.gatewayIP().toString().c_str());
+  shellDataWriteLn(line);
+#else
+  snprintf(line,sizeof line,"inet %s mask 255.255.255.0",WiFi.localIP().toString().c_str());
+  shellDataWriteLn(line);
+  shellDataWriteLn("gw 192.168.1.1");
+#endif
+  shellPrinted=true;
+  return {};
+}
+
 static Result objects(CT::Action action,const char *args){
   using A=CT::Action;
   if(action==A::SdRemove)return {Status::Denied,CT_TEXT(MigrateRm)};
   if(action==A::CtBrowse)return {Status::Denied,CT_TEXT(MigrateCdRoot)};
   if(action==A::SdBrowse)return {Status::Denied,CT_TEXT(MigrateCdSd)};
+  if(action==A::List)return runLsV23(args);
+  if(action==A::Cat)return runCatV23(args);
+  if(action==A::Copy)return runCopyV23(args);
+  if(action==A::Mkdir)return runMkdirV23(args);
   while(*args==' ')++args;
-  bool pair=action==A::Move || action==A::Copy;
+  bool pair=action==A::Move;
   V::Path first{},second{};
   if(*args && !O::parse(args,first,pair?&second:nullptr))
-    return {Status::Invalid,pair?CT_TEXT(UsageCp):CT_TEXT(VfsPath)};
+    return {Status::Invalid,pair?CT_TEXT(UsageMv):CT_TEXT(VfsPath)};
   if(action==A::Pwd)return {Status::Ok,cwd()};
-  if(action==A::List && !*first)strcpy(first,".");
   if(action==A::ChangeDir){
-    if(!*first)strlcpy(first,*shellInitDir?shellInitDir:"/",sizeof first);
+    if(!*first)strcpy(first,"/connections");
     else if(!strcmp(first,"-")){
       if(!*shellPrevDir)return {Status::Failed,CT_TEXT(NoPreviousDir)};
       strlcpy(first,shellPrevDir,sizeof first);
@@ -2058,80 +3026,6 @@ static Result objects(CT::Action action,const char *args){
     return {Status::Denied,CT_TEXT(SameBackend)};
   bool sd=src.kind==K::Sd;
   const char *rel=src.relative();
-  if(action==A::List){
-    if(sd){
-      bool isDir=true;size_t size=0;
-      if(*rel){
-        auto st=S::statPath(rel,isDir,size);
-        if(st!=S::Error::Ok)return O::result(st);
-        if(!isDir){
-          if(O::trailing(first))return O::result(S::Error::NotDir);
-          const char *base=strrchr(rel,'/');
-          shellWriteLn(base?base+1:rel);
-          shellPrinted=true;
-          return {};
-        }
-      }
-      size_t cnt=0;bool trunc=false;
-      listingOwner=Home;
-      auto e=S::listDir(rel,sdEntries,S::MaxEntries,cnt,trunc);
-      if(e!=S::Error::Ok)return O::result(e);
-      shellWriteLn("../");
-      for(size_t i=0;i<cnt;++i){
-        shellWrite(sdEntries[i].name);shellWriteLn(sdEntries[i].isDir?"/":"");
-      }
-      if(trunc)shellWriteLn(CT_TEXT(SdTruncated));
-      shellPrinted=true;
-      return {};
-    }
-    if(src.kind==K::Connections){
-      int id=*rel?T::resolve(0,rel):0;
-      if(id<0)return O::result(T::Error::Missing);
-      if(id>0 && !T::group(id)){
-        if(O::trailing(first))return O::result(S::Error::NotDir);
-        const char *name=T::name(id);
-        if(*name)shellWriteLn(name);
-        else{
-          Profiles::Login t{};
-          if(Profiles::ssh.read(T::accountIndex(id),t)){
-            shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
-          }
-        }
-        shellPrinted=true;
-        return {};
-      }
-      uint8_t ids[T::Up];
-      int n=T::list(id,ids);
-      shellWriteLn("../");
-      for(int i=0;i<n;i++){
-        int child=ids[i];
-        if(child==T::Up)continue;
-        if(*T::name(child)){shellWrite(T::name(child));shellWriteLn(T::group(child)?"/":"");}
-        else{
-          Profiles::Login t{};
-          if(Profiles::ssh.read(T::accountIndex(child),t)){
-            shellWrite(t.user);shellWrite("@");shellWriteLn(t.host);
-          }
-        }
-      }
-      shellPrinted=true;
-      return {};
-    }
-    if(*rel){
-      if(O::trailing(first))return O::result(S::Error::NotDir);
-      bool found=false;
-      V::fixed(src.kind,[&](const char *name,bool dir){
-        if(!dir && !strcmp(name,rel))found=true;
-      });
-      if(!found)return O::result(S::Error::NotFound);
-      shellWriteLn(rel);
-      shellPrinted=true;
-      return {};
-    }
-    V::fixed(src.kind,[](const char *name,bool dir){shellWrite(name);shellWriteLn(dir?"/":"");});
-    shellPrinted=true;
-    return {};
-  }
   if(action==A::ChangeDir){
     V::Path &oldCwd=second;
     strlcpy(oldCwd,cwd(),sizeof oldCwd);
@@ -2191,7 +3085,6 @@ static Result objects(CT::Action action,const char *args){
   if(action==A::Cat || action==A::Copy || action==A::Ed)return readObject(action,sd,a,b);
   if(!sd){
     if(anySshActive())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
-    if(action==A::Mkdir)return O::result(T::mkdir(0,a));
     if(action==A::Touch){
       auto e=T::create(0,a);
       if(e==T::Error::Full)return {Status::Failed,CT_TEXT(LoginLimit)};
@@ -2203,10 +3096,16 @@ static Result objects(CT::Action action,const char *args){
     return O::result(T::move(id,0,b));
   }
   Result r;
-  if(action==A::Move)r=O::moveSd("",a,b);
-  else{
+  if(action==A::Move){
+    O::Path sa{},sb{};
+    if(!O::sdPath("",a,sa) || !O::sdPath("",b,sb))return bad;
+    if(S::isProtectedPath(sa) || (*sb && S::isProtectedPath(sb)))
+      return {Status::Denied,CT_TEXT(ProtectedFile)};
+    r=O::moveSd("",a,b);
+  }else{
     O::Path resolved;
     if(!O::sdPath("",a,resolved) || !*resolved)return bad;
+    if(S::isProtectedPath(resolved))return {Status::Denied,CT_TEXT(ProtectedFile)};
     if(action==A::Remove){
       bool folder;size_t size;
       auto e=S::statPath(resolved,folder,size);
@@ -2216,7 +3115,7 @@ static Result objects(CT::Action action,const char *args){
     }
     auto e=O::checkParent(resolved);
     if(e!=S::Error::Ok)return O::result(e);
-    r=O::result(action==A::Mkdir?S::makeDir(resolved):O::trailing(a)?S::Error::NotFile:S::touchFile(resolved));
+    r=O::result(O::trailing(a)?S::Error::NotFile:S::touchFile(resolved));
   }
   if(r.ok() && action==A::Move && *sdDir){
     bool dir=false;size_t size;
@@ -2292,12 +3191,30 @@ static Result perform(CT::Action action,const char *args){
     }
     case A::Help:
       if(shellActive){
+        auto catOf=[](const char *n)->int{
+          if(!strcmp(n,"ls")||!strcmp(n,"cd")||!strcmp(n,"pwd")||!strcmp(n,"tree")||
+             !strcmp(n,"mkdir")||!strcmp(n,"touch")||!strcmp(n,"cp")||!strcmp(n,"mv")||!strcmp(n,"rm"))return 0;
+          if(!strcmp(n,"cat")||!strcmp(n,"less")||!strcmp(n,"head")||!strcmp(n,"tail")||
+             !strcmp(n,"ed")||!strcmp(n,"sha256sum"))return 1;
+          if(!strcmp(n,"ssh")||!strcmp(n,"ps")||!strcmp(n,"fg")||!strcmp(n,"bg")||!strcmp(n,"kill")||
+             !strcmp(n,"ssh-keygen")||!strcmp(n,"ssh-copy-id")||!strcmp(n,"ping")||!strcmp(n,"scp")||!strcmp(n,"ip"))return 3;
+          return 2;
+        };
+        const CT::I18n::TextId headers[4]={
+          CT::I18n::TextId::HelpCatFiles,CT::I18n::TextId::HelpCatText,
+          CT::I18n::TextId::HelpCatSystem,CT::I18n::TextId::HelpCatSessions
+        };
         shellWriteLn(CT_TEXT(ShellHelpHeader));
-        for(size_t i=0;i<CT::commands.count;++i){
-          const auto &cmd=CT::commands.entries[i];
-          if(!(cmd.policy&CT::ShellEntry) || (cmd.policy&(CT::NotBuilt|CT::LegacyBlocked)))continue;
-          if(anySshActive() && (cmd.policy&CT::OfflineOnly))continue;
-          shellWriteLn(shellUsageText(cmd));
+        for(int g=0;g<4;++g){
+          bool any=false;
+          for(size_t i=0;i<CT::commands.count;++i){
+            const auto &cmd=CT::commands.entries[i];
+            if(!(cmd.policy&CT::ShellEntry) || (cmd.policy&(CT::NotBuilt|CT::LegacyBlocked)))continue;
+            if(anySshActive() && (cmd.policy&CT::OfflineOnly))continue;
+            if(catOf(cmd.name)!=g)continue;
+            if(!any){shellWriteLn(CT::I18n::tr(headers[g]));any=true;}
+            shellWriteLn(shellUsageText(cmd));
+          }
         }
         shellWriteLn(CT_TEXT(ClearExitCtrlCShiftPgup));
         shellPrinted=true;return {};
@@ -2371,7 +3288,7 @@ static Result perform(CT::Action action,const char *args){
       return {};
     case A::Uname:{
       if(!*args){
-        if(shellActive){shellWriteLn("CyberTerm");shellPrinted=true;return {};}
+        if(shellActive){shellDataWriteLn("CyberTerm");shellPrinted=true;return {};}
         return {Status::Ok,"CyberTerm"};
       }
       if(!strcmp(args,"-a")){
@@ -2379,10 +3296,10 @@ static Result perform(CT::Action action,const char *args){
         static char full[48];
         snprintf(full,sizeof full,"CyberTerm %s.0 xtensa",verNum);
         if(shellActive){
-          shellWriteLn(full);
-          shellWriteLn("");
-          shellWriteLn("Hello, time traveler.");
-          shellWriteLn("Born in 2026. A soul from 1969.");
+          shellDataWriteLn(full);
+          shellDataWriteLn("");
+          shellDataWriteLn("Hello, time traveler.");
+          shellDataWriteLn("Born in 2026. A soul from 1969.");
           shellPrinted=true;
           return {};
         }
@@ -2393,13 +3310,13 @@ static Result perform(CT::Action action,const char *args){
     case A::Version:{
       versionHeader=args;
       if(shellActive){
-        shellWriteLn(args);
-        shellWriteLn("");
-        shellWriteLn("Features included (+) or not (-):");
+        shellDataWriteLn(args);
+        shellDataWriteLn("");
+        shellDataWriteLn("Features included (+) or not (-):");
         char rowBuf[48];
         for(size_t r=0;r<CT::Features::rowCount;++r){
           CT::Features::formatRow(r,rowBuf,sizeof rowBuf);
-          shellWriteLn(rowBuf);
+          shellDataWriteLn(rowBuf);
         }
         shellPrinted=true;
         return {Status::Ok,args};
@@ -2611,6 +3528,7 @@ static Result perform(CT::Action action,const char *args){
       norm[0]=0;
       V::Path file;
       if(!O::parse(args,file) || O::trailing(file))return {Status::Invalid,CT_TEXT(InvalidSdPath)};
+      if(file[0]=='~')return {Status::Invalid,CT_TEXT(TildeMovedToConnections)};
       auto rerr=sdFile(file,norm);
       if(rerr!=CT::Storage::Error::Ok)
         return {rerr==CT::Storage::Error::InvalidPath?Status::Invalid:Status::Failed,
@@ -2652,6 +3570,7 @@ static Result perform(CT::Action action,const char *args){
       V::Path file;O::Path resolved;
       char absolute[S::MaxPath+2];
       if(!O::parse(args,file) || O::trailing(file))return {Status::Invalid,CT_TEXT(InvalidSdPath)};
+      if(file[0]=='~')return {Status::Invalid,CT_TEXT(TildeMovedToConnections)};
       const char *target=file;
       if(!strcmp(file,"%")){
         if(page!=SdViewer || !viewPath[0] || viewMedium!=S::generation)return {Status::Invalid,CT_TEXT(NoOpenFile)};
@@ -2693,9 +3612,14 @@ static Result perform(CT::Action action,const char *args){
         idx=parseSidArg(args);
         if(idx<0)return {Status::Invalid,CT_TEXT(UsageFg)};
       }else{
-        if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive())idx=fgSlot;
+        if(lastFgSlot>=0 && sshSlots[lastFgSlot].sess.isLive())idx=lastFgSlot;
+        else if(fgSlot>=0 && sshSlots[fgSlot].sess.isLive())idx=fgSlot;
         else if(prevSlot>=0 && sshSlots[prevSlot].sess.isLive())idx=prevSlot;
-        else idx=findNextLiveSlot(-1,+1);
+        else{
+          int liveN=onlineCount();
+          if(liveN==1)idx=findNextLiveSlot(-1,+1);
+          else if(liveN>1)return {Status::Invalid,CT_TEXT(SpecifySessionId)};
+        }
       }
       if(idx<0 || !switchToSlot(idx))return {Status::Failed,CT_TEXT(NoActiveSshSession)};
       return {};
@@ -2778,9 +3702,10 @@ static Result perform(CT::Action action,const char *args){
       backupSearch={};
       Page ret=(page==BackupSavePage || page==BackupListPage || page==BackupLoadPage)?backupReturn:page;
       if(*args){
+        if(*args=='~')return {Status::Invalid,CT_TEXT(TildeMovedToConnections)};
         V::Target target;
         auto rst=CT::Backup::Status::Ok;
-        if(strchr(args,'/') || *args=='~'){
+        if(strchr(args,'/')){
           if(!target.resolve(cwd(),args) || target.kind!=K::Sd || !*target.relative() || O::trailing(args))
             return {Status::Invalid,CT_TEXT(VfsPath)};
           strcpy(backupPath,target.relative());
@@ -2810,13 +3735,44 @@ static Result perform(CT::Action action,const char *args){
       return {};
     }
     case A::History:{
-      historyMode=shellActive?CT::History::Mode::Shell:CT::History::Mode::Vi;
+      auto mode=shellActive?CT::History::Mode::Shell:CT::History::Mode::Vi;
+      if(!strcmp(args,"list")){
+        int total=CT::History::count(mode);
+        if(!total){
+          if(shellActive){shellWriteLn(CT_TEXT(NoHistory));shellPrinted=true;return {};}
+          return {Status::Ok,CT_TEXT(NoHistory)};
+        }
+        if(shellActive){
+          for(int i=total-1,num=1;i>=0;--i,++num){
+            char line[CT::History::MaxLine+16];
+            snprintf(line,sizeof line,"%2d  %s",num,CT::History::at(mode,i));
+            shellWriteLn(line);
+          }
+          shellPrinted=true;
+          return {};
+        }
+        static char viHist[96];
+        if(total==1)snprintf(viHist,sizeof viHist,"1  %s",CT::History::at(mode,0));
+        else snprintf(viHist,sizeof viHist,"#1-%d: %s",total,CT::History::at(mode,0));
+        return {Status::Ok,viHist};
+      }
+      historyMode=mode;
       historyTarget=CT::History::target();
       historyReturn=page==HistoryConfirm?historyReturn:page;
       Sound::play(Sound::Confirm);
       go(HistoryConfirm);
       return {Status::Confirm,CT_TEXT(ConfirmOnDevice)};
     }
+    case A::Tree:return runTreeV23(args);
+    case A::Less:return runLessV23(args);
+    case A::Head:return runHeadTailV23(false,args);
+    case A::Tail:return runHeadTailV23(true,args);
+    case A::Df:return runDfV23(args);
+    case A::Free:return runFreeV23();
+    case A::Uptime:return runUptimeV23();
+    case A::Date:return runDateV23();
+    case A::Sha256Sum:return runSha256V23(args);
+    case A::Ip:return runIpV23();
     case A::Reboot:{
       if(foregroundBusy())return {Status::Busy,CT_TEXT(EndSshFirstQ)};
       rebootReturn=page==RebootConfirm?rebootReturn:page;
@@ -2828,7 +3784,7 @@ static Result perform(CT::Action action,const char *args){
   return {Status::Invalid};
 }
 Result execCommand(const char *raw){
-  if(editor || fileTask || shellPager.active() || shellPasswd.active())return {Status::Busy};
+  if(editor || fileTask || shellPager.active() || shellPasswd.active() || redirSink)return {Status::Busy};
   while(*raw==' ')++raw;
   if(!*raw)return {};
   bool wasLocked=context().locked;
@@ -2837,7 +3793,7 @@ Result execCommand(const char *raw){
   return present(r);
 }
 Result execShellLine(const char *raw){
-  if(editor || fileTask || shellPager.active() || shellPasswd.active())return {Status::Busy};
+  if(editor || fileTask || shellPager.active() || shellPasswd.active() || redirSink)return {Status::Busy};
   if(!raw)return {};
   while(*raw==' ')++raw;
   if(!*raw)return {};
@@ -2848,18 +3804,102 @@ Result execShellLine(const char *raw){
   memcpy(line,raw,len);line[len]=0;
   while(len && line[len-1]==' ')line[--len]=0;
   if(!len)return {};
-  if(line[0]==':'){
-    Result r{Status::Denied,CT_TEXT(ShellNoColon)};
+  auto failLine=[&](Result r)->Result{
     if(page==LocalShellPage){
-      shellWrite("ERR: ");shellWriteLn(r.message);
+      shellWrite("ERR: ");
+      shellWriteLn((r.message && *r.message)?r.message:CT_TEXT(Failed));
       Sound::play(Sound::Error);
     }
     return r;
+  };
+  if(line[0]==':')return failLine({Status::Denied,CT_TEXT(ShellNoColon)});
+  char cmdBuf[CT::CommandLimit+1]{};
+  CT::Shell::RedirectSpec redir{};
+  Result pr=CT::Shell::parseRedirect(line,cmdBuf,sizeof cmdBuf,redir);
+  if(!pr.ok())return failLine(pr);
+  if(redir.active){
+    if(pcFeedback.protocol())return failLine({Status::Denied,CT_TEXT(RedirectSyntax)});
+    size_t vn=strcspn(cmdBuf," \t");
+    char verb[24]{};
+    if(!vn || vn>=sizeof verb)return failLine({Status::Unknown,CT_TEXT(ShellUnknownCommand)});
+    memcpy(verb,cmdBuf,vn);
+    const CT::CommandSpec *spec=nullptr;
+    Result rr=CT::commands.resolve({verb,"",CT::Origin::Shell},spec);
+    if(!rr.ok())return failLine(rr);
+    if(spec->policy&CT::NotBuilt)return failLine({Status::Denied,CT_TEXT(FeatureNotBuilt)});
+    if(!(spec->policy&CT::Redirectable))return failLine({Status::Denied,CT_TEXT(RedirectDenied)});
+    if(O::trailing(redir.targetRaw) || !redir.target.resolve(cwd(),redir.targetRaw))
+      return failLine({Status::Invalid,CT_TEXT(VfsPath)});
+    if(!redir.target.writable() || !*redir.target.relative())
+      return failLine({Status::Denied,CT_TEXT(ReadOnlyNode)});
+    if(redir.target.kind==K::Sd && S::isProtectedPath(redir.target.relative()))
+      return failLine({Status::Denied,CT_TEXT(ProtectedFile)});
+    if(redir.append && redir.target.kind!=K::Sd)
+      return failLine({Status::Denied,CT_TEXT(RedirectAppendSdOnly)});
+    if(redir.target.kind==K::Connections && anySshActive())
+      return failLine({Status::Busy,CT_TEXT(EndSshFirstQ)});
+    if(!redir.append){
+      const char *p=cmdBuf+vn;
+      bool skipNext=false;
+      V::Path tok{};
+      while(true){
+        while(*p==' ' || *p=='\t')++p;
+        if(!*p)break;
+        if(!O::operand(p,tok,true))break;
+        if(skipNext){skipNext=false;continue;}
+        if(!strcmp(tok,"-n") || !strcmp(tok,"-L")){skipNext=true;continue;}
+        if(tok[0]=='-' && tok[1])continue;
+        V::Target src{};
+        if(src.resolve(cwd(),tok) && src.kind==redir.target.kind &&
+           !strcasecmp(src.relative(),redir.target.relative()))
+          return failLine({Status::Denied,CT_TEXT(RedirectSameTarget)});
+      }
+    }
+    redirSink=workspace<CT::Shell::RedirectSink>();
+    if(!redirSink)return failLine({Status::Failed,CT_TEXT(OutOfMemory)});
+    redirSink->append=redir.append;
+    redirSink->target=redir.target;
+    strlcpy(redirSink->displayPath,redir.target.path,sizeof redirSink->displayPath);
   }
   shellActive=true;
   shellPrinted=false;
-  Result r=CT::commands.parse(line,context(),CT::Origin::Shell);
+  Result r=CT::commands.parse(cmdBuf,context(),CT::Origin::Shell);
   shellActive=false;
+  if(redirSink){
+    if(r.ok() && !shellPrinted && r.message && *r.message){
+      redirSink->writeLn(r.message);
+      shellPrinted=true;
+    }
+    if(r.ok()){
+      bool needConfirm=false;
+      char recovery[S::MaxPath]{};
+      r=redirSink->commit(false,anySshActive(),needConfirm,recovery);
+      if(needConfirm){
+        redirSink->awaitingConfirm=true;
+        if(page==LocalShellPage){
+          shellWriteLn(redirSink->displayPath);
+          shellWriteLn(r.message?r.message:CT_TEXT(RedirectOverwriteSd));
+          Sound::play(Sound::Confirm);
+        }
+        CT::History::record(CT::History::Mode::Shell,line,r,millis());
+        return r;
+      }
+      release(redirSink);
+      if(!r.ok()){
+        if(page==LocalShellPage){
+          shellWrite("ERR: ");
+          shellWriteLn((r.message && *r.message)?r.message:CT_TEXT(Failed));
+          if(recovery[0]){shellWrite(CT_TEXT(RecoverFile));shellWrite(": ");shellWriteLn(recovery);}
+          Sound::play(Sound::Error);
+        }
+        CT::History::record(CT::History::Mode::Shell,line,r,millis());
+        return r;
+      }
+      CT::History::record(CT::History::Mode::Shell,line,r,millis());
+      return {};
+    }
+    release(redirSink);
+  }
   CT::History::record(CT::History::Mode::Shell,line,r,millis());
   if(page==LocalShellPage){
     if(pcFeedback.protocol() && (r.status==Status::Pending || r.status==Status::Confirm))pcFeedback.track(r);
@@ -3359,6 +4399,36 @@ bool key(uint8_t k,uint8_t m,char c){
       return true;
     }
 #endif
+    if(redirSink && redirSink->awaitingConfirm){
+      if(isPlain(m) && (c=='y' || c=='Y')){
+        if(context().locked){
+          release(redirSink);
+          shellWriteLn(CT_TEXT(RedirectCancelled));
+          Sound::play(Sound::Back);
+          shellPrompt();
+          return true;
+        }
+        bool dummy=false;
+        char recovery[S::MaxPath]{};
+        Result r=redirSink->commit(true,anySshActive(),dummy,recovery);
+        release(redirSink);
+        if(!r.ok()){
+          shellWrite("ERR: ");
+          shellWriteLn((r.message && *r.message)?r.message:CT_TEXT(Failed));
+          if(recovery[0]){shellWrite(CT_TEXT(RecoverFile));shellWrite(": ");shellWriteLn(recovery);}
+          Sound::play(Sound::Error);
+        }else{
+          Sound::play(Sound::Confirm);
+        }
+        shellPrompt();
+      }else if(enter || k==41 || ((m&0x11) && k==6) || c=='n' || c=='N'){
+        release(redirSink);
+        shellWriteLn(CT_TEXT(RedirectCancelled));
+        Sound::play(Sound::Back);
+        shellPrompt();
+      }
+      return true;
+    }
     if(shellTerm && shellTerm->inScrollMode())return handleScrollKey(shellTerm,k,m,c);
     if(k==75 && isShiftOnly(m) && shellTerm && !shellTerm->inAltScreen() && shellTerm->enterScroll(9)){
       prefix.reset();scrollSearching=false;searchField.clear();scrollBarDirty=true;redraw=true;
@@ -3413,7 +4483,7 @@ bool key(uint8_t k,uint8_t m,char c){
       if(overflow)shellWriteLn(CT_TEXT(CommandTooLong));
       else execShellLine(line);
       Profiles::wipe(line,sizeof line);
-      bool fgBusy=editor || fileTask || shellPager.active() || shellPasswd.active();
+      bool fgBusy=editor || fileTask || shellPager.active() || shellPasswd.active() || redirSink;
 #if CT_FEATURE_PING
       fgBusy|=CT::Ping::state()!=CT::Ping::State::Idle;
 #endif
@@ -4331,6 +5401,11 @@ void poll(){
       else notice(wireless.op.result.message,Wireless);
     }
   }else if(page==Network && event==Net::Lost)go(Wireless);
+  if(redirSink && redirSink->awaitingConfirm &&
+     (context().locked || (redirSink->target.kind==K::Sd && S::generation!=redirSink->expectedGen))){
+    release(redirSink);
+    if(page==LocalShellPage){shellWriteLn(CT_TEXT(RedirectCancelled));shellPrompt();}
+  }
   for(int i=0;i<Remote::MaxSessions;++i){
     auto &sl=sshSlots[i];
     if(sl.sess.isIdle())continue;
@@ -4351,6 +5426,7 @@ void poll(){
       if(wasPend)pendingSlot=-1;
       if(wasFg){fgSlot=-1;keyCmdOff=keyCmdLen=0;syncFgRemote();}
       if(prevSlot==i)prevSlot=-1;
+      if(lastFgSlot==i)lastFgSlot=-1;
       if(!anySshActive()){
         if(shareRadio)keyboardShareRadio(false);
         shareRadio=false;wifiLatency(false);
@@ -4403,7 +5479,7 @@ void poll(){
     }
   }
   if(!context().locked && !anySshActive() && !editor && !fileTask && !shellPager.active() && !shellPasswd.active() &&
-     !cmdMode && !searching && !editingName &&
+     !redirSink && !cmdMode && !searching && !editingName &&
      page!=Splash && page!=Cable && page!=Shell && page!=StandbyPage && !confirmation(page) &&
      page!=BackupSavePage && page!=BackupLoadPage && page!=Connecting && page!=Login && page!=Closing &&
      page!=Scan && page!=Joining && !(page==LocalShellPage && shellField.text[0])

@@ -247,7 +247,7 @@ static bool testV16(const std::string &name) {
     sdSetupHome();
     CT::Storage::simPut("cyberterm/notes/delme.txt", "x");
     run("shell");
-    CHECK(execShellLine("cd ~/notes").ok());
+    CHECK(execShellLine("cd /mnt/sd/cyberterm/notes").ok());
     CHECK(execShellLine("rm delme.txt").status == Status::Confirm && page == SdDeleteConfirm);
     key(28, 0, 'y');
     CHECK(page == LocalShellPage && CT::Storage::sim().files.count("cyberterm/notes/delme.txt") == 0);
@@ -256,13 +256,13 @@ static bool testV16(const std::string &name) {
     CT::Storage::simPut("cyberterm/notes/a.txt", "content");
     run("shell");
     CHECK(execShellLine("cd /mnt/sd").ok());
-    CHECK(execShellLine("mv ~/notes/a.txt ~/notes/b.txt").ok());
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/notes/a.txt /mnt/sd/cyberterm/notes/b.txt").ok());
     CHECK(CT::Storage::sim().files.count("cyberterm/notes/a.txt") == 0);
     CHECK(CT::Storage::sim().files["cyberterm/notes/b.txt"] == "content");
     // Directory rename moves children too.
     CT::Storage::simMkdir("cyberterm/dir1");
     CT::Storage::simPut("cyberterm/dir1/x.txt", "1");
-    CHECK(execShellLine("mv ~/dir1 ~/dir2").ok());
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/dir1 /mnt/sd/cyberterm/dir2").ok());
     CHECK(CT::Storage::sim().dirs.count("cyberterm/dir1") == 0);
     CHECK(CT::Storage::sim().files["cyberterm/dir2/x.txt"] == "1");
   } else if (name == "mv.guards") {
@@ -273,14 +273,14 @@ static bool testV16(const std::string &name) {
     run("shell");
     CHECK(execShellLine("cd /mnt/sd").ok());
     CHECK(execShellLine("mv").status == Status::Invalid);
-    CHECK(execShellLine("mv ~/a.txt").status == Status::Invalid);
-    CHECK(execShellLine("mv ~/a.txt ~/b.txt ~/c.txt").status == Status::Invalid);
-    CHECK(execShellLine("mv ~/missing.txt ~/c.txt").status == Status::Failed);
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/a.txt").status == Status::Invalid);
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/a.txt /mnt/sd/cyberterm/b.txt /mnt/sd/cyberterm/c.txt").status == Status::Invalid);
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/missing.txt /mnt/sd/cyberterm/c.txt").status == Status::Failed);
     // Refuse overwrite.
-    CHECK(execShellLine("mv ~/a.txt ~/b.txt").status == Status::Failed);
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/a.txt /mnt/sd/cyberterm/b.txt").status == Status::Failed);
     CHECK(CT::Storage::sim().files["cyberterm/b.txt"] == "2");
     // Refuse moving directory into itself.
-    CHECK(execShellLine("mv ~/sub ~/sub/inner").status == Status::Invalid);
+    CHECK(execShellLine("mv /mnt/sd/cyberterm/sub /mnt/sd/cyberterm/sub/inner").status == Status::Invalid);
   } else if (name == "view.search") {
     sdSetupHome();
     std::string text;

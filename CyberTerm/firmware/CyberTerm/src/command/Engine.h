@@ -28,7 +28,8 @@ enum class Action : uint8_t {
   Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
   BackupSave, BackupLoad, Hostname, History, Reboot, Man,
-  ShellExit, ShellClear, Passwd
+  ShellExit, ShellClear, Passwd,
+  Tree, Less, Head, Tail, Df, Free, Uptime, Date, Sha256Sum, Ip
 };
 namespace Options { struct Change; }
 struct Context {
@@ -45,7 +46,7 @@ struct Request {
 using Handler=Result (*)(const Request&,const Context&);
 enum Policy : uint8_t {
   Normal=0, OfflineOnly=1, NoArgs=2, ScriptAllowed=4, NotBuilt=8,
-  ViEntry=16, ShellEntry=32, LegacyBlocked=64, BothEntries=ViEntry|ShellEntry
+  ViEntry=16, ShellEntry=32, LegacyBlocked=64, Redirectable=128, BothEntries=ViEntry|ShellEntry
 };
 // Resolve usage when displayed, including after a live language switch.
 struct CommandUsage {

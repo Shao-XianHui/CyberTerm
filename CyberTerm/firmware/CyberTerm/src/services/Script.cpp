@@ -27,6 +27,9 @@ Result check(const char *relPath, const Context &ctx, bool isOnline,
   if (!relPath || !*relPath) {
     return {Status::Invalid, CT_TEXT(UsageSourcePath)};
   }
+  if (relPath[0] == '~') {
+    return {Status::Invalid, CT_TEXT(TildeMovedToConnections)};
+  }
   static char norm[Storage::MaxPath];
   norm[0] = 0;
   auto rerr = Storage::resolveReadPath(relPath, norm, sizeof norm);

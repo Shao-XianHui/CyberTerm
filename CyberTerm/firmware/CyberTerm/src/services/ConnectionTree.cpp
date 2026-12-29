@@ -261,6 +261,27 @@ Error create(int cwd,const char *s,int source){
   // put allocates a distinct slot, prepares its parent and seals for the new key.
   return Profiles::ssh.put(-1,record,dir)?Error::Ok:Error::Storage;
 }
+Error importRecord(int cwd,const char *s,const Profiles::Login &parsed,bool overwrite){
+  int existing=resolve(cwd,s);
+  if(existing!=Missing){
+    if(!overwrite || group(existing))return Error::Exists;
+    int idx=accountIndex(existing);
+    if(idx<0)return Error::Invalid;
+    Profiles::Login record=parsed;
+    strlcpy(record.alias,name(existing),sizeof record.alias);
+    record.finger[0]=0;
+    return Profiles::ssh.put(idx,record,parent(existing))?Error::Ok:Error::Storage;
+  }
+  char base[25];
+  int dir=split(cwd,s,false,base);
+  if(!directory(layout,dir) || !*base)return Error::Invalid;
+  if(Profiles::accountByAlias(base)>=0)return Error::Exists;
+  if(Profiles::ssh.count==Limit)return Error::Full;
+  Profiles::Login record=parsed;
+  strlcpy(record.alias,base,sizeof record.alias);
+  record.finger[0]=0;
+  return Profiles::ssh.put(-1,record,dir)?Error::Ok:Error::Storage;
+}
 Error mkdir(int cwd,const char *s){
   char base[25];
   int dir=split(cwd,s,true,base);
@@ -272,6 +293,57 @@ Error mkdir(int cwd,const char *s){
     return publish(next);
   }
   return Error::Full;
+}
+Error mkdirP(int cwd,const char *s){
+  if(!s || !*s || strlen(s)>=Path)return Error::Invalid;
+  int dir=*s=='/'?Root:cwd;
+  if(!directory(layout,dir))return Error::Invalid;
+  Layout next=layout;
+  bool changed=false;
+  auto findChild=[&](int parentId,const char *comp)->int{
+    for(int i=0;i<Limit;i++){
+      if(next.groups[i].name[0] && next.groups[i].parent==parentId && !strcasecmp(next.groups[i].name,comp))
+        return i+1;
+    }
+    for(int i=0;i<Limit;i++){
+      if(catalog.orders[i] && next.parents[i]==parentId && !strcasecmp(catalog.aliases[i],comp))
+        return leaf(i);
+    }
+    return Missing;
+  };
+  const char *p=s;
+  while(*p){
+    while(*p=='/')++p;
+    if(!*p)break;
+    size_t n=strcspn(p,"/");
+    if(n>24)return Error::Invalid;
+    char comp[25]{};
+    memcpy(comp,p,n);p+=n;
+    if(!strcmp(comp,"."))continue;
+    if(!strcmp(comp,"..")){
+      dir=dir?next.groups[dir-1].parent:Root;
+      continue;
+    }
+    if(!Profiles::validNameChars(comp))return Error::Invalid;
+    int existing=findChild(dir,comp);
+    if(existing!=Missing){
+      if(!group(existing))return Error::Exists;
+      dir=existing;
+      continue;
+    }
+    int slot=-1;
+    for(int i=0;i<Limit;i++)if(!next.groups[i].name[0]){slot=i;break;}
+    if(slot<0)return Error::Full;
+    next.groups[slot].parent=dir;
+    strlcpy(next.groups[slot].name,comp,25);
+    dir=slot+1;
+    changed=true;
+    // Check max depth (4) early.
+    int depth=0;
+    for(int cur=dir;cur;cur=next.groups[cur-1].parent)if(++depth>4)return Error::Invalid;
+  }
+  if(!changed)return Error::Ok;
+  return publish(next);
 }
 static Error relocate(int id,int dir,const char *base){
   if(!id || !present(id) || !directory(layout,dir))return Error::Invalid;

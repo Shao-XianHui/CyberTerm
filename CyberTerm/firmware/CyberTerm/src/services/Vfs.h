@@ -27,7 +27,7 @@ struct Target {
     if(!input || !*input || strlen(input)>=sizeof path)return false;
     if(*input=='~'){
       if(input[1] && input[1]!='/')return false;
-      cwd="/mnt/sd/cyberterm";++input;
+      cwd="/connections";++input;
     }else if(*input=='/')cwd="/";
     size_t n=strlen(cwd);
     if(n>=sizeof path)return false;

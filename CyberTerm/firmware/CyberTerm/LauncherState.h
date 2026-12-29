@@ -104,13 +104,14 @@ inline CommandField shellField;
 inline int shellHistPos=-1;
 struct ShellPager {
   const CT::CommandSpec *spec=nullptr;
+  void *lessDoc=nullptr;
   int total=0,top=0,match=-1;
   bool searching=false;
   char query[33]{};
   InputField<33> input;
   static constexpr int PageRows=Terminal::rows-1;
-  bool active()const{return spec!=nullptr;}
-  void reset(){spec=nullptr;total=top=0;match=-1;searching=false;query[0]=0;input.clear();}
+  bool active()const{return spec!=nullptr || lessDoc!=nullptr;}
+  void reset(){spec=nullptr;lessDoc=nullptr;total=top=0;match=-1;searching=false;query[0]=0;input.clear();}
 };
 struct ShellPasswd {
   enum class Step : uint8_t { Idle, VerifyOld, EnterNew, ConfirmNew };

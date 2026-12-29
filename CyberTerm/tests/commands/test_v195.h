@@ -136,7 +136,7 @@ static bool testV195(const string &name){
     sdSetupHome();run("shell");CHECK(sh("cd /connections").ok());
     viText("touch development\rmkdir work\rmv development work\rcd work\rls\rcat development\r");
     auto text=shellScreenText();
-    CHECK(text.find("HostName")!=string::npos && text.find("[not saved]")!=string::npos);
+    CHECK(text.find("CT-CONNECTION 1")!=string::npos && text.find("auth=password")!=string::npos);
     CHECK(text.find("OK")==string::npos);
     CHECK(sh("touch development").ok() && Profiles::ssh.count==1);
     CHECK(sh("ssh development").status==Status::Denied);
@@ -239,7 +239,7 @@ static bool testV195(const string &name){
     CHECK(setPcMode(true));SerialKeys keys;onlineWifi();
     feedPc(keys,":shell\rcd /connections\rcp production testing\rcat testing\red testing\r");
     string out=drainPc();
-    CHECK(out.find("HostName lab.local")!=string::npos && out.find("test-only")==string::npos);
+    CHECK(out.find("CT-CONNECTION 1")!=string::npos && out.find("host=lab.local")!=string::npos && out.find("test-only")==string::npos);
     CHECK(out.find("OK\r\n")==string::npos && out.find("ed> ")!=string::npos);
     feedPc(keys,"2c\rPort 2201\r.\rw\rq\r");
     Profiles::Login src{},dst{};
@@ -247,7 +247,7 @@ static bool testV195(const string &name){
     CHECK(get("production",src) && get("testing",dst) && src.port==22 && dst.port==2201);
     CHECK(*src.finger && !*dst.finger && !strcmp(src.password,dst.password));
     feedPc(keys,"mkdir lab\rmv testing lab\rcd lab\rls\rcat testing\rssh testing\r");
-    out=drainPc();CHECK(out.find("Port 2201")!=string::npos && out.find("OK\r\n")==string::npos);
+    out=drainPc();CHECK(out.find("port=2201")!=string::npos && out.find("OK\r\n")==string::npos);
     CHECK(page==Connecting && pendingSlot>=0);
     Remote::current=Remote::CheckKey;poll();CHECK(page==Verify);
     feedPc(keys,"\r");CHECK(page==Verify);
@@ -393,8 +393,8 @@ static bool testV195(const string &name){
 #endif
   }else if(name=="history"){
     namespace H=CT::History;
-    // Usage validation & script/lock rejection.
-    CHECK(execCommand("history").status==Status::Invalid);
+    // Bare history lists current-mode visible history (or NoHistory); invalid flags still rejected.
+    CHECK(execCommand("history").ok());
     CHECK(execCommand("history -x").status==Status::Invalid);
     CHECK(execCommand("history -c extra").status==Status::Invalid);
     sdSetupHome();

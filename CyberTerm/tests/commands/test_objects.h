@@ -66,11 +66,11 @@ static bool testObjects(const string &name){
     viText("10");key(69,0,0);run("accounts");viText("o");CHECK(page==Address);
   }else if(name=="objects.viewer"){
     sdSetupHome();S::simPut("cyberterm/f","a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n");
-    run("view ~/f");CHECK(page==SdViewer);
+    run("view /mnt/sd/cyberterm/f");CHECK(page==SdViewer);
     viText("10G");CHECK(viewOffset==18);viText("50%");CHECK(viewOffset==8);
     viText("10k");CHECK(!viewOffset);viText("10j");CHECK(viewOffset==18);
     viText("q");S::simPut("cyberterm/large",string(5000,'X').c_str());
-    run("view ~/large");viText("50%");CHECK(!viewOffset && strstr(hint,"NG"));
+    run("view /mnt/sd/cyberterm/large");viText("50%");CHECK(!viewOffset && strstr(hint,"NG"));
     viText("100G");CHECK(viewOffset==32*46);for(int i=0;i<4;i++)poll();
     CHECK(viewOffset==99*46);
   }else if(name=="objects.sessions"){
@@ -88,7 +88,7 @@ static bool testObjects(const string &name){
     run("shell");CHECK(sh("cd /connections").ok() && sh("mkdir team").ok() && sh("cd team").ok() && sh("mkdir same").ok());
     CHECK(sh("mv /connections/1 same").ok() && sh("rm same").status==Status::Denied);
     CHECK(sh("rm ..").status==Status::Invalid && sh("rm /").status==Status::Denied);
-    CHECK(sh("cd /mnt/sd").ok() && sh("mkdir -p bad").status==Status::Invalid);
+    CHECK(sh("cd /mnt/sd").ok() && sh("mkdir -z bad").status==Status::Invalid);
     CHECK(sh("mkdir team").ok() && sh("cd team").ok() && sh("touch same").ok());
     CHECK(sh("rm same").status==Status::Confirm);run("clock");wakeKey();viText("y");
     CHECK(S::sim().files.count("team/same")==1 && Profiles::ssh.count==1);
@@ -127,7 +127,7 @@ static bool testObjects(const string &name){
       CHECK(target.resolve("/","/proc/meminfo") && CT::Vfs::snapshot(target).ok());
       viText("ggll");CHECK(ctDir==2);
       viText("hh");CHECK(ctDir==0 && row==0);
-      run("view ~/demo");CHECK(page==SdViewer);viText("q");run("accounts");
+      run("view /mnt/sd/cyberterm/demo");CHECK(page==SdViewer);viText("q");run("accounts");
       CHECK(page==Accounts && !ctDir);
       CHECK(Profiles::db.bytes==saved && liveBuffers==count && Remote::starts==starts);
       for(int j=0;j<4;j++)CHECK(sshSlots[j].term==tabs[j] && sshSlots[j].sess.isLive());
