@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createLocalProdServers, RUNTIME_DIR, VIMER_HEADERS } from "../../local-prod/server.mjs";
+import { PRODUCT_COPY } from "../../js/product-copy.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RESEARCH_ROOT = path.resolve(__dirname, "..");
@@ -305,6 +306,33 @@ async function runBrowserSuite(browserSpec, serverInfo) {
       await page.locator(".faq-section details summary").first().click();
       const firstFaqOpen = await page.locator(".faq-section details").first().evaluate((el) => el.open);
 
+      // Verify built bilingual pages (/ zh-CN <-> /en/ en) match canonical PRODUCT_COPY without errors
+      assert.equal(await page.textContent("#hero-lead"), PRODUCT_COPY["zh-CN"].tagline);
+      assert.equal(await page.textContent("#hero-manifesto"), PRODUCT_COPY["zh-CN"].manifesto);
+
+      // Idle click navigates natively to built /en/ static page
+      await Promise.all([page.waitForURL(baseUrl + "/en/"), page.click("#lang-en")]);
+      assert.equal(await page.evaluate(() => document.documentElement.lang), "en");
+      assert.equal(await page.textContent("#hero-lead"), PRODUCT_COPY.en.tagline);
+      assert.equal(await page.textContent("#hero-desc"), PRODUCT_COPY.en.summary);
+      assert.equal(await page.textContent("#hero-cap-0"), PRODUCT_COPY.en.capabilities[0]);
+      assert.equal(await page.textContent("#hero-manifesto"), PRODUCT_COPY.en.manifesto);
+      assert.equal(await page.textContent("#flash-title"), "Local Firmware Flasher");
+      assert.equal(await page.textContent("#meta-state"), "Idle");
+
+      // In-place language switch while a firmware file is loaded must preserve selected file & state without page reload
+      await page.setInputFiles("#file-input", V195_PATH);
+      await page.waitForFunction(() => (document.getElementById("file-status")?.textContent || "").includes("CyberTerm-V1.9.5.bin"));
+      await page.click("#lang-zh");
+      assert.equal(page.url(), baseUrl + "/en/", "Active state language switch must stay in-place without dropping session");
+      assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-CN");
+      assert.equal(await page.textContent("#hero-lead"), PRODUCT_COPY["zh-CN"].tagline);
+      assert.match(await page.textContent("#file-status"), /CyberTerm-V1\.9\.5\.bin/);
+
+      // Return to / cleanly
+      await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      assert.equal(await page.evaluate(() => document.documentElement.lang), "zh-CN");
+
       const loadedEsptoolOnInit = loadedUrls.some((u) => u.includes("esptool-js"));
       const loadedFavicon = loadedUrls.some((u) => u.endsWith("/favicon.svg"));
       const loadedCoreModules = loadedUrls.filter((u) => u.includes("/js/core/")).length;
@@ -451,7 +479,7 @@ async function main() {
     assert.equal(redir.headers.location, `${serverInfo.httpsUrl}/`);
     httpRedirectCheck = { status: redir.status, location: redir.headers.location };
 
-    const blockedPaths = ["/research/package.json", "/tests/firmware.test.mjs", "/docs/web-flash-research.md", "/.git/config"];
+    const blockedPaths = ["/src/templates/page.html", "/scripts/build.mjs", "/research/package.json", "/tests/firmware.test.mjs", "/docs/web-flash-research.md", "/.git/config"];
     for (const p of blockedPaths) {
       const r = await headRaw(`${serverInfo.httpsUrl}${p}`);
       assert.equal(r.status, 404, `Forbidden path ${p} must return 404`);

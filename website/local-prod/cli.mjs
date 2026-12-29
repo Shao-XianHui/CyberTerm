@@ -80,17 +80,27 @@ async function verifyEndpoints(state) {
     `Expected HTTPS Location header, got ${redir.headers.location}`
   );
 
-  // 2. HTTPS / -> 200 with exact production CSP, Permissions-Policy, Cache-Control
+  // 2. HTTPS / (zh-CN) & /en/ (en) -> 200 with exact production CSP, Permissions-Policy, Cache-Control
   const root = await requestRaw(`${state.httpsUrl}/`, "GET");
   assert.equal(root.status, 200, `Expected HTTPS 200 on /, got ${root.status}`);
-  assert.equal(root.headers["content-security-policy"], VIMER_HEADERS.CSP, "CSP mismatch");
-  assert.equal(root.headers["permissions-policy"], VIMER_HEADERS.PERMISSIONS_POLICY, "Permissions-Policy mismatch");
+  assert.equal(root.headers["content-security-policy"], VIMER_HEADERS.CSP, "CSP mismatch on /");
+  assert.equal(root.headers["permissions-policy"], VIMER_HEADERS.PERMISSIONS_POLICY, "Permissions-Policy mismatch on /");
   assert.equal(root.headers["x-content-type-options"], "nosniff");
   assert.equal(root.headers["referrer-policy"], "no-referrer");
   assert.equal(root.headers["cache-control"], "no-cache, must-revalidate");
 
+  const enRedir = await requestRaw(`${state.httpsUrl}/en`, "HEAD");
+  assert.equal(enRedir.status, 301, `Expected 301 on /en, got ${enRedir.status}`);
+  assert.equal(enRedir.headers.location, "/en/");
+
+  const enRoot = await requestRaw(`${state.httpsUrl}/en/`, "GET");
+  assert.equal(enRoot.status, 200, `Expected HTTPS 200 on /en/, got ${enRoot.status}`);
+  assert.equal(enRoot.headers["content-security-policy"], VIMER_HEADERS.CSP, "CSP mismatch on /en/");
+  assert.equal(enRoot.headers["permissions-policy"], VIMER_HEADERS.PERMISSIONS_POLICY, "Permissions-Policy mismatch on /en/");
+  assert.equal(enRoot.headers["cache-control"], "no-cache, must-revalidate");
+
   // 3. Whitelisted ES Modules & vendor file reachable with correct headers
-  for (const rel of ["js/main.js", "js/core/orchestrator.js", "favicon.svg", "vendor/esptool-js/bundle.js"]) {
+  for (const rel of ["js/main.js", "js/product-copy.js", "js/i18n.js", "js/core/orchestrator.js", "favicon.svg", "vendor/esptool-js/bundle.js"]) {
     const r = await requestRaw(`${state.httpsUrl}/${rel}`, "HEAD");
     assert.equal(r.status, 200, `Expected 200 for /${rel}, got ${r.status}`);
     if (rel.endsWith(".js")) {
@@ -99,8 +109,10 @@ async function verifyEndpoints(state) {
     }
   }
 
-  // 4. Non-whitelisted dev/research/hidden paths must return 404
+  // 4. Non-whitelisted dev/template/research/hidden paths must return 404
   for (const forbidden of [
+    "/src/templates/page.html",
+    "/scripts/build.mjs",
     "/tests/firmware.test.mjs",
     "/research/package.json",
     "/docs/web-flash-research.md",
@@ -118,6 +130,7 @@ async function verifyEndpoints(state) {
     verifiedAt: new Date().toISOString(),
     httpRedirectStatus: redir.status,
     httpsRootStatus: root.status,
+    httpsEnStatus: enRoot.status,
     whitelistCount: PRODUCTION_WHITELIST.length,
     cspMatchesProduction: true,
     permissionsPolicyMatchesProduction: true,

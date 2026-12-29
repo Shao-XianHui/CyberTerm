@@ -1,20 +1,50 @@
-# vimer.top 部署、更新与回滚说明
+# vimer.top 构建、部署、验证与回滚说明
 
-> **架构性质**：100% 纯静态网站（HTML / CSS / 原生 ES Module + 同源按需加载 `vendor/esptool-js/bundle.js`），**无需 Node.js 服务端**，通过 Ubuntu + Nginx + Certbot（HTTPS）提供服务。  
-> **上线门禁**：执行生产服务器更新前，请确认阶段 E4（黑白屏 + 三色屏）实机验收结果已由维护者审查通过，且最终部署分支与提交 SHA 已确认。
+> **架构性质**：**构建时关联，运行时完全独立**（Connected at Build Time. Independent at Runtime.）。  
+> 权威中英文产品描述 Markdown（`docs/product/DESCRIPTION.{zh-CN,en}.md`）与唯一页面模板（`website/src/templates/page.html`）仅在**构建阶段**由零依赖 Node.js 脚本（`website/scripts/build.mjs`）渲染为独立静态发布目录 **`website/dist/`**；**生产服务器只托管 `website/dist/` 的纯静态产物，零 Node.js 后端、不解析 Markdown、不渲染模板**。
 
 ---
 
-## 1. 静态运行时文件白名单（最小发布包）
+## 1. 完整构建与发布链路（源码 → 构建 → 本地验收 → `vimer.top`）
 
-仅以下静态运行时文件应暴露在 Nginx 网站根目录 `/var/www/vimer.top/` 下：
+```text
+权威文案源 (docs/product/DESCRIPTION.{zh-CN,en}.md)
+  + 唯一页面模板 (website/src/templates/page.html)
+  + 静态资产 (favicon.svg, css/, js/, vendor/esptool-js/)
+          │
+          ▼  cd website && npm run build  (Node.js 原生零依赖构建)
+独立静态发布目录 website/dist/ (19 个确定性静态文件，Git 忽略)
+  ├── index.html          (中文正式页，URL: https://vimer.top/)
+  ├── en/index.html       (英文正式页，URL: https://vimer.top/en/)
+  ├── favicon.svg
+  ├── css/site.css
+  ├── js/{firmware,flasher,product-copy,i18n,main}.js
+  ├── js/core/*.js        (8 个核心 ES Module)
+  └── vendor/esptool-js/{bundle.js,LICENSE}
+          │
+          ▼  cd website && npm run test:all  (本地 HTTPS 生产模拟 + 双浏览器 E2E + 构建一致性校验)
+          ▼  deploy-vimer.mjs --confirm-production 或 服务器构建后原子发布
+生产目录 /var/www/vimer.top/ (Ubuntu + Nginx + Certbot HTTPS)
+```
+
+### 1.1 中英文 URL 结构与语言切换机制
+- **中文页面（默认）**：`https://vimer.top/` → 对应构建产物 `dist/index.html`（`<html lang="zh-CN">`）。
+- **英文页面**：`https://vimer.top/en/` → 对应构建产物 `dist/en/index.html`（`<html lang="en">`，`/en` 自动 `301` 跳转 `/en/`）。
+- **语言切换**：
+  - 禁用 JS（`<noscript>`）或页面空闲时，顶栏 `中文 / EN` 通过原生 `<a href>` 在 `/` 与 `/en/` 之间直接切换；
+  - 若设备已连接或正在选择/烧写固件，前端自动转为**原地无刷新切换语言**，绝不中断当前 Web Serial 会话或丢失状态。
+
+### 1.2 19 项构建产物发布白名单（唯一允许进入 `/var/www/vimer.top/`）
 
 ```text
 index.html
+en/index.html
 favicon.svg
 css/site.css
 js/firmware.js
 js/flasher.js
+js/product-copy.js
+js/i18n.js
 js/main.js
 js/core/esp32s3-constants.js
 js/core/device-manager.js
@@ -28,25 +58,41 @@ vendor/esptool-js/bundle.js
 vendor/esptool-js/LICENSE
 ```
 
-> **重要隔离要求**：以下目录和开发/研究产物**严禁**复制到 `/var/www/vimer.top/`：
-> - `docs/`、`tests/`、`deploy/`、`diag/`、`research/`（含 `node_modules/` 与实验原始 JSON）
-> - `README.md`、`ROADMAP.md`、`V0.1详细设计.md`、`vendor/MANIFEST.md`
+> **重要隔离要求**：以下源码、模板、构建工具与研究目录**严禁**进入 `website/dist/` 或 `/var/www/vimer.top/`：
+> - `src/`、`scripts/`、`docs/`、`tests/`、`deploy/`、`diag/`、`research/`、`local-prod/`、`skills/`、`.local-prod/`
+> - `package.json`、`README.md`、`ROADMAP.md`、`V0.1详细设计.md`、`vendor/MANIFEST.md`
 > - `.git/` 与服务器证书私钥 `/etc/letsencrypt/`
-
-### 固件文件说明
-- 当前网站采用**本地读取模式**（用户通过浏览器文件选择器选择本地 `build/CyberTerm-V*.bin`，Nginx CSP `connect-src 'none'` 禁止任何网络上传或自动外联）。
-- 如后续希望在 `vimer.top` 同步提供官方固件静态下载（例如 `/firmware/`），只需在 `nginx-vimer.top.conf` 中新增只读 `location /firmware/` 并把已核验 SHA-256 的 `.bin` 文件随发布目录同步，**无需修改 `connect-src 'none'`**（浏览器 `<a download>` 直接下载不触发 XHR/fetch）。
 
 ---
 
-## 2. 一键生产部署脚本（`website/deploy/deploy-vimer.mjs` / `deploy-vimer.sh`）
-
-仓库现已提供带前置测试门禁、备份校验、受限清空、完整性核验、HTTPS 验活与失败自动回滚的可执行部署脚本（跨平台支持 Windows PowerShell / Linux / macOS，零第三方 npm 依赖）：
-
-### 2.1 模式 A：原地备份 + 清空 + 复制 + 失败自动回滚（默认 `--mode=inplace`）
+## 2. 本地构建与生产模拟验收（发布前必跑）
 
 ```bash
-# 生产部署必须显式传入 --confirm-production 与 --host
+cd website
+
+# 1. 若修改过 docs/product/ 权威文案，先同步 README 并构建 dist/
+npm run sync:product-copy
+
+# 2. 单独构建 website/dist/（零第三方依赖）
+npm run build
+
+# 3. 跑全量门禁：构建一致性 + 静态审计 + 本地 HTTPS dist/ 契约 + 离线部署回滚 + Chrome/Edge 双语 E2E
+npm run test:all
+
+# 4. 本地生产等效 HTTPS 人工预览（直接托管 website/dist/，非开发源文件）
+npm run local:start   # 访问 https://localhost:8443/ 与 https://localhost:8443/en/
+npm run local:verify  # 校验 /、/en -> 301 /en/、/en/、CSP、Permissions-Policy、/src/ 404
+npm run local:stop
+```
+
+---
+
+## 3. 方式 A：一键生产部署脚本（`website/deploy/deploy-vimer.mjs` / `deploy-vimer.sh`）
+
+脚本内置完整闭环：**自动构建 `website/dist/` → 跑全量本地测试（含构建一致性） → 备份现网并校验 SHA-256 → 受限清空或原子切换 → 仅复制 `dist/` 19 项白名单 → 核验远端 19 文件 SHA-256 及 `/` 与 `/en/` HTTPS 响应 → 任意失败自动回滚**。
+
+```bash
+# 模式 1（默认）：原地备份 + 校验 + 清空 + 复制 dist/ 19 文件 + 失败自动回滚
 node website/deploy/deploy-vimer.mjs \
   --mode=inplace \
   --host=<user>@vimer.top \
@@ -54,152 +100,94 @@ node website/deploy/deploy-vimer.mjs \
   --verify-url=https://vimer.top \
   --confirm-production
 
-# 或在 Linux / macOS / Git Bash 下运行 Shell 入口：
-./website/deploy/deploy-vimer.sh --mode=inplace --host=<user>@vimer.top --confirm-production
-```
-
-脚本严格按以下 8 步顺序执行：
-1. 运行本地全部自动化测试（`firmware` / `flasher` / `core-modules` / `orchestrator` / `static-audit`），任一失败立即中止；
-2. 严格校验目标路径（仅允许 `/var/www/vimer.top` 或 `/var/www/vimer.top-*`，硬拦截 `/`、`/var/www`、`..` 及特殊字符）；
-3. 连接 `vimer.top` 自动将现有站点完整备份至 `/var/www/vimer.top-backups/<timestamp>`；
-4. 逐文件比对备份目录与现网目录 SHA-256，备份未通过校验绝不触碰目标目录；
-5. 仅清空目标目录子项；
-6. 仅复制 16 个白名单静态文件并校正权限（目录 `755` / 文件 `644`）；
-7. 校验远端 16 个文件 SHA-256 100% 一致，并验证 `http→https` 301、`/` 200、CSP、`Permissions-Policy: serial=(self)`、核心 ES Module 与禁用路径 `404`；
-8. 第 5–7 步任意失败时，**自动清空并逐字节恢复第 3 步已校验的备份**，同时复核回滚完整性。
-
-### 2.2 模式 B：原子软链接发布（推荐更安全的可选方式，`--mode=symlink`）
-
-```bash
+# 模式 2（更安全可选）：时间戳目录 + ln -sfn 原子软链接切换 + 失败原子回滚
 node website/deploy/deploy-vimer.mjs \
   --mode=symlink \
   --host=<user>@vimer.top \
   --target=/var/www/vimer.top \
   --verify-url=https://vimer.top \
   --confirm-production
-```
 
-先在 `/var/www/vimer.top-releases/<timestamp>` 完整落盘白名单文件，再以 `ln -sfn` 原子切换 `/var/www/vimer.top`，零停机窗口；如健康检查失败则自动原子切回上一 release 目录。
+# Linux / macOS / Git Bash Shell 入口：
+./website/deploy/deploy-vimer.sh --mode=symlink --host=<user>@vimer.top --confirm-production
+```
 
 ---
 
-## 3. 备选方式：服务器本地仓库 `git pull` + 白名单原子发布
+## 4. 方式 B：服务器本地只读仓库拉取 + 离线构建 + 原子发布
 
-在 `vimer.top` 上维护一份只读同步仓库（例如 `/opt/CyberTerm-repo`，**不直接将仓库根目录设为 Nginx `root`**，防止 `.git/`、`research/`、`tests/`、`docs/` 暴露），更新时拉取指定部署分支后，用白名单同步到时间戳发布目录并原子切换 `/var/www/vimer.top` 软链接：
-
-### 3.1 首次在服务器准备只读仓库（仅需执行一次）
+如维护者在 `vimer.top` 自行更新（服务器需装有 Node.js `>= 20` 仅用于构建期执行 `build.mjs`，**运行时无需 Node.js 进程**）：
 
 ```bash
-sudo mkdir -p /opt/CyberTerm-repo /var/www/vimer.top-releases
-sudo chown "$USER":"$USER" /opt/CyberTerm-repo
-git clone https://github.com/Shao-XianHui/CyberTerm.git /opt/CyberTerm-repo
-cd /opt/CyberTerm-repo
-git checkout <部署分支>
-```
-
-### 3.2 日常版本更新步骤（标准手工流程）
-
-```bash
-# 1. 拉取远端最新代码（严禁在服务器直接修改代码）
+# 1. 拉取远端 website 分支并核对提交 SHA
 cd /opt/CyberTerm-repo
 git fetch origin
 git status
-git pull --ff-only origin <部署分支>
-
-# 核对当前提交 SHA 与预期发布提交一致
+git checkout website
+git pull --ff-only origin website
 git rev-parse HEAD
 
-# 2. 按白名单构建新的只读时间戳发布目录（排除 docs/tests/research/diag/.git）
+# 2. 在构建期生成独立静态目录 website/dist/ 并执行一致性核验
+cd /opt/CyberTerm-repo/website
+node ./scripts/build.mjs
+node ./scripts/sync-product-copy.mjs --check
+
+# 3. 仅将 website/dist/ 完整复制到时间戳发布目录（严禁复制仓库其他目录）
 RELEASE_DIR="/var/www/vimer.top-releases/$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short HEAD)"
-sudo mkdir -p "$RELEASE_DIR/css" "$RELEASE_DIR/js/core" "$RELEASE_DIR/vendor/esptool-js"
-
-sudo cp website/index.html website/favicon.svg "$RELEASE_DIR/"
-sudo cp website/css/site.css "$RELEASE_DIR/css/"
-sudo cp website/js/firmware.js website/js/flasher.js website/js/main.js "$RELEASE_DIR/js/"
-sudo cp website/js/core/*.js "$RELEASE_DIR/js/core/"
-sudo cp website/vendor/esptool-js/bundle.js website/vendor/esptool-js/LICENSE "$RELEASE_DIR/vendor/esptool-js/"
-
-# 3. 校正权限（目录 755，文件 644）
+sudo mkdir -p "$RELEASE_DIR"
+sudo cp -a /opt/CyberTerm-repo/website/dist/. "$RELEASE_DIR/"
 sudo find "$RELEASE_DIR" -type d -exec chmod 755 {} +
 sudo find "$RELEASE_DIR" -type f -exec chmod 644 {} +
 
-# 4. 原子切换当前生效发布目录（无需重启 Nginx，零中断）
+# 4. 原子切换生效软链接（纯静态，无需重启 Nginx）
 sudo ln -sfn "$RELEASE_DIR" /var/www/vimer.top
 ```
 
-> **是否需要重启 Nginx？** 仅更新静态文件时通过软链接切换即可立即生效，**无需重启 Nginx**；仅当修改了 `/etc/nginx/sites-available/vimer.top` 配置时才执行 `sudo nginx -t && sudo systemctl reload nginx`。  
-> **缓存说明**：`nginx-vimer.top.conf` 对 `index.html` 设置了 `Cache-Control: no-cache, must-revalidate`，对 `/(css|js|vendor)/` 设置了 `max-age=3600, must-revalidate`（非 `immutable`）；用户硬刷新（`Ctrl+F5`）或最多 1 小时后即可自动重校验最新 `js/core/*.js`，上线后建议先用浏览器无痕窗口验证。
-
 ---
 
-## 4. Nginx 与 HTTPS（Certbot）检查要点
+## 5. Nginx 配置与上线后验活清单
 
-`website/deploy/nginx-vimer.top.conf` 已包含 Web Serial 所需的全部安全与缓存配置：
-- **HTTP → HTTPS 301 强制跳转**（Web Serial API 必须在 HTTPS 安全上下文运行）。
-- **`Permissions-Policy: serial=(self), camera=(), microphone=(), geolocation=()`**（显式放行同源 Web Serial）。
-- **严格 CSP**：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'`。
-- **静态资源路径匹配**：`location ~* ^/(css|js|vendor)/` 天然覆盖 `js/core/*.js` 子目录，且配合 `include /etc/nginx/mime.types` 正确返回 ES Module 所需的 JavaScript MIME。
-- **隐藏文件拦截**：`location ~ /\.` 禁止访问 `.git` 等隐藏文件；`autoindex off` 禁止目录列举。
-
----
-
-## 5. 上线后验证清单
+`website/deploy/nginx-vimer.top.conf` 已同时为 `/`、`/index.html`、`/en/`、`/en/index.html` 配置 `Cache-Control: no-cache, must-revalidate`、`Content-Security-Policy`（`connect-src 'none'`）与 `Permissions-Policy: serial=(self), camera=(), microphone=(), geolocation=()`；若首次部署新配置，执行 `sudo nginx -t && sudo systemctl reload nginx`。
 
 ```bash
 # 1. HTTP 301 跳转 HTTPS
 curl -I http://vimer.top/
 
-# 2. 首页返回 200、no-cache、CSP 与 Permissions-Policy: serial=(self)
+# 2. 中文首页 (/) 与英文首页 (/en/) 均返回 200、no-cache、CSP 与 Permissions-Policy
 curl -I https://vimer.top/
+curl -I https://vimer.top/en/
 
-# 3. ES Module（含 js/core/）与图标返回 200 及正确 MIME
+# 3. 核心 ES Module 与静态图标返回 200 及正确 MIME
+curl -I https://vimer.top/js/product-copy.js
+curl -I https://vimer.top/js/i18n.js
 curl -I https://vimer.top/js/main.js
 curl -I https://vimer.top/js/core/orchestrator.js
 curl -I https://vimer.top/favicon.svg
 
-# 4. 非白名单研究/测试/隐藏路径必须返回 404
+# 4. 源码模板、构建脚本、研究与隐藏路径必须全部返回 404
+curl -I https://vimer.top/src/templates/page.html
+curl -I https://vimer.top/scripts/build.mjs
 curl -I https://vimer.top/research/
 curl -I https://vimer.top/tests/
 curl -I https://vimer.top/.git/config
 ```
 
-在桌面 Chrome / Edge 打开 `https://vimer.top/` 检查 DevTools：
-1. Console 零错误、零 CSP 违规、零未捕获异常、零 404；
-2. Network 初始加载包含 `index.html`、`favicon.svg`、`css/site.css`、`js/main.js` 与 `js/core/*.js`，**绝不提前加载 `vendor/esptool-js/bundle.js`**，零第三方外网请求；
-3. 控制台确认 `window.isSecureContext === true` 且 `'serial' in navigator === true`；
-4. 项目介绍、型号切换、折叠 FAQ 与“连接设备”按钮均可正常交互。
+在桌面 Chrome / Edge 无痕窗口检查 `https://vimer.top/` 与 `https://vimer.top/en/`：
+1. Console 零错误、零 CSP 违规、零 404；
+2. Network 零第三方外网请求，且**绝不提前加载 `vendor/esptool-js/bundle.js`**；
+3. `window.isSecureContext === true` 且 `'serial' in navigator === true`；
+4. `中文 / EN` 切换正常，中英文四部分产品介绍与 `docs/product/` 权威文案一致。
 
 ---
 
 ## 6. 秒级回滚方案
 
-如线上版本出现任何异常，**切勿直接在服务器上改代码修复**，立即恢复上一已知正常版本：
+如线上版本出现异常，**切勿直接在服务器热修代码**，立即回滚到上一已知正常版本：
 
-- **若采用软链接发布（`--mode=symlink` 或第 3.2 节）**：
-
-```bash
-# 查看历史发布目录（按时间倒序）
-ls -lt /var/www/vimer.top-releases/
-
-# 原子回滚到上一已知正常版本
-sudo ln -sfn /var/www/vimer.top-releases/<previous-release-dir> /var/www/vimer.top
-
-# 核验当前指向
-readlink -f /var/www/vimer.top
-```
-
-- **若采用原地覆盖发布（`--mode=inplace`）**：脚本在部署失败时会自动恢复本次备份；若上线后需手工回滚，可从 `/var/www/vimer.top-backups/` 中选取已校验的备份目录完整覆盖恢复。
-
-所有修复必须回到 Git 仓库开发测试通过后，再按第 2 节或第 3.2 节发布新版本。
-
----
-
-## 7. 本地预览与离线模拟部署测试
-
-```powershell
-# 1. 运行全部自动化测试（含本地离线模拟部署与故障注入自动回滚测试）
-node --test website/tests/*.test.mjs
-
-# 2. 在仓库根目录启动本地静态预览（http://localhost 属于浏览器安全上下文）
-python -m http.server 8080 -d website
-```
+- **软链接模式（`--mode=symlink` 或第 4 节）**：
+  ```bash
+  ls -lt /var/www/vimer.top-releases/
+  sudo ln -sfn /var/www/vimer.top-releases/<previous-release-dir> /var/www/vimer.top
+  readlink -f /var/www/vimer.top
+  ```
+- **原地覆盖模式（`--mode=inplace`）**：脚本在发布失败时已自动恢复备份；上线后手工回滚可从 `/var/www/vimer.top-backups/` 选定已校验备份覆盖回 `/var/www/vimer.top/`。

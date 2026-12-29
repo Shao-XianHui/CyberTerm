@@ -2,9 +2,11 @@
 /**
  * CyberTerm Local Production-like HTTPS + HTTP(301) Static Server.
  *
- * Strictly replicates website/deploy/nginx-vimer.top.conf:
- * - Serves ONLY the 16 whitelisted production runtime files (blocks /tests/, /docs/,
- *   /research/, /diag/, /deploy/, /local-prod/, /skills/, /.git/, package.json with 404).
+ * Serves EXCLUSIVELY from the built static release directory (website/dist/):
+ * - Replicates website/deploy/nginx-vimer.top.conf strictly:
+ *   - Serves ONLY the 19 whitelisted built files (index.html, en/index.html, css, js, vendor).
+ *   - / -> dist/index.html (zh-CN); /en -> 301 /en/; /en/ -> dist/en/index.html (en).
+ *   - Blocks /src/, /scripts/, /tests/, /docs/, /research/, /diag/, /deploy/, /.git/ with 404.
  * - HTTP listener issues 301 redirect to HTTPS (matching vimer.top port 80).
  * - HTTPS listener serves exact production CSP, Permissions-Policy, Cache-Control,
  *   X-Content-Type-Options, Referrer-Policy, and ES Module MIME types.
@@ -17,30 +19,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { BUILD_WHITELIST, DIST_DIR, buildWebsite } from "../scripts/build.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const WEBSITE_ROOT = path.resolve(__dirname, "..");
 export const RUNTIME_DIR = path.join(WEBSITE_ROOT, ".local-prod");
 export const CERT_DIR = path.join(RUNTIME_DIR, "certs");
-
-export const PRODUCTION_WHITELIST = Object.freeze([
-  "index.html",
-  "favicon.svg",
-  "css/site.css",
-  "js/firmware.js",
-  "js/flasher.js",
-  "js/main.js",
-  "js/core/esp32s3-constants.js",
-  "js/core/device-manager.js",
-  "js/core/serial-session-manager.js",
-  "js/core/bootloader-manager.js",
-  "js/core/flash-engine.js",
-  "js/core/reset-manager.js",
-  "js/core/firmware-verifier.js",
-  "js/core/orchestrator.js",
-  "vendor/esptool-js/bundle.js",
-  "vendor/esptool-js/LICENSE",
-]);
+export const PRODUCTION_WHITELIST = BUILD_WHITELIST;
+export { DIST_DIR };
 
 const WHITELIST_SET = new Set(PRODUCTION_WHITELIST);
 
@@ -67,7 +53,7 @@ function buildSecurityHeaders(relPath) {
     "X-Content-Type-Options": VIMER_HEADERS.X_CONTENT_TYPE_OPTIONS,
     "Referrer-Policy": VIMER_HEADERS.REFERRER_POLICY,
   };
-  if (relPath === "index.html") {
+  if (relPath === "index.html" || relPath === "en/index.html") {
     headers["Cache-Control"] = "no-cache, must-revalidate";
   } else if (/^(css|js|vendor)\//.test(relPath)) {
     headers["Cache-Control"] = "public, max-age=3600, must-revalidate";
@@ -115,9 +101,17 @@ export function createLocalProdServers({
   host = "127.0.0.1",
   httpPort = 8080,
   httpsPort = 8443,
-  websiteRoot = WEBSITE_ROOT,
+  distRoot = DIST_DIR,
   certDir = CERT_DIR,
+  autoBuild = true,
 } = {}) {
+  if (autoBuild) {
+    buildWebsite({ distDir: distRoot });
+  }
+  if (!fs.existsSync(path.join(distRoot, "index.html")) || !fs.existsSync(path.join(distRoot, "en", "index.html"))) {
+    throw new Error(`Missing built static release artifacts in ${distRoot}. Run: cd website && npm run build`);
+  }
+
   const { keyPath, certPath } = ensureLocalTlsCert(certDir);
   const tlsOptions = {
     key: fs.readFileSync(keyPath),
@@ -158,7 +152,22 @@ export function createLocalProdServers({
       return;
     }
 
-    const relPath = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    // Match Nginx directory redirect: /en -> 301 /en/
+    if (pathname === "/en") {
+      res.writeHead(301, {
+        Location: "/en/",
+        "Content-Type": "text/plain; charset=utf-8",
+        ...buildSecurityHeaders(""),
+      });
+      res.end("Moved Permanently -> /en/\n");
+      return;
+    }
+
+    let relPath = "";
+    if (pathname === "/") relPath = "index.html";
+    else if (pathname === "/en/") relPath = "en/index.html";
+    else relPath = pathname.replace(/^\/+/, "");
+
     if (!WHITELIST_SET.has(relPath)) {
       res.writeHead(404, {
         "Content-Type": "text/plain; charset=utf-8",
@@ -168,8 +177,8 @@ export function createLocalProdServers({
       return;
     }
 
-    const absPath = path.resolve(websiteRoot, relPath);
-    if (!absPath.startsWith(websiteRoot) || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
+    const absPath = path.resolve(distRoot, relPath);
+    if (!absPath.startsWith(distRoot) || !fs.existsSync(absPath) || !fs.statSync(absPath).isFile()) {
       res.writeHead(404, {
         "Content-Type": "text/plain; charset=utf-8",
         ...buildSecurityHeaders(""),
@@ -231,6 +240,7 @@ export function createLocalProdServers({
       httpsPort: boundHttpsPort,
       httpUrl: `http://localhost:${boundHttpPort}`,
       httpsUrl: `https://localhost:${boundHttpsPort}`,
+      distRoot,
       certPath,
       keyPath,
       whitelistCount: PRODUCTION_WHITELIST.length,
@@ -273,7 +283,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
         );
       }
       console.log(
-        `[local-prod] Listening HTTPS=${info.httpsUrl}/ HTTP(301)=${info.httpUrl}/ (whitelist=${info.whitelistCount} files)`
+        `[local-prod] Serving dist=${info.distRoot} HTTPS=${info.httpsUrl}/ (EN=${info.httpsUrl}/en/) HTTP(301)=${info.httpUrl}/ (whitelist=${info.whitelistCount} files)`
       );
       const shutdown = async () => {
         await srv.stop();

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="{{HTML_LANG}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{PAGE_TITLE}}</title>
+  <meta id="meta-description" name="description" content="{{META_DESCRIPTION}}">
+  <link rel="icon" href="{{ASSET_PREFIX}}favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}css/site.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" id="top">vimer.top</a>
+      <div class="header-actions">
+        <nav class="lang-switch" aria-label="Language">
+          <a href="{{ZH_HREF}}" id="lang-zh" class="lang-btn" data-lang="zh-CN"{{ZH_CURRENT_ATTR}}>中文</a>
+          <span class="lang-sep" aria-hidden="true">/</span>
+          <a href="{{EN_HREF}}" id="lang-en" class="lang-btn" data-lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+        </nav>
+        <a class="ext-link" href="https://github.com/Shao-XianHui/CyberTerm" rel="noopener noreferrer" target="_blank">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title" class="hero-title"><span id="hero-title-text">{{HERO_TITLE}}</span><span class="title-cursor" aria-hidden="true"></span></h1>
+      <p id="hero-lead" class="hero-lead">{{HERO_TAGLINE}}</p>
+      <p id="hero-desc" class="hero-desc">{{HERO_SUMMARY}}</p>
+      <ul class="facts" id="hero-facts" aria-label="{{FACTS_ARIA_LABEL}}">
+        <li id="hero-cap-0">{{HERO_CAP_0}}</li>
+        <li id="hero-cap-1">{{HERO_CAP_1}}</li>
+        <li id="hero-cap-2">{{HERO_CAP_2}}</li>
+      </ul>
+      <p id="hero-manifesto" class="hero-manifesto">{{HERO_MANIFESTO}}</p>
+    </section>
+
+    <section class="section flash-section" id="flash" aria-labelledby="flash-title">
+      <div class="section-head">
+        <h2 id="flash-title" data-i18n="flashTitle">{{UI_flashTitle}}</h2>
+        <p class="section-note" data-i18n="flashNote">{{UI_flashNote}}</p>
+      </div>
+
+      <fieldset class="board-picker" aria-label="{{UI_boardLegend}}">
+        <legend data-i18n="boardLegend">{{UI_boardLegend}}</legend>
+        <div class="board-options">
+          <label class="board-option">
+            <input type="radio" name="board-profile" id="board-mono" value="rlcd42-mono" checked>
+            <span><strong data-i18n="boardMonoTitle">{{UI_boardMonoTitle}}</strong><small data-i18n="boardMonoDesc">{{UI_boardMonoDesc}}</small></span>
+          </label>
+          <label class="board-option">
+            <input type="radio" name="board-profile" id="board-tricolor" value="rlcd42-tricolor">
+            <span><strong data-i18n="boardTriTitle">{{UI_boardTriTitle}}</strong><small data-i18n="boardTriDesc">{{UI_boardTriDesc}}</small></span>
+          </label>
+        </div>
+      </fieldset>
+
+      <p class="scope-line" id="scope-line">
+        <strong data-i18n="scopeLabel">{{UI_scopeLabel}}</strong><span data-i18n="scopeBody">{{UI_scopeBody}}</span>
+      </p>
+
+      <noscript>
+        <div class="notice notice-warn" role="status">
+          {{UI_noscriptNotice}}
+        </div>
+      </noscript>
+
+      <div id="unsupported-banner" class="notice notice-warn" role="status" hidden>
+        <p id="unsupported-reason"></p>
+        <p class="notice-sub" data-i18n="unsupportedSub">{{UI_unsupportedSub}}</p>
+      </div>
+
+      <div class="controls" aria-label="{{UI_flashTitle}}">
+        <button type="button" id="btn-connect" class="btn" data-i18n="btnConnect">{{UI_btnConnect}}</button>
+
+        <div class="file-picker">
+          <input type="file" id="file-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".bin,application/octet-stream">
+          <button type="button" id="btn-file" class="btn" data-i18n="btnFile">{{UI_btnFile}}</button>
+        </div>
+
+        <button type="button" id="btn-start" class="btn btn-primary" disabled data-i18n="btnStart">{{UI_btnStart}}</button>
+      </div>
+
+      <section id="reauth-panel" class="reauth-panel" aria-labelledby="reauth-title" hidden>
+        <h3 id="reauth-title" data-i18n="reauthTitle">{{UI_reauthTitle}}</h3>
+        <p class="reauth-lead" data-i18n="reauthLead">{{UI_reauthLead}}</p>
+        <div class="reauth-actions">
+          <button type="button" id="btn-authorize-rom" class="btn btn-primary" data-i18n="btnAuthorizeRom">{{UI_btnAuthorizeRom}}</button>
+        </div>
+      </section>
+
+      <dl class="status-grid" aria-label="{{UI_dtDevice}}">
+        <div class="status-row">
+          <dt data-i18n="dtBoard">{{UI_dtBoard}}</dt>
+          <dd id="board-status">{{UI_boardMonoTitle}}</dd>
+        </div>
+        <div class="status-row">
+          <dt data-i18n="dtDevice">{{UI_dtDevice}}</dt>
+          <dd id="device-status">{{UI_initialDeviceStatus}}</dd>
+        </div>
+        <div class="status-row">
+          <dt data-i18n="dtFile">{{UI_dtFile}}</dt>
+          <dd id="file-status">{{UI_fileNotSelected}}</dd>
+        </div>
+      </dl>
+
+      <div id="feedback-box" class="notice" role="status" aria-live="polite" hidden>
+        <p id="feedback-title" class="feedback-title"></p>
+        <p id="feedback-detail" class="feedback-detail"></p>
+      </div>
+
+      <div id="error-box" class="notice notice-error" role="alert" hidden>
+        <p id="error-title" class="feedback-title"></p>
+        <p id="error-detail" class="feedback-detail"></p>
+        <p id="recovery-hint" class="recovery-hint" hidden></p>
+      </div>
+
+      <section id="confirm-panel" class="confirm-panel" aria-labelledby="confirm-title" hidden>
+        <h3 id="confirm-title" data-i18n="confirmTitle">{{UI_confirmTitle}}</h3>
+        <p class="confirm-lead" data-i18n="confirmLead">{{UI_confirmLead}}</p>
+        <dl class="confirm-list">
+          <div><dt data-i18n="confirmDtBoard">{{UI_confirmDtBoard}}</dt><dd id="confirm-board">—</dd></div>
+          <div><dt data-i18n="confirmDtMac">{{UI_confirmDtMac}}</dt><dd id="confirm-mac" class="mono">—</dd></div>
+          <div><dt data-i18n="confirmDtFile">{{UI_confirmDtFile}}</dt><dd id="confirm-file" class="mono">—</dd></div>
+          <div><dt data-i18n="confirmDtSha">{{UI_confirmDtSha}}</dt><dd id="confirm-sha" class="mono">—</dd></div>
+          <div><dt data-i18n="confirmDtRange">{{UI_confirmDtRange}}</dt><dd class="mono" data-i18n="confirmRangeVal">{{UI_confirmRangeVal}}</dd></div>
+          <div><dt data-i18n="confirmDtSafety">{{UI_confirmDtSafety}}</dt><dd data-i18n="confirmSafetyVal">{{UI_confirmSafetyVal}}</dd></div>
+        </dl>
+        <label class="ack-row">
+          <input type="checkbox" id="confirm-board-ack">
+          <span id="confirm-ack-text" data-i18n="confirmAckDefault">{{UI_confirmAckDefault}}</span>
+        </label>
+        <div class="confirm-actions">
+          <button type="button" id="btn-confirm-write" class="btn btn-danger" disabled data-i18n="btnConfirmWrite">{{UI_btnConfirmWrite}}</button>
+          <button type="button" id="btn-confirm-cancel" class="btn" data-i18n="btnConfirmCancel">{{UI_btnConfirmCancel}}</button>
+        </div>
+      </section>
+
+      <div id="progress-panel" class="progress-panel" aria-live="polite" hidden>
+        <div class="progress-head">
+          <span id="progress-stage">{{UI_progressInFlight}}</span>
+          <span id="progress-meta" class="mono"></span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-wrap">
+          <div id="progress-bar" class="progress-fill"></div>
+        </div>
+        <p id="progress-note" class="progress-note"></p>
+      </div>
+
+      <details id="tech-details" class="disclosure tech-details">
+        <summary data-i18n="techSummary">{{UI_techSummary}}</summary>
+        <div class="tech-body">
+          <dl class="meta-list">
+            <div><dt data-i18n="metaDtState">{{UI_metaDtState}}</dt><dd id="meta-state" class="mono">Idle</dd></div>
+            <div><dt data-i18n="metaDtDevice">{{UI_metaDtDevice}}</dt><dd id="meta-device" class="mono">{{UI_initialMetaDevice}}</dd></div>
+            <div><dt data-i18n="metaDtVerify">{{UI_metaDtVerify}}</dt><dd id="meta-verify" class="mono">{{UI_initialMetaVerify}}</dd></div>
+            <div><dt data-i18n="metaDtLib">{{UI_metaDtLib}}</dt><dd class="mono" data-i18n="metaLibVal">{{UI_metaLibVal}}</dd></div>
+          </dl>
+          <div class="log-head">
+            <span data-i18n="logHead">{{UI_logHead}}</span>
+            <button type="button" id="btn-copy-log" class="btn-link" data-i18n="btnCopyLog">{{UI_btnCopyLog}}</button>
+          </div>
+          <pre id="log-output" class="log-output" aria-label="{{UI_techSummary}}">{{UI_initialLogOutput}}</pre>
+        </div>
+      </details>
+    </section>
+
+    <section class="section faq-section" aria-labelledby="faq-title">
+      <h2 id="faq-title" data-i18n="faqTitle">{{UI_faqTitle}}</h2>
+
+      <details class="disclosure">
+        <summary data-i18n="faq1Q">{{UI_faq1Q}}</summary>
+        <div class="faq-body">
+          <ul>
+            <li data-i18n="faq1A1">{{UI_faq1A1}}</li>
+            <li data-i18n="faq1A2">{{UI_faq1A2}}</li>
+            <li data-i18n="faq1A3">{{UI_faq1A3}}</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="disclosure">
+        <summary data-i18n="faq2Q">{{UI_faq2Q}}</summary>
+        <div class="faq-body">
+          <p data-i18n="faq2A">{{UI_faq2A}}</p>
+        </div>
+      </details>
+
+      <details class="disclosure">
+        <summary data-i18n="faq3Q">{{UI_faq3Q}}</summary>
+        <div class="faq-body">
+          <p data-i18n="faq3A">{{UI_faq3A}}</p>
+        </div>
+      </details>
+
+      <details class="disclosure">
+        <summary data-i18n="faq4Q">{{UI_faq4Q}}</summary>
+        <div class="faq-body">
+          <p data-i18n="faq4A">{{UI_faq4A}}</p>
+        </div>
+      </details>
+
+      <details class="disclosure">
+        <summary data-i18n="faq5Q">{{UI_faq5Q}}</summary>
+        <div class="faq-body">
+          <ol>
+            <li data-i18n="faq5A1">{{UI_faq5A1}}</li>
+            <li data-i18n="faq5A2">{{UI_faq5A2}}</li>
+            <li data-i18n="faq5A3">{{UI_faq5A3}}</li>
+          </ol>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <span>CyberTerm · vimer.top</span>
+    </div>
+  </footer>
+
+  <script type="module" src="{{ASSET_PREFIX}}js/main.js"></script>
+</body>
+</html>

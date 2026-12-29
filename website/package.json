@@ -3,22 +3,25 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Local production-like HTTPS harness, unified test entrypoints, and release quality gates for CyberTerm Website (vimer.top). Excluded from production static deployment whitelist.",
+  "description": "Zero-dependency static site builder, local production-like HTTPS harness, unified test entrypoints, and release quality gates for CyberTerm Website (vimer.top). Excluded from production static deployment whitelist.",
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
     "setup:e2e": "npm --prefix ./research ci",
+    "build": "node ./scripts/build.mjs",
+    "sync:product-copy": "node ./scripts/sync-product-copy.mjs --write && node ./scripts/build.mjs",
+    "check:product-copy": "node ./scripts/sync-product-copy.mjs --check",
     "local:start": "node ./local-prod/cli.mjs start",
     "local:stop": "node ./local-prod/cli.mjs stop",
     "local:status": "node ./local-prod/cli.mjs status",
     "local:verify": "node ./local-prod/cli.mjs verify",
-    "test": "node --test ./tests/firmware.test.mjs ./tests/flasher.test.mjs ./tests/core-modules.test.mjs ./tests/orchestrator.test.mjs ./tests/static-audit.test.mjs ./tests/local-prod.test.mjs ./tests/deploy.test.mjs",
+    "test": "node ./scripts/build.mjs && node --test ./tests/firmware.test.mjs ./tests/flasher.test.mjs ./tests/core-modules.test.mjs ./tests/orchestrator.test.mjs ./tests/static-audit.test.mjs ./tests/product-copy.test.mjs ./tests/local-prod.test.mjs ./tests/deploy.test.mjs",
     "test:unit": "node --test ./tests/firmware.test.mjs ./tests/core-modules.test.mjs",
-    "test:static": "node --test ./tests/static-audit.test.mjs ./tests/local-prod.test.mjs",
+    "test:static": "node ./scripts/build.mjs && node --test ./tests/static-audit.test.mjs ./tests/product-copy.test.mjs ./tests/local-prod.test.mjs",
     "test:mock": "node --test ./tests/flasher.test.mjs ./tests/orchestrator.test.mjs",
-    "test:e2e": "node ./research/playwright/e3-site-e2e.mjs",
-    "test:release": "node --test ./tests/static-audit.test.mjs ./tests/local-prod.test.mjs ./tests/deploy.test.mjs",
+    "test:e2e": "node ./scripts/build.mjs && node ./research/playwright/e3-site-e2e.mjs",
+    "test:release": "node ./scripts/build.mjs && node --test ./tests/static-audit.test.mjs ./tests/product-copy.test.mjs ./tests/local-prod.test.mjs ./tests/deploy.test.mjs",
     "test:hardware": "node ./local-prod/hardware-preflight.mjs",
     "test:all": "npm run test && npm run test:e2e"
   }

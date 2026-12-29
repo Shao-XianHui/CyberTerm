@@ -26,32 +26,17 @@ import http from "node:http";
 import https from "node:https";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { BUILD_WHITELIST, DIST_DIR, buildWebsite } from "../scripts/build.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const WEBSITE_ROOT = path.resolve(__dirname, "..");
 
 /**
- * Exact runtime static file whitelist for vimer.top.
- * Excludes docs/, tests/, deploy/, diag/, research/, .git/, vendor/MANIFEST.md.
+ * Exact runtime static file whitelist for vimer.top (sourced exclusively from website/dist/).
+ * Includes built zh-CN (index.html) and en (en/index.html) pages plus static assets.
+ * Excludes src/, scripts/, docs/, tests/, deploy/, diag/, research/, .git/, vendor/MANIFEST.md.
  */
-export const DEPLOY_WHITELIST = Object.freeze([
-  "index.html",
-  "favicon.svg",
-  "css/site.css",
-  "js/firmware.js",
-  "js/flasher.js",
-  "js/main.js",
-  "js/core/esp32s3-constants.js",
-  "js/core/device-manager.js",
-  "js/core/serial-session-manager.js",
-  "js/core/bootloader-manager.js",
-  "js/core/flash-engine.js",
-  "js/core/reset-manager.js",
-  "js/core/firmware-verifier.js",
-  "js/core/orchestrator.js",
-  "vendor/esptool-js/bundle.js",
-  "vendor/esptool-js/LICENSE",
-]);
+export const DEPLOY_WHITELIST = BUILD_WHITELIST;
 
 export const DEFAULT_PROD_TARGET = "/var/www/vimer.top";
 export const DEFAULT_PROD_BACKUP_BASE = "/var/www/vimer.top-backups";
@@ -118,12 +103,12 @@ export function assertSafeTargetPath(targetPath, { isLocalMock = false, mockRoot
   return normalized;
 }
 
-export function computeLocalWhitelistManifest(websiteRoot = WEBSITE_ROOT) {
+export function computeLocalWhitelistManifest(distRoot = DIST_DIR) {
   const manifest = {};
   for (const rel of DEPLOY_WHITELIST) {
-    const abs = path.join(websiteRoot, rel);
+    const abs = path.join(distRoot, rel);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
-      throw new DeployError("MISSING_LOCAL_FILE", `缺少白名单静态文件：${rel}`);
+      throw new DeployError("MISSING_LOCAL_FILE", `缺少构建产物白名单文件：${rel}（请先运行 npm run build）`);
     }
     manifest[rel] = {
       sha256: sha256File(abs),
@@ -141,6 +126,8 @@ export function runPreDeployLocalTests(websiteRoot = WEBSITE_ROOT) {
     "core-modules.test.mjs",
     "orchestrator.test.mjs",
     "static-audit.test.mjs",
+    "product-copy.test.mjs",
+    "local-prod.test.mjs",
   ].map((f) => path.join(testsDir, f));
 
   try {
@@ -235,25 +222,29 @@ export async function verifyHttpEndpoints(verifyUrl, { checkHttpRedirect = false
     }
   }
 
-  // Root page + required security headers
-  const rootRes = await fetchHttpHeadOrGet(`${base}/`);
-  checks.push({ path: "/", status: rootRes.status });
-  if (rootRes.status !== 200) {
-    throw new DeployError("HTTP_VERIFY_FAILED", `首页返回异常状态码：${rootRes.status}`);
-  }
-  const csp = String(rootRes.headers["content-security-policy"] || "");
-  const perms = String(rootRes.headers["permissions-policy"] || "");
-  if (!csp.includes("default-src 'self'")) {
-    throw new DeployError("CSP_HEADER_MISSING", "首页缺少预期 Content-Security-Policy 响应头。");
-  }
-  if (!perms.includes("serial=(self)")) {
-    throw new DeployError("PERMS_HEADER_MISSING", "首页缺少 Permissions-Policy: serial=(self) 响应头。");
+  // Root zh-CN page (/) and English page (/en/) + required security headers
+  for (const pagePath of ["/", "/en/"]) {
+    const pageRes = await fetchHttpHeadOrGet(`${base}${pagePath}`);
+    checks.push({ path: pagePath, status: pageRes.status });
+    if (pageRes.status !== 200) {
+      throw new DeployError("HTTP_VERIFY_FAILED", `页面 ${pagePath} 返回异常状态码：${pageRes.status}`);
+    }
+    const csp = String(pageRes.headers["content-security-policy"] || "");
+    const perms = String(pageRes.headers["permissions-policy"] || "");
+    if (!csp.includes("default-src 'self'")) {
+      throw new DeployError("CSP_HEADER_MISSING", `页面 ${pagePath} 缺少预期 Content-Security-Policy 响应头。`);
+    }
+    if (!perms.includes("serial=(self)")) {
+      throw new DeployError("PERMS_HEADER_MISSING", `页面 ${pagePath} 缺少 Permissions-Policy: serial=(self) 响应头。`);
+    }
   }
 
   // Key runtime assets must return 200
   const requiredAssets = [
     "/favicon.svg",
     "/css/site.css",
+    "/js/product-copy.js",
+    "/js/i18n.js",
     "/js/main.js",
     "/js/core/orchestrator.js",
     "/vendor/esptool-js/bundle.js",
@@ -463,7 +454,7 @@ function createSshTransport({ host, port = 22, identityFile = null, targetDir, b
     async copyWhitelistTo(dstDir, websiteRoot) {
       const safeDst = assertSafeTargetPath(dstDir, { isLocalMock: false });
       const tmpStage = `/tmp/cyberterm-stage-${Date.now()}`;
-      sshRun(`rm -rf '${tmpStage}' && mkdir -p '${tmpStage}/css' '${tmpStage}/js/core' '${tmpStage}/vendor/esptool-js'`);
+      sshRun(`rm -rf '${tmpStage}' && mkdir -p '${tmpStage}/en' '${tmpStage}/css' '${tmpStage}/js/core' '${tmpStage}/vendor/esptool-js'`);
       try {
         for (const rel of DEPLOY_WHITELIST) {
           execFileSync("scp", [...scpBaseArgs, path.join(websiteRoot, rel), `${host}:${tmpStage}/${rel}`], {
@@ -563,7 +554,12 @@ export async function runDeployment(options = {}) {
     onLog(`[${id}] ${name}: ${status}${detail ? ` — ${detail}` : ""}`);
   };
 
-  // Step 1: Pre-deploy local automated tests + local SHA-256 manifest
+  // Step 0: Build independent static release directory (isolated temp dist in local mock to avoid parallel races)
+  const distDir = isLocalMock ? path.join(localMockRoot, "_built-dist") : path.join(websiteRoot, "dist");
+  const buildInfo = buildWebsite({ distDir, syncProductCopyModule: !isLocalMock });
+  stepLog("D0", "构建独立静态发布产物", "PASS", `${buildInfo.fileCount} 个文件, ${buildInfo.totalBytes} B (${distDir})`);
+
+  // Step 1: Pre-deploy local automated tests + built dist/ SHA-256 manifest
   if (!skipPreDeployTests) {
     const testRes = runPreDeployLocalTests(websiteRoot);
     stepLog("D1", "运行本地完整自动化测试", "PASS", `${testRes.suiteCount} 个测试套件全部通过`);
@@ -571,8 +567,8 @@ export async function runDeployment(options = {}) {
     stepLog("D1", "运行本地完整自动化测试", "SKIPPED", "调用方指定跳过（仅限重复故障注入子测试）");
   }
 
-  const localManifest = computeLocalWhitelistManifest(websiteRoot);
-  stepLog("D2", "生成本地白名单 SHA-256 清单", "PASS", `共 ${Object.keys(localManifest).length} 个静态运行时文件`);
+  const localManifest = computeLocalWhitelistManifest(distDir);
+  stepLog("D2", "生成构建产物白名单 SHA-256 清单", "PASS", `共 ${Object.keys(localManifest).length} 个静态发布文件`);
 
   // Step 2: Create strictly guarded transport
   const transport = isLocalMock
@@ -595,15 +591,15 @@ export async function runDeployment(options = {}) {
       await transport.clearTarget();
       stepLog("D5", "清空严格受限目标目录", "PASS", transport.targetPath);
 
-      // Step 6: Copy only whitelisted files
-      await transport.copyWhitelistTo(transport.targetPath, websiteRoot);
-      stepLog("D6", "复制本地已验收白名单文件", "PASS", `${DEPLOY_WHITELIST.length} 个文件`);
+      // Step 6: Copy only built dist/ whitelisted files
+      await transport.copyWhitelistTo(transport.targetPath, distDir);
+      stepLog("D6", "复制构建产物白名单文件", "PASS", `${DEPLOY_WHITELIST.length} 个文件`);
     } else {
       // Optional safer atomic symlink release mode
       targetMutated = true;
-      const { releaseDir } = await transport.stageAndSwitchSymlink(stamp, websiteRoot);
+      const { releaseDir } = await transport.stageAndSwitchSymlink(stamp, distDir);
       audit.releaseDir = releaseDir;
-      stepLog("D5-D6", "原子发布新版本目录并切换软链接", "PASS", `${transport.targetPath} -> ${releaseDir}`);
+      stepLog("D5-D6", "原子发布构建产物目录并切换软链接", "PASS", `${transport.targetPath} -> ${releaseDir}`);
     }
 
     // Step 7a: Verify deployed file integrity (exact SHA-256 + no extra files)
