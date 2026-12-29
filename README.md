@@ -1,20 +1,24 @@
+<!-- product-description:en:start -->
 # CyberTerm
 
-### A Standalone Terminal for the ESP32-S3
+**A character terminal for the modern age.**
 
-**Simple Primitives. Infinite Possibilities.**
+An independent physical terminal that connects you to computing resources elsewhere. Access machines over USB or wireless networks, with a focus on character-based interaction.
+
+- Available in two Waveshare 4.2-inch reflective display variants—monochrome and tri-color—both providing a 50 × 18 character terminal with local scrollback.
+- Supports BLE Bluetooth keyboards and USB serial keyboard input from a connected computer.
+- Independent local USB TTY and multiple Wi-Fi SSH sessions, with a consistent Vi-style interaction model throughout.
+
+CyberTerm is a tribute to the history of computing—to the pioneers, leaders, and engineers who shaped the computer age, and to the enduring design ideas created across hardware and software. It was not built to be a productivity tool, nor does it set out to solve a commercial efficiency problem. It is a real engineering project, and an exploration of computing history, classic design principles, and their continuing vitality in the age of AI.
+<!-- product-description:en:end -->
+
+<p align="center">
+  <a href="README.zh-CN.md">简体中文</a> | English · <a href="https://vimer.top/en/">Website &amp; Web Flasher (vimer.top)</a> · <a href="docs/product/README.md">Canonical Product Copy</a>
+</p>
 
 <p align="center">
   <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm in a real-world setup" width="800">
 </p>
-
-<p align="center">
-  <a href="README.zh-CN.md">简体中文</a> | English
-</p>
-
-CyberTerm is a compact, keyboard-driven terminal built on the ESP32-S3 platform with a 4.2-inch reflective LCD. It combines the familiar interaction model of a computer terminal with the portability of a standalone embedded device.
-
-Use a Bluetooth HID keyboard or a PC keyboard connected over USB. Connect to Linux systems over Wi-Fi and work with remote machines through SSH. CyberTerm is designed to be a terminal first: focused, self-contained, and resource-conscious.
 
 ## Hardware
 
@@ -128,6 +132,7 @@ The firmware source identifies itself as **V2.2**, focused on interaction refine
 
 Useful project references:
 
+- [Website & Local Web Serial Flasher (`vimer.top`)](website/README.md)
 - [Architecture and Design Principles](docs/architecture/架构思想与设计准则.md)
 - [Hardware Documentation](docs/hardware/README.md)
 - [User Guide](docs/独立联网终端.md)
@@ -147,6 +152,14 @@ From the repository root:
 
 Read the [hardware and partition documentation](docs/hardware/README.md) before flashing. Select the firmware for the exact board; never cross-flash the monochrome and three-color targets.
 
+For local website development and production-like HTTPS testing of the Web Serial flasher (Node.js `>= 20`, zero runtime dependencies):
+
+```bash
+cd website
+npm run build
+npm run test:all
+```
+
 For the full setup and contribution workflow, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Repository map
@@ -157,6 +170,8 @@ For the full setup and contribution workflow, see [CONTRIBUTING.md](CONTRIBUTING
 | `CyberTerm/tests/` | Automated and integration tests |
 | `CyberTerm/tools/` | Build, flash, and development tools |
 | `CyberTerm/host/` | Linux host integration |
+| `website/` | `vimer.top` bilingual static site, Web Serial flasher, local HTTPS test harness, and deployment scripts |
+| `docs/product/` | Canonical bilingual product description sources and synchronization rules |
 | `build/` | Published firmware artifacts and release resource table |
 | `docs/` | Product, design, architecture, and user documentation |
 | `TheHolyGrail/` | Device and display photographs |

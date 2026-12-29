@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CyberTerm 阶段 B-02b-2 — 1200 bps 自动进 ROM 纯只读状态对照</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #161d26;
+      --border: #2a3646;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+      --accent: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+    }
+    main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--accent); }
+    .banner {
+      border-left: 4px solid var(--ok);
+      background: rgba(63, 185, 80, 0.08);
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    button {
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1f6feb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #21262d; color: var(--fg); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { margin-top: 10px; font-weight: 600; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    .muted { color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: rgba(255, 255, 255, 0.04); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
+    pre {
+      margin: 0;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card">
+      <h1>CyberTerm 阶段 B-02b-2：1200 bps 自动进 ROM 纯只读状态对照</h1>
+      <div class="banner">
+        <strong>严格只读安全边界（运行时拦截保护）</strong>：仅允许打开用户选中的 <code>COM7</code>，执行纯 ROM 只读命令
+        （<code>ESP_SYNC</code> / <code>GET_SECURITY_INFO</code> / <code>ESP_READ_REG</code>）并正常关闭串口。
+        <strong>禁止且运行时硬拦截</strong>：上传 RAM Stub、任何寄存器写入、修改看门狗、清除 <code>FORCE_DOWNLOAD_BOOT</code>、DTR/RTS 复位、退出 ROM、擦写 Flash。
+      </div>
+      <div id="env-info" class="muted" style="margin-top: 10px; font-size: 0.9rem;">正在检查浏览器环境与 B-02a 基线…</div>
+      <div class="controls">
+        <button id="btn-select-rom" type="button">步骤 1：授权选择 ROM 串口（COM7，不打开）</button>
+        <button id="btn-run-b02b2" type="button" disabled>步骤 2：执行纯只读采集并与 B-02a 逐项对照</button>
+        <button id="btn-copy-json" type="button" class="secondary" disabled>复制完整 JSON</button>
+      </div>
+      <div id="status-line" class="status muted">请先点击“步骤 1”选择当前处于 ROM 态的黑白屏串口（COM7）。</div>
+    </section>
+
+    <section class="card">
+      <h2>与 B-02a（手动 BOOT + RESET）逐项对照表</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>对比项</th>
+            <th>寄存器/来源</th>
+            <th>B-02a（手动 BOOT）</th>
+            <th>B-02b-2（1200 bps 自动进 ROM）</th>
+            <th>判定</th>
+            <th>工程解释</th>
+          </tr>
+        </thead>
+        <tbody id="compare-tbody">
+          <tr><td colspan="6" class="muted">等待执行步骤 2…</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>分步执行明细</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>步骤</th>
+            <th>结果</th>
+            <th>耗时</th>
+            <th>请求摘要</th>
+            <th>返回摘要</th>
+            <th>副作用声明</th>
+          </tr>
+        </thead>
+        <tbody id="steps-tbody">
+          <tr><td colspan="6" class="muted">尚未执行</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>实时通信与审计日志</h2>
+      <pre id="log-out"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./b02b2-runner.js"></script>
+</body>
+</html>

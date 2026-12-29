@@ -1,20 +1,24 @@
+<!-- product-description:zh-CN:start -->
 # CyberTerm
 
-### 基于 ESP32-S3 的独立字符终端
+**一台属于现代时代的字符终端。**
 
-**Simple Primitives. Infinite Possibilities.**
+独立的物理终端，连接远方的计算能力。通过 USB 或无线网络访问计算设备，专注于字符交互。
+
+- 微雪 4.2 英寸黑白与三色两种全反射屏硬件版本，均提供 50 × 18 字符终端显示与本地回看。
+- 支持 BLE 蓝牙键盘与 USB 电脑串口键盘输入。
+- 独立本地 USB TTY 与多路 Wi-Fi SSH 会话，全页面 Vi 风格操作。
+
+这是一个向计算机发展史致敬的项目。致敬那些开创计算机时代的先驱、领导者与工程师，致敬人类在软硬件领域留下的无数设计思想。它不是为了成为生产力工具而诞生，也不试图解决某种商业效率问题。它是一项真实的工程实践，也是一次对计算机发展历程、经典设计原则及其在 AI 时代生命力的探索。
+<!-- product-description:zh-CN:end -->
+
+<p align="center">
+  简体中文 | <a href="README.md">English</a> · <a href="https://vimer.top/">项目网站与在线烧写（vimer.top）</a> · <a href="docs/product/README.md">产品描述权威源</a>
+</p>
 
 <p align="center">
   <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm 实际使用场景" width="800">
 </p>
-
-<p align="center">
-  简体中文 | <a href="README.md">English</a>
-</p>
-
-CyberTerm 是一款基于 ESP32-S3 的独立字符终端，采用 4.2 英寸反射式 LCD 屏幕。它将传统计算机终端熟悉的交互方式，与小型嵌入式设备的便携性结合起来。
-
-连接蓝牙 HID 键盘，或通过 USB 使用电脑键盘；通过 Wi-Fi 连接 Linux 主机，直接使用 SSH 访问远程系统。CyberTerm 首先是一台终端：专注、独立，并重视资源效率。
 
 ## 硬件平台
 
@@ -128,6 +132,7 @@ CyberTerm 的许多设计取舍来自真实的开发与使用过程。历史上�
 
 项目文档：
 
+- [项目网站与本地 Web Serial 烧写工具（`vimer.top`）](website/README.md)
 - [架构思想与设计准则](docs/architecture/架构思想与设计准则.md)
 - [硬件文档](docs/hardware/README.md)
 - [用户操作指南](docs/独立联网终端.md)
@@ -147,6 +152,14 @@ CyberTerm 是一个嵌入式固件项目。官方开发流程使用 Windows x64 
 
 烧写前务必阅读[硬件与分区说明](docs/hardware/README.md)，并选择与实际板型完全匹配的固件。禁止在黑白屏和三色屏设备之间混刷。
 
+如需在本地开发或以本地生产模拟 HTTPS 验证在线烧写网站（Node.js `>= 20`，零运行时依赖）：
+
+```bash
+cd website
+npm run build
+npm run test:all
+```
+
 完整环境配置和贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 仓库结构
@@ -157,6 +170,8 @@ CyberTerm 是一个嵌入式固件项目。官方开发流程使用 Windows x64 
 | `CyberTerm/tests/` | 自动化与集成测试 |
 | `CyberTerm/tools/` | 构建、烧写和开发工具 |
 | `CyberTerm/host/` | Linux 主机集成 |
+| `website/` | `vimer.top` 双语静态网站、Web Serial 烧写工具、本地 HTTPS 测试环境与部署脚本 |
+| `docs/product/` | 唯一权威中英文产品描述源文件与同步规范 |
 | `build/` | 正式固件及版本资源对照表 |
 | `docs/` | 产品、设计、架构和用户文档 |
 | `TheHolyGrail/` | 设备与显示屏实拍照片 |

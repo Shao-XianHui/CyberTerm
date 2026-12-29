@@ -1,0 +1,9 @@
+run_id,phase,stage_id,name,ok,at_rel_ms,duration_ms,detail
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST1,授权运行态串口并核验单板身份,true,16202.1,6131.7,"COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D}, 0000.0014.0000.003.000.000.000.000.000)"
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST2,1200 bps touch 进入 ROM 与重枚举观测,true,26174.3,7674.9,"open1200=NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port. | disconnect=observed | ROM=COM7 (44:B1:76:A3:2C:08, {D64A54F5-242C-5BCA-8A59-DC40B0334D20})"
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST3,ROM 端口自动获权（getPorts）,true,26174.4,0,getPorts() 自动返回 P2(0x303a:0x1001)，无需二次弹窗
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST4a,ROM SYNC 与 Base MAC 核验,true,30597.7,18.7,"Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08"
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST4b,读取清除前寄存器快照,true,30625.8,28,OPTION1=0x00000001 | STRAP=0x00000023 | WDT0=0x3807fe00 | SWD=0x84b00000 | BUF_NO=0x4
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST4c,清除 OPTION1[0] 并立即回读验证,true,30667.9,42,OPTION1=0x00000000 (FORCE_DL=false) | STRAP=0x0000002b (bit3=1)
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST4d,执行 RTC WDT (RWDT) Reset,true,30714.1,46.1,RWDT Reset: WKEY=0x50d83aa1 -> WDTCONFIG1=2000 -> WDTCONFIG0=0xc0012114 -> FEED -> LOCK（未关闭串口、未动 DTR/RTS/SWD/MWDT）
+B02b3b2-Edge-20261229-025543,B-02b-3b-2,ST4e,观测 USB 断开与 TinyUSB CDC 恢复重枚举,true,36795.7,6081.5,"disconnectedWhileOpen=true (74.8 ms) | appReconnectEvent=430 ms | PnP恢复=COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D}, 0000.0014.0000.003.000.000.000.000.000) | pnpPollElapsed=6023.7 ms"

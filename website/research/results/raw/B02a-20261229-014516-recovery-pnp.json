@@ -1,0 +1,126 @@
+{
+  "timestamp": "2026-12-29T01:52:46.2068300+08:00",
+  "readOnly": true,
+  "serialPortOpened": false,
+  "dataSentToDevice": false,
+  "deviceStateChanged": false,
+  "presentOnlyFilter": true,
+  "counts": {
+    "espressifTotalNodes": 2,
+    "espressifPresentNodes": 2,
+    "espressifHistoricalNodes": 0,
+    "espressifPresentComPorts": 1,
+    "allHostPresentComPorts": 5
+  },
+  "espressifNodes": [
+    {
+      "present": true,
+      "status": "OK",
+      "pnpClass": "USB",
+      "friendlyName": "USB Composite Device",
+      "deviceDesc": "USB Composite Device",
+      "busReportedDeviceDesc": "ESP32S3_DEV",
+      "vid": "0x303A",
+      "pid": "0x1001",
+      "hardwareIds": [
+        "USB\\VID_303A&PID_1001&REV_0100",
+        "USB\\VID_303A&PID_1001"
+      ],
+      "compatibleIds": [
+        "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+        "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+        "USB\\COMPAT_VID_303A&DevClass_00",
+        "USB\\DevClass_00&SubClass_00&Prot_00",
+        "USB\\DevClass_00&SubClass_00",
+        "USB\\DevClass_00",
+        "USB\\COMPOSITE"
+      ],
+      "instanceId": "USB\\VID_303A&PID_1001\\44B176A32C08",
+      "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+      "containerId": "{3F646645-30D5-51B2-A50E-E1720B71B73D}",
+      "usbInterfaceNumber": null,
+      "comPort": null,
+      "usbSerialNumber": "44B176A32C08",
+      "serialSource": "self_composite_instance_id",
+      "serialFormat": "plain_hex_12",
+      "canonicalMac": "44b176a32c08",
+      "observedUsbMode": "tinyusb_cdc",
+      "locationInfo": "Port_#0003.Hub_#0001",
+      "driverInf": "usb.inf",
+      "driverDesc": "USB Composite Device",
+      "driverProvider": "Microsoft",
+      "driverVersion": "10.0.26100.10248",
+      "service": "usbccgp"
+    },
+    {
+      "present": true,
+      "status": "OK",
+      "pnpClass": "Ports",
+      "friendlyName": "USB 串行设备 (COM11)",
+      "deviceDesc": "USB 串行设备",
+      "busReportedDeviceDesc": "TinyUSB CDC",
+      "vid": "0x303A",
+      "pid": "0x1001",
+      "hardwareIds": [
+        "USB\\VID_303A&PID_1001&REV_0100&MI_00",
+        "USB\\VID_303A&PID_1001&MI_00"
+      ],
+      "compatibleIds": [
+        "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+        "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+        "USB\\COMPAT_VID_303a&Class_02",
+        "USB\\Class_02&SubClass_02&Prot_00",
+        "USB\\Class_02&SubClass_02",
+        "USB\\Class_02"
+      ],
+      "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&2B00492&0&0000",
+      "parentInstanceId": "USB\\VID_303A&PID_1001\\44B176A32C08",
+      "containerId": "{3F646645-30D5-51B2-A50E-E1720B71B73D}",
+      "usbInterfaceNumber": "00",
+      "comPort": "COM11",
+      "usbSerialNumber": "44B176A32C08",
+      "serialSource": "parent_composite_instance_id",
+      "serialFormat": "plain_hex_12",
+      "canonicalMac": "44b176a32c08",
+      "observedUsbMode": "tinyusb_cdc",
+      "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+      "driverInf": "usbser.inf",
+      "driverDesc": "USB 串行设备",
+      "driverProvider": "Microsoft",
+      "driverVersion": "10.0.26100.10248",
+      "service": "usbser"
+    }
+  ],
+  "allPresentComPorts": [
+    {
+      "comPort": "COM6",
+      "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+      "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+      "isEspressif": false
+    },
+    {
+      "comPort": "COM4",
+      "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+      "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+      "isEspressif": false
+    },
+    {
+      "comPort": "COM9",
+      "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+      "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+      "isEspressif": false
+    },
+    {
+      "comPort": "COM8",
+      "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+      "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+      "isEspressif": false
+    },
+    {
+      "comPort": "COM11",
+      "friendlyName": "USB 串行设备 (COM11)",
+      "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&2B00492&0&0000",
+      "isEspressif": true
+    }
+  ]
+}

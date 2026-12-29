@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberTerm Web Flash — 阶段 B 无写入诊断原型</title>
+  <style>
+    :root {
+      --bg: #FAFAF8;
+      --fg: #202020;
+      --muted: #5A5A5A;
+      --border: #DCDCD6;
+      --accent: #B52228;
+      --ok: #1E6B3A;
+      --panel: #FFFFFF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.5;
+      max-width: 1040px;
+      margin-inline: auto;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    h2 { margin: 20px 0 10px; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    p.lead { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+    .banner {
+      background: #FFF6F6;
+      border: 1px solid var(--accent);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 14px;
+    }
+    .card h3 { margin: 0 0 10px; font-size: 15px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    button {
+      min-height: 36px;
+      padding: 6px 12px;
+      border: 1px solid var(--fg);
+      background: var(--panel);
+      color: var(--fg);
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button.primary { background: var(--fg); color: #FFF; }
+    button.danger { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+    select, input[type="number"] {
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      font-size: 13px;
+    }
+    pre {
+      background: #181818;
+      color: #EAEAE6;
+      padding: 12px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 380px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      gap: 4px 10px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; word-break: break-all; }
+    .ok { color: var(--ok); font-weight: 600; }
+    .warn { color: var(--accent); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h1>CyberTerm Web 烧写专项研究 — 阶段 B 无写入诊断原型</h1>
+  <p class="lead">
+    严格只读、零 Flash 擦写、零外部网络请求。用于对照实测 1200 bps / TinyUSB DTR-RTS 复位、ROM 同步、ESP32-S3 看门狗与重枚举、分区/应用头只读解析、WebUSB 对比及 30 次稳定性循环（T13）。
+  </p>
+
+  <div class="banner">
+    <strong>安全边界：</strong>本页面不包含任何 <code>writeFlash</code>、<code>eraseFlash</code> 或 eFuse 写入调用。但“进入 ROM / 复位”操作会中断设备当前会话，请先确认设备无未保存远端会话且已知手工 BOOT+RESET 恢复步骤，再勾选下方复位授权。
+  </div>
+
+  <div class="card" style="margin-bottom:14px;">
+    <div class="row">
+      <label>
+        <input type="checkbox" id="chk-auth-reset">
+        <strong>我已确认测试设备状态并授权执行无写入复位 / ROM 同步实验</strong>
+      </label>
+      <span id="env-status" class="kv" style="margin-left:auto;"></span>
+    </div>
+    <dl class="kv" id="summary-kv">
+      <dt>已授权 Serial 端口数</dt><dd id="val-ports">0</dd>
+      <dt>当前运行态端口</dt><dd id="val-app-port">未选择</dd>
+      <dt>当前 ROM 端口</dt><dd id="val-rom-port">未选择</dd>
+      <dt>最后读取 MAC / 芯片</dt><dd id="val-chip">—</dd>
+      <dt>最后读取分区表</dt><dd id="val-part">—</dd>
+      <dt>最后读取应用头</dt><dd id="val-app">—</dd>
+    </dl>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h3>1. Web Serial 端口与事件（B1）</h3>
+      <div class="row">
+        <button id="btn-req-app" class="primary">选择运行态端口</button>
+        <button id="btn-req-rom">选择 ROM 端口</button>
+        <button id="btn-list-ports">刷新 getPorts()</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0;">
+        自动监听 <code>navigator.serial</code> 的 <code>connect</code> / <code>disconnect</code> 事件并记录毫秒时间戳。
+      </p>
+    </section>
+
+    <section class="card">
+      <h3>2. WebUSB 对照探针（B1 / C 对照）</h3>
+      <div class="row">
+        <button id="btn-webusb-req">WebUSB 选择乐鑫设备</button>
+        <button id="btn-webusb-claim" disabled>测试 claimInterface (只读)</button>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0;">
+        验证浏览器能否经 WebUSB 读取 <code>serialNumber</code> 及接口列表，并检验 Windows <code>usbser.sys</code> 是否阻止 <code>claimInterface</code>。
+      </p>
+    </section>
+
+    <section class="card">
+      <h3>3. 触发进入 ROM（B2，零数据字节发送）</h3>
+      <div class="row">
+        <button id="btn-touch-1200" class="danger" disabled>1200 bps touch</button>
+        <button id="btn-touch-linestate" class="danger" disabled>TinyUSB 4 步 DTR/RTS</button>
+        <button id="btn-touch-jtag" class="danger" disabled>对照: UsbJtagSerialReset</button>
+      </div>
+      <div class="row">
+        <label>
+          1200 touch 保持 ms:
+          <input type="number" id="inp-touch-ms" value="120" min="10" max="2000" style="width:72px;">
+        </label>
+        <label>
+          <input type="checkbox" id="chk-dtr-drop" checked>
+          1200 打开后拉低 DTR
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>4. ROM / Stub 只读核验（B3）</h3>
+      <div class="row">
+        <button id="btn-rom-inspect" class="primary" disabled>no_reset 连接并只读体检</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="chk-keep-115200" checked> 保持 115200（跳过多余重开）</label>
+        <label><input type="checkbox" id="chk-disable-wdt" checked> 禁用 S3 RTC WDT/SWD</label>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0;">
+        读取 MAC、Chip Rev、Security Info、<code>UARTDEV_BUF_NO</code>、<code>GPIO_STRAP</code>、<code>RTC_CNTL_OPTION1</code>、Flash 容量、<code>0x8000</code> 分区表与 <code>0x10000</code> 应用头（<code>esp_app_desc_t</code>）。
+      </p>
+    </section>
+
+    <section class="card">
+      <h3>5. 退出 ROM 并验证自动重连（B4）</h3>
+      <div class="row">
+        <button id="btn-exit-hard" class="danger" disabled>RTS Hard Reset</button>
+        <button id="btn-exit-wdt" class="danger" disabled>RTC WDT Reset</button>
+        <button id="btn-release-rom" disabled>仅释放 ROM 句柄</button>
+      </div>
+      <div class="row">
+        <label><input type="checkbox" id="chk-clear-force-dl" checked> 复位前清除 <code>RTC_CNTL_OPTION1</code> bit0</label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h3>6. T13 无写入循环压力测试（B6）</h3>
+      <div class="row">
+        <label>
+          循环次数:
+          <select id="sel-cycles">
+            <option value="1">1 次</option>
+            <option value="5">5 次</option>
+            <option value="10">10 次</option>
+            <option value="30" selected>30 次（T13）</option>
+          </select>
+        </label>
+        <label>
+          进入方式:
+          <select id="sel-entry-mode">
+            <option value="1200" selected>1200 bps touch</option>
+            <option value="linestate">TinyUSB 4 步 DTR/RTS</option>
+          </select>
+        </label>
+        <label>
+          退出方式:
+          <select id="sel-exit-mode">
+            <option value="hard" selected>清除标志 + RTS Hard Reset</option>
+            <option value="wdt">清除标志 + RTC WDT Reset</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="btn-run-cycles" class="primary" disabled>开始无写入循环</button>
+        <button id="btn-stop-cycles" disabled>停止</button>
+      </div>
+    </section>
+  </div>
+
+  <h2>实时诊断日志（脱敏、毫秒时间戳、纯 textContent）</h2>
+  <div class="row">
+    <button id="btn-copy-log">复制文本日志</button>
+    <button id="btn-copy-json">复制结构化 JSON 摘要</button>
+    <button id="btn-clear-log">清空日志</button>
+  </div>
+  <pre id="log-out">等待操作…</pre>
+
+  <script type="module" src="./diag.js"></script>
+</body>
+</html>

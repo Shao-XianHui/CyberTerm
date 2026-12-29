@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberTerm Web Flash — 阶段 B-02b-1：1200 bps touch 与 USB 重枚举实验</title>
+  <style>
+    :root {
+      --bg: #FAFAF8;
+      --fg: #202020;
+      --muted: #5A5A5A;
+      --border: #DCDCD6;
+      --accent: #B52228;
+      --ok: #1E6B3A;
+      --panel: #FFFFFF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.5;
+      max-width: 1120px;
+      margin-inline: auto;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    h2 { margin: 20px 0 10px; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .banner {
+      background: #FFF6F6;
+      border: 1px solid var(--accent);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    button {
+      min-height: 40px;
+      padding: 8px 14px;
+      border: 1px solid var(--fg);
+      background: var(--panel);
+      color: var(--fg);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button.primary { background: var(--fg); color: #FFF; }
+    button.danger { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 12px; }
+    th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #F2F2EE; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    pre {
+      background: #181818;
+      color: #EAEAE6;
+      padding: 12px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 360px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .kv {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      gap: 4px 12px;
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    }
+    .kv dt { color: var(--muted); }
+    .kv dd { margin: 0; word-break: break-all; }
+    .ok { color: var(--ok); font-weight: 600; }
+    .err { color: var(--accent); font-weight: 600; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>CyberTerm Web Flash — 阶段 B-02b-1：1200 bps touch 与 USB 自动重枚举研究</h1>
+  <div class="banner">
+    <strong>严格边界声明（仅限 B-02b-1）：</strong>
+    本页面仅用于观测 <code>open({ baudRate: 1200 })</code> + <code>close()</code>（零数据字节、零 DTR/RTS 复位序列）后的 USB 重枚举、浏览器权限变化与只读 ROM SYNC / Base MAC 身份关联。
+    <strong>严禁且不含</strong>任何 Flash 擦写、eFuse 修改、寄存器写入、看门狗修改、<code>FORCE_DOWNLOAD_BOOT</code> 清除或 ROM 退出复位代码。
+    <br><strong>预期副作用：</strong>点击“执行 1200 bps touch”将中断黑白屏当前 CyberTerm 会话并重启进入 ROM 下载模式（<code>RTC_CNTL_OPTION1_REG[0]</code> 将被固件置 1）；实验结束后若需恢复运行态，按要求断电重上电即可恢复。
+  </div>
+
+  <div class="card">
+    <dl class="kv">
+      <dt>浏览器与安全上下文</dt><dd id="val-env">检测中…</dd>
+      <dt>目标黑白屏预期身份</dt><dd>MAC <code>44:b1:76:a3:2c:08</code> · 运行态预期 <code>COM11</code>（三色屏已物理隔离）</dd>
+      <dt>当前串口生命周期状态</dt><dd id="val-lifecycle">IDLE</dd>
+      <dt>当前已授权 getPorts()</dt><dd id="val-getports">—</dd>
+      <dt>运行态端口对象</dt><dd id="val-app-port">未选择</dd>
+      <dt>ROM 态端口对象</dt><dd id="val-rom-port">尚未观测</dd>
+      <dt>浏览器二次授权判定</dt><dd id="val-reauth">待实测</dd>
+      <dt>ROM 身份关联判定</dt><dd id="val-mac-match">待实测</dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <label>
+        <input type="checkbox" id="chk-isolated">
+        我已确认三色屏已物理断开，仅连接黑白屏（正常运行 CyberTerm，无未保存会话），且已关闭 PuTTY 等串口工具
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        <input type="checkbox" id="chk-auth-1200">
+        我明确授权执行单次 B-02b-1 的 1200 bps line coding touch（会中断当前会话并使设备重启进入 ROM）
+      </label>
+    </div>
+    <div class="row">
+      <button id="btn-step1-select" class="primary" disabled>1. 选择运行态串口（预期 COM11）</button>
+      <button id="btn-step2-touch" class="danger" disabled>2. 执行 1200 bps touch 并观测重枚举</button>
+      <button id="btn-step3-reauth" class="primary" disabled>3. 手动授权新出现的 ROM 串口（如浏览器未自动获权）</button>
+      <button id="btn-step4-sync" class="primary" disabled>4. 执行只读 ROM SYNC 与 MAC 关联验证</button>
+      <button id="btn-step5-archive" disabled>5. 归档结果至本地服务</button>
+      <button id="btn-copy-json" disabled>复制完整 JSON</button>
+    </div>
+    <div id="status-line" class="muted">请先勾选两项确认，再点击步骤 1 选择运行态串口。</div>
+  </div>
+
+  <h2>生命周期与阶段耗时记录</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>阶段</th>
+        <th>时间 (+ms)</th>
+        <th>耗时</th>
+        <th>结果</th>
+        <th>详情</th>
+      </tr>
+    </thead>
+    <tbody id="stages-tbody">
+      <tr><td colspan="5" class="muted">尚未开始</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Web Serial 与 Windows PnP 事件时间线（零隐藏、纯 textContent）</h2>
+  <pre id="log-out">等待操作…</pre>
+
+  <script type="module" src="./b02b-runner.js"></script>
+</body>
+</html>

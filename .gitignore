@@ -1,5 +1,7 @@
 # Windows workspace state, downloads, hardware evidence and generated files
 /.cyberterm/
+/website/.local-prod/
+/website/dist/
 
 # Legacy local paths (also protect older workspaces during migration)
 /ESP32-S3-RLCD-4.2/

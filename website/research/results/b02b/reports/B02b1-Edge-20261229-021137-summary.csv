@@ -1,0 +1,9 @@
+run_id,browser,stage_id,name,at_rel_ms,duration_ms,ok,detail
+B02b1-Edge-20261229-021137,Edge,ST1a,选择运行态串口并授权,4982.1,2418.9,true,已授权 P1(0x303a:0x1001)（尚未打开串口）
+B02b1-Edge-20261229-021137,Edge,ST1b,实验前 Windows PnP 单板核验,10599.6,5616.4,true,"确认唯一黑白屏在位: COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D})"
+B02b1-Edge-20261229-021137,Edge,ST1a,选择运行态串口并授权,44485.5,2739,true,已授权 P1(0x303a:0x1001)（尚未打开串口）
+B02b1-Edge-20261229-021137,Edge,ST1b,实验前 Windows PnP 单板核验,49953.6,5467.5,true,"确认唯一黑白屏在位: COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D})"
+B02b1-Edge-20261229-021137,Edge,ST2a,执行 1200 bps line coding touch,60111.6,20,false,open(1200)=NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port. | hold=120ms | close=InvalidStateError: Failed to execute 'close' on 'SerialPort': The port is already closed.
+B02b1-Edge-20261229-021137,Edge,ST2b,观测 USB 重枚举与浏览器自动获权,76000,15885.8,true,"disconnect=56.9ms | Windows 已枚举 ROM: COM7 (44:B1:76:A3:2C:08, {D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | 浏览器 getPorts() 未自动获权 -> 需要二次人工授权"
+B02b1-Edge-20261229-021137,Edge,ST3,手动授权新枚举 ROM 串口,86416,2181,true,已手动授权 P2(0x303a:0x1001) (sameObjectAsAppPort=false)
+B02b1-Edge-20261229-021137,Edge,ST4,只读 ROM SYNC 与 Base MAC 身份关联,90352.7,89.5,true,"SYNC 成功 | Chip ID=9 (ESP32-S3) | Base MAC=44:b1:76:a3:2c:08 | 身份关联一致=true (零 stub, 零寄存器写入)"

@@ -1,0 +1,16 @@
+{
+  "_notice": "SIMULATED MOCK FIXTURE ONLY. Never use this fixture as real USB hardware evidence.",
+  "fixtureType": "SIMULATED_MOCK_WEBSERIAL",
+  "ports": [
+    {
+      "label": "mock-mono-tinyusb",
+      "usbVendorId": 12346,
+      "usbProductId": 4097
+    },
+    {
+      "label": "mock-tricolor-tinyusb",
+      "usbVendorId": 12346,
+      "usbProductId": 4097
+    }
+  ]
+}

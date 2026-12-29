@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="{{HTML_LANG}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{PAGE_TITLE}}</title>
+  <meta id="meta-description" name="description" content="{{META_DESCRIPTION}}">
+  <link rel="canonical" href="{{CANONICAL_URL}}">
+  <link rel="alternate" hreflang="zh-CN" href="https://vimer.top/">
+  <link rel="alternate" hreflang="en" href="https://vimer.top/en/">
+  <link rel="alternate" hreflang="x-default" href="https://vimer.top/">
+  <link rel="icon" href="{{ASSET_PREFIX}}favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ASSET_PREFIX}}css/site.css">
+</head>
+<body>
+  <header class="site-header" id="top">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="CyberTerm">
+        <span class="brand-name">CyberTerm</span><span class="brand-cursor" aria-hidden="true"></span>
+      </a>
+      <nav class="header-nav" aria-label="Primary">
+        <a class="nav-jump" href="#hardware" data-i18n="navHardware">{{UI_navHardware}}</a>
+        <a class="nav-jump" href="#flash" data-i18n="navFlash">{{UI_navFlash}}</a>
+        <a class="nav-jump" href="#guide" data-i18n="navGuide">{{UI_navGuide}}</a>
+      </nav>
+      <div class="header-actions">
+        <nav class="lang-switch" aria-label="Language">
+          <a href="{{ZH_HREF}}" id="lang-zh" class="lang-btn" data-lang="zh-CN"{{ZH_CURRENT_ATTR}}>中文</a>
+          <span class="lang-sep" aria-hidden="true">/</span>
+          <a href="{{EN_HREF}}" id="lang-en" class="lang-btn" data-lang="en"{{EN_CURRENT_ATTR}}>EN</a>
+        </nav>
+        <a class="ext-link" href="https://github.com/Shao-XianHui/CyberTerm" rel="noopener noreferrer" target="_blank">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero-band" aria-labelledby="hero-title">
+      <div class="wrap hero">
+        <div class="hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow mono" data-i18n="heroEyebrow">{{UI_heroEyebrow}}</p>
+            <h1 id="hero-title" class="hero-title"><span id="hero-title-text">{{HERO_TITLE}}</span><span class="title-cursor" aria-hidden="true"></span></h1>
+            <p id="hero-lead" class="hero-lead">{{HERO_TAGLINE}}</p>
+            <p id="hero-desc" class="hero-desc">{{HERO_SUMMARY}}</p>
+            <ul class="facts" id="hero-facts" aria-label="{{FACTS_ARIA_LABEL}}">
+              <li id="hero-cap-0">{{HERO_CAP_0}}</li>
+              <li id="hero-cap-1">{{HERO_CAP_1}}</li>
+              <li id="hero-cap-2">{{HERO_CAP_2}}</li>
+            </ul>
+            <div class="hero-actions">
+              <a class="btn btn-primary" href="#flash" data-i18n="heroCtaFlash">{{UI_heroCtaFlash}}</a>
+              <a class="btn" href="#hardware" data-i18n="heroCtaHardware">{{UI_heroCtaHardware}}</a>
+            </div>
+          </div>
+
+          <div class="hero-visual">
+            <figure class="hardware-frame hero-frame">
+              <div class="frame-bar mono">
+                <span>FIG.01</span>
+                <span data-i18n="figHeroLabel">{{UI_figHeroLabel}}</span>
+              </div>
+              <img src="{{ASSET_PREFIX}}images/hero-hardware.webp" width="1536" height="1152" alt="{{UI_figHeroAlt}}" class="hardware-img">
+              <figcaption class="frame-caption" data-i18n="figHeroCaption">{{UI_figHeroCaption}}</figcaption>
+            </figure>
+
+            <dl class="spec-strip" aria-label="{{UI_specStripAria}}">
+              <div>
+                <dt class="mono" data-i18n="specDisplayDt">{{UI_specDisplayDt}}</dt>
+                <dd data-i18n="specDisplayDd">{{UI_specDisplayDd}}</dd>
+              </div>
+              <div>
+                <dt class="mono" data-i18n="specInputDt">{{UI_specInputDt}}</dt>
+                <dd data-i18n="specInputDd">{{UI_specInputDd}}</dd>
+              </div>
+              <div>
+                <dt class="mono" data-i18n="specSessionDt">{{UI_specSessionDt}}</dt>
+                <dd data-i18n="specSessionDd">{{UI_specSessionDd}}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <aside class="manifesto-band" aria-label="{{UI_manifestoLabel}}">
+          <div class="manifesto-label">
+            <span class="eyebrow mono">00 / PHILOSOPHY</span>
+            <strong data-i18n="manifestoLabel">{{UI_manifestoLabel}}</strong>
+          </div>
+          <p id="hero-manifesto" class="hero-manifesto">{{HERO_MANIFESTO}}</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section hardware-section" id="hardware" aria-labelledby="hardware-title">
+      <div class="wrap">
+        <div class="section-header-grid">
+          <div>
+            <p class="eyebrow mono">01 / HARDWARE</p>
+            <h2 id="hardware-title" data-i18n="hardwareTitle">{{UI_hardwareTitle}}</h2>
+          </div>
+          <p class="section-lead" data-i18n="hardwareLead">{{UI_hardwareLead}}</p>
+        </div>
+
+        <div class="gallery-grid">
+          <figure class="hardware-frame">
+            <div class="frame-bar mono">
+              <span>FIG.02</span>
+              <span data-i18n="figDualTag">{{UI_figDualTag}}</span>
+            </div>
+            <img src="{{ASSET_PREFIX}}images/dual-editions.webp" width="1536" height="1152" loading="lazy" alt="{{UI_figDualAlt}}" class="hardware-img">
+            <figcaption class="frame-caption">
+              <strong data-i18n="figDualTitle">{{UI_figDualTitle}}</strong>
+              <span data-i18n="figDualCaption">{{UI_figDualCaption}}</span>
+            </figcaption>
+          </figure>
+
+          <figure class="hardware-frame">
+            <div class="frame-bar mono">
+              <span>FIG.03</span>
+              <span data-i18n="figSshTag">{{UI_figSshTag}}</span>
+            </div>
+            <img src="{{ASSET_PREFIX}}images/ssh-session.webp" width="1536" height="1152" loading="lazy" alt="{{UI_figSshAlt}}" class="hardware-img">
+            <figcaption class="frame-caption">
+              <strong data-i18n="figSshTitle">{{UI_figSshTitle}}</strong>
+              <span data-i18n="figSshCaption">{{UI_figSshCaption}}</span>
+            </figcaption>
+          </figure>
+
+          <figure class="hardware-frame">
+            <div class="frame-bar mono">
+              <span>FIG.04</span>
+              <span data-i18n="figFieldTag">{{UI_figFieldTag}}</span>
+            </div>
+            <img src="{{ASSET_PREFIX}}images/field-usage.webp" width="1536" height="1152" loading="lazy" alt="{{UI_figFieldAlt}}" class="hardware-img">
+            <figcaption class="frame-caption">
+              <strong data-i18n="figFieldTitle">{{UI_figFieldTitle}}</strong>
+              <span data-i18n="figFieldCaption">{{UI_figFieldCaption}}</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section flash-section" id="flash" aria-labelledby="flash-title">
+      <div class="wrap">
+        <div class="section-header-grid">
+          <div>
+            <p class="eyebrow mono">02 / WEB FLASHER</p>
+            <h2 id="flash-title" data-i18n="flashTitle">{{UI_flashTitle}}</h2>
+          </div>
+          <p class="section-lead" data-i18n="flashNote">{{UI_flashNote}}</p>
+        </div>
+
+        <noscript>
+          <div class="notice notice-warn" role="status">
+            {{UI_noscriptNotice}}
+          </div>
+        </noscript>
+
+        <div id="unsupported-banner" class="notice notice-warn" role="status" hidden>
+          <p id="unsupported-reason"></p>
+          <p class="notice-sub" data-i18n="unsupportedSub">{{UI_unsupportedSub}}</p>
+        </div>
+
+        <div class="workbench" id="workbench">
+          <div class="workbench-bar">
+            <div class="workbench-id mono">
+              <span class="status-dot" id="workbench-dot" data-state="Idle" aria-hidden="true"></span>
+              <span data-i18n="workbenchTitle">{{UI_workbenchTitle}}</span>
+              <span class="workbench-state-pill" id="workbench-state-pill">Idle</span>
+            </div>
+            <div class="workbench-badges mono" aria-label="{{UI_workbenchBadgesAria}}">
+              <span>Web Serial</span>
+              <span>Local Only</span>
+              <span>0x10000</span>
+              <span>NVS Safe</span>
+            </div>
+          </div>
+
+          <div class="workbench-grid">
+            <div class="workbench-main">
+              <fieldset class="board-picker" aria-label="{{UI_boardLegend}}">
+                <legend class="step-legend">
+                  <span class="step-num mono">STEP 01</span>
+                  <span data-i18n="boardLegend">{{UI_boardLegend}}</span>
+                </legend>
+                <div class="board-options">
+                  <label class="board-option">
+                    <input type="radio" name="board-profile" id="board-mono" value="rlcd42-mono" checked>
+                    <span>
+                      <strong data-i18n="boardMonoTitle">{{UI_boardMonoTitle}}</strong>
+                      <small data-i18n="boardMonoDesc">{{UI_boardMonoDesc}}</small>
+                    </span>
+                  </label>
+                  <label class="board-option">
+                    <input type="radio" name="board-profile" id="board-tricolor" value="rlcd42-tricolor">
+                    <span>
+                      <strong data-i18n="boardTriTitle">{{UI_boardTriTitle}}</strong>
+                      <small data-i18n="boardTriDesc">{{UI_boardTriDesc}}</small>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <div class="action-group">
+                <p class="step-legend">
+                  <span class="step-num mono">STEP 02</span>
+                  <span data-i18n="actionLegend">{{UI_actionLegend}}</span>
+                </p>
+                <div class="controls" aria-label="{{UI_flashTitle}}">
+                  <button type="button" id="btn-connect" class="btn" data-i18n="btnConnect">{{UI_btnConnect}}</button>
+
+                  <div class="file-picker">
+                    <input type="file" id="file-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".bin,application/octet-stream">
+                    <button type="button" id="btn-file" class="btn" data-i18n="btnFile">{{UI_btnFile}}</button>
+                  </div>
+
+                  <button type="button" id="btn-start" class="btn btn-primary" disabled data-i18n="btnStart">{{UI_btnStart}}</button>
+                </div>
+              </div>
+
+              <section id="reauth-panel" class="reauth-panel" aria-labelledby="reauth-title" hidden>
+                <h3 id="reauth-title" data-i18n="reauthTitle">{{UI_reauthTitle}}</h3>
+                <p class="reauth-lead" data-i18n="reauthLead">{{UI_reauthLead}}</p>
+                <div class="reauth-actions">
+                  <button type="button" id="btn-authorize-rom" class="btn btn-primary" data-i18n="btnAuthorizeRom">{{UI_btnAuthorizeRom}}</button>
+                </div>
+              </section>
+
+              <div id="feedback-box" class="notice" role="status" aria-live="polite" hidden>
+                <p id="feedback-title" class="feedback-title"></p>
+                <p id="feedback-detail" class="feedback-detail"></p>
+              </div>
+
+              <div id="error-box" class="notice notice-error" role="alert" hidden>
+                <p id="error-title" class="feedback-title"></p>
+                <p id="error-detail" class="feedback-detail"></p>
+                <p id="recovery-hint" class="recovery-hint" hidden></p>
+              </div>
+
+              <section id="confirm-panel" class="confirm-panel" aria-labelledby="confirm-title" hidden>
+                <h3 id="confirm-title" data-i18n="confirmTitle">{{UI_confirmTitle}}</h3>
+                <p class="confirm-lead" data-i18n="confirmLead">{{UI_confirmLead}}</p>
+                <dl class="confirm-list">
+                  <div><dt data-i18n="confirmDtBoard">{{UI_confirmDtBoard}}</dt><dd id="confirm-board">—</dd></div>
+                  <div><dt data-i18n="confirmDtMac">{{UI_confirmDtMac}}</dt><dd id="confirm-mac" class="mono">—</dd></div>
+                  <div><dt data-i18n="confirmDtFile">{{UI_confirmDtFile}}</dt><dd id="confirm-file" class="mono">—</dd></div>
+                  <div><dt data-i18n="confirmDtSha">{{UI_confirmDtSha}}</dt><dd id="confirm-sha" class="mono">—</dd></div>
+                  <div><dt data-i18n="confirmDtRange">{{UI_confirmDtRange}}</dt><dd class="mono" data-i18n="confirmRangeVal">{{UI_confirmRangeVal}}</dd></div>
+                  <div><dt data-i18n="confirmDtSafety">{{UI_confirmDtSafety}}</dt><dd data-i18n="confirmSafetyVal">{{UI_confirmSafetyVal}}</dd></div>
+                </dl>
+                <label class="ack-row">
+                  <input type="checkbox" id="confirm-board-ack">
+                  <span id="confirm-ack-text" data-i18n="confirmAckDefault">{{UI_confirmAckDefault}}</span>
+                </label>
+                <div class="confirm-actions">
+                  <button type="button" id="btn-confirm-write" class="btn btn-danger" disabled data-i18n="btnConfirmWrite">{{UI_btnConfirmWrite}}</button>
+                  <button type="button" id="btn-confirm-cancel" class="btn" data-i18n="btnConfirmCancel">{{UI_btnConfirmCancel}}</button>
+                </div>
+              </section>
+
+              <div id="progress-panel" class="progress-panel" aria-live="polite" hidden>
+                <div class="progress-head">
+                  <span id="progress-stage">{{UI_progressInFlight}}</span>
+                  <span id="progress-meta" class="mono"></span>
+                </div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar-wrap">
+                  <div id="progress-bar" class="progress-fill"></div>
+                </div>
+                <p id="progress-note" class="progress-note"></p>
+              </div>
+            </div>
+
+            <aside class="workbench-side" aria-label="{{UI_telemetryTitle}}">
+              <p class="side-heading mono" data-i18n="telemetryTitle">{{UI_telemetryTitle}}</p>
+              <dl class="status-grid" aria-label="{{UI_dtDevice}}">
+                <div class="status-row">
+                  <dt data-i18n="dtBoard">{{UI_dtBoard}}</dt>
+                  <dd id="board-status">{{UI_boardMonoTitle}}</dd>
+                </div>
+                <div class="status-row">
+                  <dt data-i18n="dtDevice">{{UI_dtDevice}}</dt>
+                  <dd id="device-status">{{UI_initialDeviceStatus}}</dd>
+                </div>
+                <div class="status-row">
+                  <dt data-i18n="dtFile">{{UI_dtFile}}</dt>
+                  <dd id="file-status">{{UI_fileNotSelected}}</dd>
+                </div>
+              </dl>
+
+              <div class="scope-box" id="scope-line">
+                <p class="scope-heading" data-i18n="scopeLabel">{{UI_scopeLabel}}</p>
+                <p class="scope-copy" data-i18n="scopeBody">{{UI_scopeBody}}</p>
+              </div>
+            </aside>
+          </div>
+
+          <details id="tech-details" class="disclosure tech-details">
+            <summary data-i18n="techSummary">{{UI_techSummary}}</summary>
+            <div class="tech-body">
+              <dl class="meta-list">
+                <div><dt data-i18n="metaDtState">{{UI_metaDtState}}</dt><dd id="meta-state" class="mono">Idle</dd></div>
+                <div><dt data-i18n="metaDtDevice">{{UI_metaDtDevice}}</dt><dd id="meta-device" class="mono">{{UI_initialMetaDevice}}</dd></div>
+                <div><dt data-i18n="metaDtVerify">{{UI_metaDtVerify}}</dt><dd id="meta-verify" class="mono">{{UI_initialMetaVerify}}</dd></div>
+                <div><dt data-i18n="metaDtLib">{{UI_metaDtLib}}</dt><dd class="mono" data-i18n="metaLibVal">{{UI_metaLibVal}}</dd></div>
+              </dl>
+              <div class="log-head">
+                <span data-i18n="logHead">{{UI_logHead}}</span>
+                <button type="button" id="btn-copy-log" class="btn-link" data-i18n="btnCopyLog">{{UI_btnCopyLog}}</button>
+              </div>
+              <pre id="log-output" class="log-output" aria-label="{{UI_techSummary}}">{{UI_initialLogOutput}}</pre>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section faq-section" id="guide" aria-labelledby="faq-title">
+      <div class="wrap guide-grid">
+        <div class="guide-intro">
+          <p class="eyebrow mono">03 / GUIDE &amp; RECOVERY</p>
+          <h2 id="faq-title" data-i18n="faqTitle">{{UI_faqTitle}}</h2>
+          <p class="guide-summary" data-i18n="guideSummary">{{UI_guideSummary}}</p>
+          <div class="recovery-card">
+            <p class="recovery-card-title mono" data-i18n="quickRecoveryTitle">{{UI_quickRecoveryTitle}}</p>
+            <p class="recovery-card-body" data-i18n="quickRecoveryBody">{{UI_quickRecoveryBody}}</p>
+          </div>
+        </div>
+
+        <div class="guide-list">
+          <details class="disclosure">
+            <summary data-i18n="faq1Q">{{UI_faq1Q}}</summary>
+            <div class="faq-body">
+              <ul>
+                <li data-i18n="faq1A1">{{UI_faq1A1}}</li>
+                <li data-i18n="faq1A2">{{UI_faq1A2}}</li>
+                <li data-i18n="faq1A3">{{UI_faq1A3}}</li>
+              </ul>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary data-i18n="faq2Q">{{UI_faq2Q}}</summary>
+            <div class="faq-body">
+              <p data-i18n="faq2A">{{UI_faq2A}}</p>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary data-i18n="faq3Q">{{UI_faq3Q}}</summary>
+            <div class="faq-body">
+              <p data-i18n="faq3A">{{UI_faq3A}}</p>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary data-i18n="faq4Q">{{UI_faq4Q}}</summary>
+            <div class="faq-body">
+              <p data-i18n="faq4A">{{UI_faq4A}}</p>
+            </div>
+          </details>
+
+          <details class="disclosure">
+            <summary data-i18n="faq5Q">{{UI_faq5Q}}</summary>
+            <div class="faq-body">
+              <ol>
+                <li data-i18n="faq5A1">{{UI_faq5A1}}</li>
+                <li data-i18n="faq5A2">{{UI_faq5A2}}</li>
+                <li data-i18n="faq5A3">{{UI_faq5A3}}</li>
+              </ol>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">CyberTerm</span><span class="brand-cursor" aria-hidden="true"></span>
+        <span class="footer-tagline" data-i18n="footerTagline">{{UI_footerTagline}}</span>
+      </div>
+      <div class="footer-meta mono">
+        <span>vimer.top</span>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/Shao-XianHui/CyberTerm" rel="noopener noreferrer" target="_blank">GitHub</a>
+        <span aria-hidden="true">·</span>
+        <span data-i18n="footerLicense">{{UI_footerLicense}}</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="{{ASSET_PREFIX}}js/main.js"></script>
+</body>
+</html>

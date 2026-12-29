@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberTerm Web Flash — 阶段 B-02a ROM 只读体检实验</title>
+  <style>
+    :root {
+      --bg: #FAFAF8;
+      --fg: #202020;
+      --muted: #5A5A5A;
+      --border: #DCDCD6;
+      --accent: #B52228;
+      --ok: #1E6B3A;
+      --panel: #FFFFFF;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.5;
+      max-width: 1080px;
+      margin-inline: auto;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    h2 { margin: 20px 0 10px; font-size: 16px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+    .banner {
+      background: #FFF6F6;
+      border: 1px solid var(--accent);
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    button {
+      min-height: 40px;
+      padding: 8px 14px;
+      border: 1px solid var(--fg);
+      background: var(--panel);
+      color: var(--fg);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    button.primary { background: var(--fg); color: #FFF; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #F2F2EE; }
+    code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    pre {
+      background: #181818;
+      color: #EAEAE6;
+      padding: 12px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+      max-height: 360px;
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .ok { color: var(--ok); font-weight: 600; }
+    .err { color: var(--accent); font-weight: 600; }
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <h1>CyberTerm Web 烧写研究 — 阶段 B-02a ROM 只读体检</h1>
+  <div class="banner">
+    <strong>严格只读安全约束：</strong>本实验页<strong>不含</strong>任何 Flash 擦写（<code>writeFlash</code>/<code>eraseFlash</code>）、eFuse 修改、1200 bps touch、DTR/RTS 自动复位或看门狗寄存器写入代码。仅对用户手工置入 ROM 并授权选择的黑白屏（预期 MAC <code>44:b1:76:a3:2c:08</code>）执行 <code>no_reset</code> 只读体检。
+    <br><strong>已知易失性副作用披露：</strong>步骤 1–7 为纯 ROM 只读；步骤 8–11 需向片内 RAM 上传 <code>esp-flasher-stub</code> 并经 SPI1 控制器易失寄存器（<code>0x60002000+</code>）执行 JEDEC <code>0x9F</code> 只读 ID 与 <code>ESP_READ_FLASH</code> 读回，不修改 Flash/NVS/eFuse/WDT，复位或重新上电即清空。
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <span id="env-info" class="muted">正在检测浏览器环境…</span>
+    </div>
+    <div class="row">
+      <label>
+        <input type="checkbox" id="chk-rom-confirmed">
+        我已断开三色屏，仅保留黑白屏（44:B1:76:A3:2C:08），并已手工使其进入 ROM 下载模式
+      </label>
+    </div>
+    <div class="row">
+      <label>
+        <input type="checkbox" id="chk-stub-aware">
+        我知悉步骤 8–11 将上传易失性 RAM stub 并经 SPI1 易失寄存器只读 Flash ID / 分区表 / 应用头（不写 Flash/WDT）
+      </label>
+    </div>
+    <div class="row">
+      <button id="btn-select-port" class="primary" disabled>1. 选择已进入 ROM 的串口并授权</button>
+      <button id="btn-run-b02a" class="primary" disabled>2. 开始 B-02a 只读体检</button>
+      <button id="btn-save-server" disabled>3. 手动重传归档至本地服务</button>
+      <button id="btn-copy-json" disabled>复制完整 JSON</button>
+    </div>
+    <div id="status-line" class="muted">等待确认与串口授权…</div>
+  </div>
+
+  <h2>分步实测结果（逐项记录请求、返回、耗时、重试、断线、RAM Stub 与副作用）</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>步骤</th>
+        <th>状态</th>
+        <th>耗时</th>
+        <th>重试 / 断线</th>
+        <th>RAM Stub</th>
+        <th>请求与返回摘要</th>
+        <th>副作用说明</th>
+      </tr>
+    </thead>
+    <tbody id="steps-tbody">
+      <tr><td colspan="7" class="muted">尚未开始执行</td></tr>
+    </tbody>
+  </table>
+
+  <h2>关键通信与运行日志（纯 textContent）</h2>
+  <pre id="log-out">等待操作…</pre>
+
+  <script type="module" src="./b02a-runner.js"></script>
+</body>
+</html>
