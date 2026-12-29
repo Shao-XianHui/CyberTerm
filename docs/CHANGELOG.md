@@ -1,6 +1,8 @@
 # CyberTerm 版本演进记录（Changelog）
 
-> **[V2.4（当前版本）](governance/idea11/研究与性能测试报告.md)**　完成 IDEA-11 专项研发并合入正式版：默认启用 `+scp` 并将单文件 SFTP 传输上限从 1 MiB 提升至 **100 MiB**（8 KiB 流式读写、2 路流水线、优先 `aes128-ctr` 加密与预检剩余空间）；新增 **USB CDC+MSC 隔离 U 盘交换区**（160 MiB 独立 FAT32 镜像 `CYBERTERM`、64 位 LBA 边界拦截、PIN 锁屏/忙碌态自动交接、运行时后台自动初始化及活动传输保活）；同时纳入 `loopTask` 16 KiB 栈修复与待机锁屏中文垂直居中优化。已完成 Mono/4.2C 双板回归与本机真实 SSH/SFTP 回环测试，并成对发布双板镜像至[资源表](../build/README.md)。
+> **[V2.5（当前候选）](#v252026-12-30--x5-双板-local-tty-兼容与-tinyusb-串口稳定性修复)**　修复 V2.4 切换 TinyUSB CDC+MSC 后 X5 直连 Local TTY 失效与误触发问题：X5 端 `udev`/`systemd` 改为按 Espressif `303a:1001` `ttyACM*` 通用匹配（同时兼容任意黑白屏 Mono 与三色屏 4.2C、保留 V2.4 USB MSC 交换盘且不放开 X5 烧录绑定）；固件侧取消空闲首页自动切入 PC 键盘模式（改为仅长按板载 `KEY` 1 秒手动进入），避免 X5 `agetty` 登录提示被误解析为 UI 快捷键；同步修复 `Console.cpp` 在 TinyUSB 64 字节 TX 缓冲下 `transmit()` 大于 64 字节时的发送死锁。
+
+> **[V2.4](governance/idea11/研究与性能测试报告.md)**　完成 IDEA-11 专项研发并合入正式版：默认启用 `+scp` 并将单文件 SFTP 传输上限从 1 MiB 提升至 **100 MiB**（8 KiB 流式读写、2 路流水线、优先 `aes128-ctr` 加密与预检剩余空间）；新增 **USB CDC+MSC 隔离 U 盘交换区**（160 MiB 独立 FAT32 镜像 `CYBERTERM`、64 位 LBA 边界拦截、PIN 锁屏/忙碌态自动交接、运行时后台自动初始化及活动传输保活）；同时纳入 `loopTask` 16 KiB 栈修复与待机锁屏中文垂直居中优化。已完成 Mono/4.2C 双板回归与本机真实 SSH/SFTP 回环测试，并成对发布双板镜像至[资源表](../build/README.md)。
 
 > 从 V1.9.5 升级请先读 [用户操作指南](独立联网终端.md)。V2.1 纳入了 [V1.9.7](V1.9.7.md) 的统一 VFS 目录、温湿度/系统节点、Tab 补全、双语手册与待机切源/重启复核修复；V2.2 完成 Vi/Shell 交互体系精炼；V2.3 在此基础上构建对象双向语义与重定向闭环。
 
@@ -29,7 +31,17 @@ V0.5 至 V1.9.5 的历史固件仅用于黑白板。[历史版本详细设计与
 | [V2.1](V2.1.md) | 2026-12-29 | 已归档正式版 | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | 同源双目标（Mono + 4.2C），独立驱动、构建与直连校验，纳入 V1.9.7 统一 VFS、Tab 与 `man` |
 | [V2.2](V2.2详细设计.md) | 2026-12-29 | 标签 `V2.2`（已验证） | 仅源码与标签 | — | Vi/Shell 严格入口分离、Shell 双端同步与终端 `man` 分页器、`passwd`、`clear`/`cls`、`exit`、`ls [path]`、`CTH2` 模式隔离历史与 `ct`/`sd`/`sdrm` 封禁 |
 | [V2.3](V2.3详细设计.md) | 2026-12-29 | 已归档正式版 | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | Semantic Exploration：对象跨域 `cp`、`CT-CONNECTION 1` 公开编解码、单尾部 `>`/`>>` 重定向、18 项已有命令增强与 10 个新增 Shell 命令 |
-| [V2.4](governance/idea11/研究与性能测试报告.md) | 2026-12-29 | **当前正式版（Mono + 4.2C）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | IDEA-11 落地：100 MiB 流式 SFTP（默认 `+scp`）、160 MiB USB CDC+MSC 隔离 U 盘交换区（含运行时自动建盘与 PIN 门禁）、`ls` 16 KiB 栈修复与锁屏徽章居中 |
+| [V2.4](governance/idea11/研究与性能测试报告.md) | 2026-12-29 | 已归档正式版（Mono + 4.2C） | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | IDEA-11 落地：100 MiB 流式 SFTP（默认 `+scp`）、160 MiB USB CDC+MSC 隔离 U 盘交换区（含运行时自动建盘与 PIN 门禁）、`ls` 16 KiB 栈修复与锁屏徽章居中 |
+| [V2.5](#v252026-12-30--x5-双板-local-tty-兼容与-tinyusb-串口稳定性修复) | 2026-12-30 | **当前候选（Mono + 4.2C）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | X5 通用双板（Mono/4.2C）Local TTY 支持、取消首页自动切入 PC 键盘模式防 `agetty` 串扰、修复 TinyUSB 64 B TX 分片发送死锁 |
+
+---
+
+## V2.5（2026-12-30 · X5 双板 Local TTY 兼容与 TinyUSB 串口稳定性修复）
+
+- **X5 端通用双板 Local TTY 支持**：更新 `CyberTerm/host/x5/90-cyberterm.rules` 与 `cyberterm-getty@.service`，按 Espressif ESP32-S3 USB CDC（`idVendor=303a`、`idProduct=1001` 的 `ttyACM*`）通用匹配，同时支持任意 Mono 与 4.2C 在 V2.4 TinyUSB（CDC+MSC）及旧 HWCDC 模式下自动拉起 `18×50` 登录终端；不触碰 USB MSC 块设备（`sda`），工作站 X5 烧录链路仍严格锁定 Mono。
+- **消除 X5 `agetty` 误触 PC 键盘模式隐患**：取消 `Console.cpp` 在空闲首页检测到 USB 连接且无蓝牙键盘时自动切入 `PC keys` 模式的逻辑，保留长按板载 `KEY` 1 秒手动进入 `PC keys`（3 秒进入 `PC API`）、长按 1 秒或拔线退出的显式切换，避免 X5 串口登录提示被误解析为 UI 快捷键。
+- **修复 V2.4 TinyUSB 64 字节 TX 发送死锁**：`Console.cpp` 的 `transmit()` 改为按 `min(Serial.availableForWrite(), used - sent)` 分片发送，解决 TinyUSB `CONFIG_TINYUSB_CDC_TX_BUFSIZE=64` 下 `tx[128]` 超过 64 字节时 Local TTY 发送永久阻塞的问题。
+- **DSL 影响**：无新增或变更 DSL 命令、参数、别名或协议。
 
 ---
 

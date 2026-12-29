@@ -195,34 +195,20 @@ static void testConsoleRouting(){
   Serial.attached=true;Serial.in="\x1b[5;1H\x1b[6n";pollConsole();
   assert(Serial.out=="\x1b[5;1R");
   Serial.out.clear();
-  // Auto-adaptation: no BLE + USB -> auto PC human mode; BLE connects -> auto BLE mode.
+  // V2.5: USB attach without BLE must stay in Local TTY (never auto-enter PC mode),
+  // so X5 agetty banners cannot trigger UI shortcuts; PC mode requires explicit KEY 1s/3s.
   fakeBleReady=false;
   Serial.attached=false;pollConsole();Sleep(270);pollConsole();
   Serial.attached=true;pollConsole();
-  assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
-  // Active ed/SSH defers auto-switching to BLE until back to idle local UI.
-  Launcher::execCommand("shell");
-  CT::Storage::simReset();CT::Storage::sim().inserted=true;
-  Launcher::execShellLine("cd /mnt/sd");
-  Launcher::execShellLine("touch auto_ed");
-  Launcher::execShellLine("ed auto_ed");
-  fakeBleReady=true;pollConsole();
-  assert(Launcher::pcMode()); // deferred while editing
-  for(char c:"Q\r")if(c)Launcher::key(c=='\r'?40:0,0,c=='\r'?0:c);
-  pollConsole();
-  // Leaving ed returns to the Shell. Only an idle Home can change sources.
-  assert(Launcher::pcMode() && Launcher::page==Launcher::LocalShellPage);
-  Serial.in="exit\r";pollConsole();
-  assert(Launcher::page==Launcher::Home);
-  pollConsole();
   assert(!Launcher::pcMode());
-  CT::Storage::simReset();
-  // BLE disconnects while USB plugged -> auto back to PC human mode; KEY 1s overrides to TTY.
-  fakeBleReady=false;pollConsole();
-  assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
+  Serial.in="\x1b[5;1H\x1b[6n";pollConsole();
+  assert(Serial.out=="\x1b[5;1R");
+  Serial.out.clear();
+  // Explicit KEY 1s enters PC human mode; unplugging exits PC mode.
   level=LOW;pollConsole();Sleep(1010);pollConsole();level=1;pollConsole();
+  assert(Launcher::pcMode() && !Launcher::pcFeedback.protocol());
+  Serial.attached=false;pollConsole();Sleep(270);pollConsole();
   assert(!Launcher::pcMode());
-  pollConsole();assert(!Launcher::pcMode()); // manual TTY override holds while no BLE
-  fakeBleReady=true;pollConsole();
-  puts("PASS Local TTY / PC exclusivity, auto-adapt BLE/PC, physical KEY, unplug and restored USB DSR");
+  Serial.attached=true;fakeBleReady=true;pollConsole();
+  puts("PASS Local TTY / PC exclusivity, manual KEY entry, unplug and restored USB DSR");
 }

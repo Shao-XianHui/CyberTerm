@@ -6,7 +6,7 @@ ConditionPathExists=/dev/%I
 
 [Service]
 Type=idle
-ExecCondition=/bin/sh -c 'test /dev/%I -ef /dev/serial/by-id/usb-Espressif_Systems_ESP32S3_DEV_44B176A32C08-if01 || test /dev/%I -ef /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_44:B1:76:A3:2C:08-if00'
+ExecCondition=/bin/sh -c 'udevadm info -q property -n /dev/%I | grep -qx ID_VENDOR_ID=303a && udevadm info -q property -n /dev/%I | grep -qx ID_MODEL_ID=1001'
 # Keep the tty open between setting the winsize and starting util-linux agetty.
 ExecStart=/bin/sh -ec 'stty rows 18 cols 50 opost onlcr; exec /sbin/agetty -L -8 - 115200 xterm'
 Restart=always
