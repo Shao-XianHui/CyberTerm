@@ -10,12 +10,16 @@
 #if CT_FEATURE_SCP
 
 namespace CT::Scp {
-static constexpr size_t ChunkSize = 4096;
-static constexpr uint64_t Limit = 1048576;
+static constexpr size_t ChunkSize = 8192;
+static constexpr size_t PipelineDepth = 2;
+#ifndef CT_SCP_LIMIT
+#define CT_SCP_LIMIT 104857600ULL
+#endif
+static constexpr uint64_t Limit = CT_SCP_LIMIT; // 100 MiB (IDEA-11 streaming SFTP)
 static constexpr size_t MaxRemotePath = 192;
 static constexpr uint32_t IoTimeoutMs = 15000;
 // Calibrated from ESP32-S3-RLCD-4.2 measurements (idle Wi-Fi+BLE+Shell: free ~66 KiB, max ~30 KiB).
-// The 4 KiB streaming buffer is allocated in PSRAM; internal SRAM only needs the 16 KiB worker stack + headroom.
+// The 8 KiB streaming buffer is allocated in PSRAM; internal SRAM needs the 20 KiB worker stack + headroom.
 static constexpr size_t MinFreeHeap = 40 * 1024;
 static constexpr size_t MinMaxAlloc = 20 * 1024;
 

@@ -250,7 +250,8 @@ class Tools(unittest.TestCase):
                 self.assertTrue(current)
                 return sample(board),{"features":{"CT_FEATURE_PING":1,"CT_FEATURE_SCP":0}}
             day=date(2026,12,28)
-            with patch.object(firmware,"verified",side_effect=verified),patch.object(release,"build_metrics",return_value=(400,50)):
+            with patch.object(firmware,"verified",side_effect=verified),patch.object(release,"build_metrics",return_value=(400,50)), \
+                 patch.object(release.features,"parse_file",return_value={"CT_FEATURE_PING":1,"CT_FEATURE_SCP":0}):
                 with patch.object(Path,"replace",side_effect=OSError("busy")):
                     self.assertRaises(OSError,release.stage_pair,root,"V2.1",day)
                 self.assertEqual(list(root.glob("*.bin")),[])
@@ -278,6 +279,7 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(firmware, "verified", side_effect=lambda directory, board, **kw: builds[board]), \
              patch.object(release, "build_metrics", side_effect=lambda app, board: metrics[board]), \
+             patch.object(release.features, "parse_file", return_value={"CT_FEATURE_PING":1,"CT_FEATURE_SCP":0}), \
              patch.object(release, "check_source") as source:
             root = Path(tmp)/"build"
             root.mkdir()

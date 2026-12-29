@@ -517,6 +517,7 @@ static void runWorker(void *) {
     int noDelay = 1;
     bool cfg = false;
     unsigned port = w.account.port;
+    const char *ciphers = "aes128-ctr,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr";
     if (ssh_options_set(sess, SSH_OPTIONS_PROCESS_CONFIG, &cfg) != SSH_OK ||
         ssh_options_set(sess, SSH_OPTIONS_HOST, w.account.host) != SSH_OK ||
         ssh_options_set(sess, SSH_OPTIONS_PORT, &port) != SSH_OK ||
@@ -526,6 +527,8 @@ static void runWorker(void *) {
       res.message = CT_TEXT(InvalidSshSettings);
       break;
     }
+    ssh_options_set(sess, SSH_OPTIONS_CIPHERS_C_S, ciphers);
+    ssh_options_set(sess, SSH_OPTIONS_CIPHERS_S_C, ciphers);
     if (ssh_connect(sess) != SSH_OK) {
       res.message = w.stop.load() ? CT_TEXT(ScpCancelled) : CT_TEXT(SshConnectFailed);
       res.outcome = w.stop.load() ? Outcome::Cancelled : Outcome::Failed;
@@ -602,43 +605,73 @@ static void runWorker(void *) {
                     FXF_WRITE | FXF_CREAT | FXF_TRUNC | FXF_EXCL, handle, hlen))
         break;
 
+      Storage::ReadStream rs{};
+      if (Storage::openRead(w.spec.localPath, rs) != Storage::Error::Ok || rs.fileSize != localSize) {
+        Storage::closeRead(rs);
+        sftpClose(ch, buf, BufCap, reqId++, handle, hlen);
+        sftpRemove(ch, buf, BufCap, reqId++, remoteTmp);
+        res.message = CT_TEXT(NotAReadableFile);
+        break;
+      }
+
       bool ok = true;
       size_t offset = 0;
+      size_t acked = 0;
+      size_t inflight = 0;
+      uint32_t expectIds[4]{};
+      size_t expectEnd[4]{};
+      size_t head = 0, tail = 0;
       updateProgress(0, localSize, true, lastEmit);
-      while (offset < localSize) {
+      while (offset < localSize || inflight > 0) {
         if (w.stop.load()) { ok = false; break; }
         if (Storage::generation != w.sdGen) { ok = false; res.outcome = Outcome::NoCard; break; }
-        size_t got = 0, curSize = 0;
-        // Read directly into packet payload slot at buf + 21 + hlen
-        size_t hdrSize = 21 + hlen;
-        size_t maxChunk = (BufCap - hdrSize < ChunkSize) ? (BufCap - hdrSize) : ChunkSize;
-        if(maxChunk>localSize-offset)maxChunk=localSize-offset;
-        if (Storage::readChunk(w.spec.localPath, offset, reinterpret_cast<char *>(buf + hdrSize),
-                               maxChunk, got, curSize) != Storage::Error::Ok) {
-          ok = false;
-          break;
+        while (offset < localSize && inflight < PipelineDepth) {
+          size_t got = 0;
+          size_t hdrSize = 21 + hlen;
+          size_t maxChunk = (BufCap - hdrSize < ChunkSize) ? (BufCap - hdrSize) : ChunkSize;
+          if (maxChunk > localSize - offset) maxChunk = localSize - offset;
+          auto re = Storage::readStreamChunk(rs, buf + hdrSize, maxChunk, got);
+          if (re != Storage::Error::Ok || !got || got > maxChunk ||
+              uint64_t(offset) > Limit || got > Limit - offset ||
+              w.sdGen != Storage::generation || w.stop.load()) {
+            if (re == Storage::Error::NoCard) res.outcome = Outcome::NoCard;
+            ok = false;
+            break;
+          }
+          uint32_t id = reqId++;
+          buf[0] = FXP_WRITE;
+          putU32(buf + 1, id);
+          putU32(buf + 5, uint32_t(hlen));
+          memcpy(buf + 9, handle, hlen);
+          putU64(buf + 9 + hlen, uint64_t(offset));
+          putU32(buf + 17 + hlen, uint32_t(got));
+          if (!sendPacket(ch, buf, hdrSize + got)) { ok = false; break; }
+          offset += got;
+          expectIds[tail & 3] = id;
+          expectEnd[tail & 3] = offset;
+          ++tail;
+          ++inflight;
         }
-        if (!got || got>maxChunk || curSize!=localSize || uint64_t(offset)>Limit || got>Limit-offset ||
-            w.sdGen!=Storage::generation || w.stop.load()){ok=false;break;}
-        uint32_t id = reqId++;
-        buf[0] = FXP_WRITE;
-        putU32(buf + 1, id);
-        putU32(buf + 5, uint32_t(hlen));
-        memcpy(buf + 9, handle, hlen);
-        putU64(buf + 9 + hlen, uint64_t(offset));
-        putU32(buf + 17 + hlen, uint32_t(got));
-        if (!sendPacket(ch, buf, hdrSize + got)) { ok = false; break; }
-        uint8_t type = 0;
-        size_t plen = 0;
-        uint32_t code = 0;
-        if (!recvPacket(ch, buf, BufCap, type, plen) ||
-            type != FXP_STATUS || !parseStatus(buf + 1, plen, id, code) || code != FX_OK) {
-          ok = false;
-          break;
+        if (!ok) break;
+        if (inflight > 0) {
+          uint8_t type = 0;
+          size_t plen = 0;
+          uint32_t code = 0;
+          if (!recvPacket(ch, buf, BufCap, type, plen) ||
+              type != FXP_STATUS || !parseStatus(buf + 1, plen, expectIds[head & 3], code) || code != FX_OK) {
+            ok = false;
+            break;
+          }
+          acked = expectEnd[head & 3];
+          ++head;
+          --inflight;
+          updateProgress(acked, localSize, true, lastEmit);
         }
-        offset += got;
-        updateProgress(offset, localSize, true, lastEmit);
+#ifdef ARDUINO_ARCH_ESP32
+        if ((acked & 0xFFFFF) < ChunkSize) vTaskDelay(1);
+#endif
       }
+      Storage::closeRead(rs);
 
       w.cleaning=true;
       bool closedOk = sftpClose(ch, buf, BufCap, reqId++, handle, hlen);
@@ -681,6 +714,13 @@ static void runWorker(void *) {
       if (remoteIsDir) { res.message = CT_TEXT(NotAReadableFile); break; }
 
       if(hasSize && remoteSize>Limit){res.message=CT_TEXT(ScpLimit);break;}
+      if (hasSize && remoteSize > 0) {
+        Storage::SpaceInfo sp{};
+        if (Storage::statFs(sp) == Storage::Error::Ok && sp.free < remoteSize + 65536ULL) {
+          res.message = CT_TEXT(SdCardIOError);
+          break;
+        }
+      }
       if(!unchanged(w.spec)){res.message=CT_TEXT(EdStale);break;}
       bool localIsDir = false;
       size_t localExistingSize = 0;
@@ -713,32 +753,53 @@ static void runWorker(void *) {
 
       bool ok = true;
       uint64_t offset = 0;
+      uint64_t reqOffset = 0;
+      size_t inflight = 0;
+      uint32_t expectIds[4]{};
+      uint32_t expectReq[4]{};
+      size_t head = 0, tail = 0;
+      bool eofSeen = false;
       updateProgress(0, remoteSize, hasSize, lastEmit);
       while (true) {
         if (w.stop.load()) { ok = false; break; }
-        uint32_t id = reqId++;
-        buf[0] = FXP_READ;
-        putU32(buf + 1, id);
-        putU32(buf + 5, uint32_t(hlen));
-        memcpy(buf + 9, handle, hlen);
-        putU64(buf + 9 + hlen, offset);
-        uint64_t remaining=(hasSize?remoteSize:Limit)-offset;
-        uint32_t request=remaining>ChunkSize?ChunkSize:remaining?uint32_t(remaining):1;
-        putU32(buf + 17 + hlen, request); // probe EOF even at the exact limit
-        if (!sendPacket(ch, buf, 21 + hlen)) { ok = false; break; }
+        size_t maxPipe = hasSize ? PipelineDepth : 1;
+        while (!eofSeen && inflight < maxPipe) {
+          uint64_t remaining = (hasSize ? remoteSize : Limit) - reqOffset;
+          if (hasSize && reqOffset >= remoteSize && inflight > 0) break;
+          uint32_t request = remaining > ChunkSize ? ChunkSize : remaining ? uint32_t(remaining) : 1;
+          uint32_t id = reqId++;
+          buf[0] = FXP_READ;
+          putU32(buf + 1, id);
+          putU32(buf + 5, uint32_t(hlen));
+          memcpy(buf + 9, handle, hlen);
+          putU64(buf + 9 + hlen, reqOffset);
+          putU32(buf + 17 + hlen, request); // probe EOF even at the exact limit
+          if (!sendPacket(ch, buf, 21 + hlen)) { ok = false; break; }
+          expectIds[tail & 3] = id;
+          expectReq[tail & 3] = request;
+          ++tail;
+          ++inflight;
+          if (hasSize && reqOffset >= remoteSize) { eofSeen = true; break; }
+          reqOffset += request;
+        }
+        if (!ok || !inflight) break;
 
         uint8_t type = 0;
         size_t plen = 0;
         if (!recvPacket(ch, buf, BufCap, type, plen)) { ok = false; break; }
         const uint8_t *body = buf + 1;
+        uint32_t curId = expectIds[head & 3];
+        uint32_t curReq = expectReq[head & 3];
+        ++head;
+        --inflight;
         if (type == FXP_STATUS) {
           uint32_t code = 0;
-          if (!parseStatus(body, plen, id, code) || code != FX_EOF) ok = false;
+          if (!parseStatus(body, plen, curId, code) || code != FX_EOF) ok = false;
           break;
         }
-        if (type != FXP_DATA || plen < 8 || getU32(body) != id) { ok = false; break; }
+        if (type != FXP_DATA || plen < 8 || getU32(body) != curId) { ok = false; break; }
         uint32_t dlen = getU32(body + 4);
-        if (!validData(offset,remoteSize,hasSize,request,dlen,plen-8) || w.stop.load()){
+        if (!validData(offset,remoteSize,hasSize,curReq,dlen,plen-8) || w.stop.load()){
           if(offset<=Limit && dlen>Limit-offset)res.message=CT_TEXT(ScpLimit);
           ok=false;break;
         }
@@ -749,7 +810,15 @@ static void runWorker(void *) {
           break;
         }
         offset += dlen;
+        if (dlen < curReq) {
+          // Short read: drain any remaining in-flight before closing, or stop cleanly.
+          if (hasSize && offset < remoteSize) { ok = false; break; }
+          eofSeen = true;
+        }
         updateProgress(offset, remoteSize, hasSize, lastEmit);
+#ifdef ARDUINO_ARCH_ESP32
+        if ((offset & 0xFFFFF) < ChunkSize) vTaskDelay(1);
+#endif
       }
 
       w.cleaning=true;
@@ -998,7 +1067,7 @@ Result start(const Spec &spec, bool overwriteConfirmed, bool wifiOnline,
   w.state.store(State::Running);
 
 #ifdef ARDUINO_ARCH_ESP32
-  if (xTaskCreate(runWorker, "ct-scp", 16384, nullptr, 1, nullptr) != pdPASS) {
+  if (xTaskCreatePinnedToCore(runWorker, "ct-scp", 20480, nullptr, 1, nullptr, 1) != pdPASS) {
     wipeSecrets();
     w.state.store(State::Idle);
     return {Status::Failed, CT_TEXT(ScpNoMem)};

@@ -334,17 +334,24 @@ static bool testV195(const string &name){
       X::simStep();CHECK(X::finish(summary) && X::secretsCleared() && !sim.activeWorkers);
       return summary.outcome;
     };
-    for(size_t n:{0,1,1048575,1048576,1048577}){
+    static_assert(X::Limit == 104857600ULL, "V2.4 SCP limit is 100 MiB");
+    for(size_t n:{0,1,1048575,1048576}){
       files["src"]=string(n,'A');sim.remoteExists=false;
       auto status=begin("src prod:/out");
-      if(n>X::Limit)CHECK(status==Status::Denied);
-      else CHECK(status==Status::Pending && finish()==R::Ok && sim.lastUploaded==files["src"]);
+      CHECK(status==Status::Pending && finish()==R::Ok && sim.lastUploaded==files["src"]);
       sim.remoteContent=files["src"];sim.remoteExists=true;
       files.erase("dst");CHECK(begin("prod:/out dst")==Status::Pending);
-      if(n>X::Limit)CHECK(finish()==R::Failed && !files.count("dst"));
-      else CHECK(finish()==R::Ok && files.at("dst")==sim.remoteContent);
+      CHECK(finish()==R::Ok && files.at("dst")==sim.remoteContent);
     }
-    sim.unknownSize=true;CHECK(begin("prod:/out dst")==Status::Pending && finish()==R::Failed);
+    // Over-limit (>100 MiB) upload and download must be rejected without allocating 100 MiB in host tests.
+    CHECK(X::parseArgs("src prod:/out", "/mnt/sd", spec).ok());
+    spec.localSize = X::Limit + 1;
+    CHECK(X::start(spec,false,true,0,200000,65536).status==Status::Denied);
+    sim.remoteContent="sample";sim.remoteExists=true;sim.declaredSize=int64_t(X::Limit + 1);
+    files.erase("dst");CHECK(begin("prod:/out dst")==Status::Pending && finish()==R::Failed && !files.count("dst"));
+    sim.declaredSize=-1;
+    sim.unknownSize=true;CHECK(begin("prod:/out dst")==Status::Pending && finish()==R::Ok && files.at("dst")=="sample");
+    files.erase("dst");
     sim.unknownSize=false;sim.remoteContent="sample";
     for(int i=0;i<4;i++){
       sim.failClose=i==0;sim.zeroData=i==1;sim.declaredSize=i==2?7:i==3?5:6;

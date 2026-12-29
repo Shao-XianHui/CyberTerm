@@ -26,7 +26,7 @@ try {
     # Relative paths prevent MinGW from misreading non-ASCII folder names.
     foreach ($target in '-DCT_RLCD_MONO=1','-DCT_RLCD_42C=1') {
         Write-Output "SSH loopback $target"
-        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_SCP_LIMIT=1048576 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
         if ($LASTEXITCODE) { throw 'SSH test client compilation failed' }
         & $Python -B -X utf8 "$tests/server.py"
         if ($LASTEXITCODE) { throw 'SSH loopback test failed' }
