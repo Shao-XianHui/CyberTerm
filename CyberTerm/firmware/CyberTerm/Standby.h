@@ -82,8 +82,12 @@ inline void draw(U8G2 *g,uint8_t style,bool locked,bool sshActive,
     const char *lbl=CT_TEXT(LockedLabel);
     g->drawBox(242,13,54,19);
     g->setDrawColor(0);
+    bool wide=false;
+    for(const char *p=lbl;*p;++p)if(uint8_t(*p)>=128){wide=true;break;}
     int lw=CT::Text::width(g,lbl);
-    CT::Text::draw(g,242+(lw<54?(54-lw)/2:0),26,lbl,54);
+    // Box spans y=13..31 (center 22): 6x10 caps span [y-7..y-1] (y=26 -> 6px/6px);
+    // wqy16 glyphs span [y-14..y+1] with core [y-12..y] (y=28 -> 1px/2px, core 3px/3px).
+    CT::Text::draw(g,242+(lw<54?(54-lw)/2:0),wide?28:26,lbl,54);
     g->setDrawColor(1);
   }
   if(Battery::available()){
