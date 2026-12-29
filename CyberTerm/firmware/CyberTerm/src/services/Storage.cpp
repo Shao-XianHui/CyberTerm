@@ -9,7 +9,9 @@
 #include <esp_timer.h>
 #include <dirent.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
+#include <utime.h>
 #include <sys/stat.h>
 #include <esp_vfs_fat.h>
 #include <sdmmc_cmd.h>
@@ -17,6 +19,28 @@
 #endif
 
 namespace CT::Storage {
+
+bool isProtectedPath(const char *relPath) {
+  if (!relPath || !*relPath) return false;
+  while (*relPath == '/') ++relPath;
+  size_t len = strlen(relPath);
+  if (!len) return false;
+  if (!strcasecmp(relPath, "cyberterm/.history") ||
+      !strcasecmp(relPath, "cyberterm/.history.tmp") ||
+      !strcasecmp(relPath, "cyberterm/.history.old")) return true;
+  if (!strcasecmp(relPath, "cyberterm/backups") ||
+      !strncasecmp(relPath, "cyberterm/backups/", 18)) return true;
+  if (len >= 6 && !strcasecmp(relPath + len - 6, ".ctbak")) return true;
+  // Internal transaction temp/old files (.ct.<hex>.<ext>)
+  const char *p = relPath;
+  while (*p) {
+    if (!strncasecmp(p, ".ct.", 4)) return true;
+    const char *sl = strchr(p, '/');
+    if (!sl) break;
+    p = sl + 1;
+  }
+  return false;
+}
 
 const char *errorMessage(Error e) {
   switch (e) {
@@ -250,13 +274,30 @@ static Error mountCard(bool preview) {
 
 Error ensureMounted(){return mountCard(false);}
 
+Error statFs(SpaceInfo &out) {
+  out = SpaceInfo{};
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  uint64_t total = 0, freeBytes = 0;
+  if (esp_vfs_fat_info(MountPoint, &total, &freeBytes) != ESP_OK) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  out.total = total;
+  out.free = freeBytes;
+  out.used = total >= freeBytes ? (total - freeBytes) : 0;
+  return Error::Ok;
+}
+
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated, bool preview) {
+              size_t &outCount, bool &truncated, bool preview, bool includeHidden) {
   outCount = 0;
   truncated = false;
   static char full[MaxPath + 32];
   static char child[MaxPath + MaxName + 34];
-  if (!buildFullPath(relDir ? relDir : "", full, sizeof full)) return Error::InvalidPath;
+  static char normDir[MaxPath];
+  if (!normalizePath(relDir ? relDir : "", normDir, sizeof normDir)) return Error::InvalidPath;
+  if (!buildFullPath(normDir, full, sizeof full)) return Error::InvalidPath;
   Error m = mountCard(preview);
   if (m != Error::Ok) return m;
 
@@ -275,7 +316,12 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
   const int64_t start=esp_timer_get_time();
   while ((ent = readdir(dir)) != nullptr) {
     if(preview && esp_timer_get_time()-start>50000){truncated=true;break;}
-    if (!ent->d_name[0] || ent->d_name[0] == '.') continue;
+    if (!ent->d_name[0] || !strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
+    if (ent->d_name[0] == '.') {
+      if (!includeHidden) continue;
+      char childRel[MaxPath];
+      if (!joinPath(normDir, ent->d_name, childRel, sizeof childRel) || isProtectedPath(childRel)) continue;
+    }
     if (outCount >= maxEntries) {
       truncated = true;
       break;
@@ -446,6 +492,75 @@ Error makeDir(const char *relPath) {
   return Error::Ok;
 }
 
+Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
+  createdCount = 0;
+  partial = false;
+  static char norm[MaxPath];
+  norm[0] = 0;
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  // Preflight existing segments for file conflict before mutating anything.
+  static char cur[MaxPath + 32];
+  int baseLen = snprintf(cur, sizeof cur, "%s", MountPoint);
+  if (baseLen <= 0) return Error::InvalidPath;
+  const char *p = norm;
+  int depth = 0;
+  while (*p) {
+    if (++depth > 16) return Error::InvalidPath;
+    const char *sl = strchr(p, '/');
+    size_t segLen = sl ? size_t(sl - p) : strlen(p);
+    if (size_t(baseLen) + 1 + segLen >= sizeof cur) return Error::InvalidPath;
+    cur[baseLen++] = '/';
+    memcpy(cur + baseLen, p, segLen);
+    baseLen += int(segLen);
+    cur[baseLen] = 0;
+    struct stat st {};
+    if (stat(cur, &st) == 0 && !S_ISDIR(st.st_mode)) return Error::NotDir;
+    if (!sl) break;
+    p = sl + 1;
+  }
+  // Create missing segments and track endpoints for rollback on failure.
+  int createdLen[16]{};
+  baseLen = snprintf(cur, sizeof cur, "%s", MountPoint);
+  p = norm;
+  while (*p) {
+    const char *sl = strchr(p, '/');
+    size_t segLen = sl ? size_t(sl - p) : strlen(p);
+    cur[baseLen++] = '/';
+    memcpy(cur + baseLen, p, segLen);
+    baseLen += int(segLen);
+    cur[baseLen] = 0;
+    struct stat st {};
+    if (stat(cur, &st) == 0) {
+      if (!S_ISDIR(st.st_mode)) {
+        for (int i = createdCount - 1; i >= 0; --i) {
+          cur[createdLen[i]] = 0;
+          if (rmdir(cur) != 0) partial = true;
+        }
+        return Error::NotDir;
+      }
+    } else if (mkdir(cur, 0755) == 0) {
+      createdLen[createdCount++] = baseLen;
+    } else {
+      Error cause = (sdmmc_get_status(sCard) != ESP_OK) ? Error::NoCard : Error::IoError;
+      if (cause == Error::NoCard) {
+        unmount();
+        partial = createdCount > 0;
+        return cause;
+      }
+      for (int i = createdCount - 1; i >= 0; --i) {
+        cur[createdLen[i]] = 0;
+        if (rmdir(cur) != 0) partial = true;
+      }
+      return cause;
+    }
+    if (!sl) break;
+    p = sl + 1;
+  }
+  return Error::Ok;
+}
+
 Error touchFile(const char *relPath) {
   static char norm[MaxPath];
   norm[0] = 0;
@@ -459,7 +574,13 @@ Error touchFile(const char *relPath) {
   if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
   struct stat st {};
   if (stat(full, &st) == 0) {
-    return S_ISDIR(st.st_mode) ? Error::NotFile : Error::Ok;
+    if (S_ISDIR(st.st_mode)) return Error::NotFile;
+    time_t now = time(nullptr);
+    if (now >= 1700000000) {
+      struct utimbuf tb{now, now};
+      utime(full, &tb);
+    }
+    return Error::Ok;
   }
   FILE *f = fopen(full, "ab");
   if (!f) {
@@ -735,8 +856,25 @@ static Error mountCard(bool preview) {
 
 Error ensureMounted(){return mountCard(false);}
 
+Error statFs(SpaceInfo &out) {
+  out = SpaceInfo{};
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  out.total = sSim.totalBytes;
+  if (sSim.freeBytes > 0) {
+    out.free = sSim.freeBytes > out.total ? out.total : sSim.freeBytes;
+    out.used = out.total - out.free;
+  } else {
+    uint64_t used = 0;
+    for (const auto &kv : sSim.files) used += kv.second.size();
+    out.used = used > out.total ? out.total : used;
+    out.free = out.total - out.used;
+  }
+  return Error::Ok;
+}
+
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated, bool preview) {
+              size_t &outCount, bool &truncated, bool preview, bool includeHidden) {
   outCount = 0;
   truncated = false;
   char norm[MaxPath];
@@ -757,7 +895,12 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
     size_t sl = rest.find('/');
     std::string child = sl == std::string::npos ? rest : rest.substr(0, sl);
     if(child.size()>=MaxName){truncated=true;continue;}
-    if (child.empty() || child[0] == '.') continue;
+    if (child.empty()) continue;
+    if (child[0] == '.') {
+      if (!includeHidden) continue;
+      std::string fullRel = prefix + child;
+      if (isProtectedPath(fullRel.c_str())) continue;
+    }
     seenDirs.insert(child);
   }
   for (const auto &child : seenDirs) {
@@ -776,7 +919,11 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
     std::string rest = path.substr(prefix.size());
     if (rest.find('/') != std::string::npos) continue;
     if(rest.size()>=MaxName){truncated=true;continue;}
-    if (rest.empty() || rest[0] == '.') continue;
+    if (rest.empty()) continue;
+    if (rest[0] == '.') {
+      if (!includeHidden) continue;
+      if (isProtectedPath(path.c_str())) continue;
+    }
     if (outCount >= maxEntries) {
       truncated = true;
       break;
@@ -864,6 +1011,46 @@ Error makeDir(const char *relPath) {
     cur.append(p, slash ? size_t(slash - p) : strlen(p));
     if (sSim.files.count(cur)) return Error::NotDir;
     sSim.dirs.insert(cur);
+    if (!slash) break;
+    p = slash + 1;
+  }
+  return Error::Ok;
+}
+
+Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
+  createdCount = 0;
+  partial = false;
+  char norm[MaxPath]{};
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  std::string cur;
+  const char *p = norm;
+  int depth = 0;
+  while (*p) {
+    if (++depth > 16) return Error::InvalidPath;
+    const char *slash = strchr(p, '/');
+    if (!cur.empty()) cur += '/';
+    cur.append(p, slash ? size_t(slash - p) : strlen(p));
+    if (sSim.files.count(cur)) return Error::NotDir;
+    if (!slash) break;
+    p = slash + 1;
+  }
+  cur.clear();
+  p = norm;
+  std::string created[16];
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    if (!cur.empty()) cur += '/';
+    cur.append(p, slash ? size_t(slash - p) : strlen(p));
+    if (!sSim.dirs.count(cur)) {
+      if (sSim.diskFull) {
+        for (int i = createdCount - 1; i >= 0; --i) sSim.dirs.erase(created[i]);
+        return Error::IoError;
+      }
+      sSim.dirs.insert(cur);
+      created[createdCount++] = cur;
+    }
     if (!slash) break;
     p = slash + 1;
   }

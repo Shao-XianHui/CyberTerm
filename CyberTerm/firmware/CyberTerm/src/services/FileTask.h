@@ -16,6 +16,7 @@ struct FileTask {
   Result begin(const char *path,size_t bytes,const char *cwd,const char *target){
     strcpy(src,path);size=bytes;
     if(!target)return size>65536?Result{Status::Denied,CT_TEXT(CatLimit)}:Result{};
+    if(size>1048576)return {Status::Denied,CT_TEXT(FileTooLarge)};
     bool isDir;size_t current;
     if(S::statPath(src,isDir,current,&stamp)!=S::Error::Ok || isDir || current!=size)
       return {Status::Failed,CT_TEXT(EdStale)};

@@ -91,7 +91,7 @@ static bool eligible(Mode mode,const char *line){
   if(!*line || *line==' ' || strchr(line,'@') || strstr(line,"-----"))return false;
   if(mode==Mode::Shell && *line==':')return false;
   for(auto p=line;*p;++p)if(*p<' ' || *p>'~')return false;
-  size_t n=strcspn(line," ");
+  size_t n=strcspn(line," >");
   char word[16]{};
   if(!n || n>=sizeof word)return false;
   memcpy(word,line,n);
@@ -103,16 +103,19 @@ static bool eligible(Mode mode,const char *line){
      !strcmp(name,"key") || !strcmp(name,"ssh-keygen") || !strcmp(name,"save") || !strcmp(name,"load") ||
      !strcmp(name,"add"))return false;
   if(!line[n])return true;
-  if(spec->policy&NoArgs)return false;
   const char *args=line+n;
   while(*args==' ')++args;
+  if(strchr(args,'>') && (mode!=Mode::Shell || !(spec->policy&Redirectable)))return false;
+  if(mode==Mode::Shell && (spec->policy&Redirectable) && (*args=='>'))return true;
+  if(spec->policy&NoArgs)return false;
   if(!strcmp(name,"set") && !strncmp(args,"pin",3))return false;
   // Opt in argument-bearing commands. Credential forms, unknown extensions
   // and free-form input do not become recallable by default.
   static const char *const allowed[]={
     "ls","cd","rm","view","source","mkdir","touch","cat","cp","ed","mv",
     "alias","ssh","del","ssh-copy-id","fg","kill","b","ping","scp",
-    "hostname","language","sound","set","bt","wifi","uname","man"
+    "hostname","language","sound","set","bt","wifi","uname","man",
+    "tree","less","head","tail","df","sha256sum"
   };
   for(auto verb:allowed)if(!strcmp(name,verb))return true;
   return false;

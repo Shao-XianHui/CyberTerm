@@ -18,7 +18,7 @@ static bool testV197(const string &name){
     CHECK(sh("mkdir /connections/work").ok() && sh("touch /connections/work/draft").ok());
     CHECK(sh("touch file").ok() && S::sim().files.count("file"));
     for(auto line:{"rm /dev/temperature","touch /proc/version","mkdir /mnt/new",
-                   "cp /connections/work/draft /mnt/sd/out","mv file /connections/new",
+                   "mv file /connections/new",
                    "rm /mnt/sd","ed /proc/meminfo","sdrm file","rm /file",
                    "touch /old","mv file /dev/file","rm /connections","rm /"}){
       CHECK(!sh(line).ok() && page==LocalShellPage);

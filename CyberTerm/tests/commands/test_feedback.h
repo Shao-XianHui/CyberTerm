@@ -80,7 +80,7 @@ static bool testFeedback(const string &name){
     CHECK(send("cat missing\r").find("ERR: ")!=string::npos);
     check("cd /",ok+ct);
     check("touch /connections/literal",ok+ct);
-    CHECK(send("cat /connections/literal\r").find("HostName")!=string::npos);
+    CHECK(send("cat /connections/literal\r").find("CT-CONNECTION 1")!=string::npos);
     S::simPut("cyberterm/literal","OK\nPENDING\n");
     check("cd /mnt/sd",ok+sd);
     check("cat cyberterm/literal",api?"PENDING\r\n":"");
@@ -170,7 +170,16 @@ static bool testFeedback(const string &name){
     else if(cmd=="help")part=CT_TEXT(ClearExitCtrlCShiftPgup);
     else if(cmd=="info")part="ESP32-S3";
     else if(cmd=="ls")part="connections/";
-    else if(cmd=="cat"){args=" /connections/prod";part="HostName";}
+    else if(cmd=="cat"){args=" /connections/prod";part="CT-CONNECTION 1";}
+    else if(cmd=="tree"){args=" /connections";part="prod";}
+    else if(cmd=="less"){args=" /connections/prod";part="CT-CONNECTION 1";}
+    else if(cmd=="head" || cmd=="tail"){args=" /connections/prod";part="CT-CONNECTION 1";}
+    else if(cmd=="df"){S::sim().inserted=true;part="/mnt/sd";}
+    else if(cmd=="free")part="RAM";
+    else if(cmd=="uptime")part="up ";
+    else if(cmd=="date")part=CT_TEXT(DateUnsynced);
+    else if(cmd=="sha256sum"){args=" /connections/prod";part="/connections/prod";}
+    else if(cmd=="ip")part=CT_TEXT(WifiNotConnected);
     else if(cmd=="ps")part=CT_TEXT(NoSessions);
     else if(cmd=="bg")part="#1";
     else if(cmd=="ssh-keygen")part="SHA256:";

@@ -34,8 +34,16 @@ void unmount();
 bool isMounted();
 uint32_t cardSerial(); // Zero when detached. Never used as an authentication token.
 
+struct SpaceInfo {
+  uint64_t total = 0;
+  uint64_t used = 0;
+  uint64_t free = 0;
+};
+
+bool isProtectedPath(const char *relPath);
+Error statFs(SpaceInfo &out);
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
-              size_t &outCount, bool &truncated, bool preview=false);
+              size_t &outCount, bool &truncated, bool preview=false, bool includeHidden=false);
 Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp=nullptr);
 Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
                 size_t &outRead, size_t &fileSize);
@@ -53,6 +61,7 @@ Error closeWrite(WriteStream &s, bool commit);
 Error replaceFile(const char *temp,const char *target,uint32_t gen,char (&recovery)[MaxPath]);
 bool tempName(const char *target,const char *suffix,char (&out)[MaxPath]);
 Error makeDir(const char *relPath);
+Error makeDirP(const char *relPath, int &createdCount, bool &partial);
 Error touchFile(const char *relPath);
 Error removePath(const char *relPath,uint32_t expected=generation,bool checkOnly=false);
 Error renamePath(const char *oldRelPath, const char *newRelPath);
@@ -67,6 +76,8 @@ struct SimState {
   bool shortRead=false, diskFull=false, failCommit=false, failRollback=false, failCleanup=false;
   bool failTempCleanup=false;
   bool mounted = false;
+  uint64_t totalBytes = 64ULL * 1024 * 1024;
+  uint64_t freeBytes = 0; // 0 = derive from totalBytes minus simulated file sizes
   std::map<std::string, std::string> files;
   std::set<std::string> dirs;
 };

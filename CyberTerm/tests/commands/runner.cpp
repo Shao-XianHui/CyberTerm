@@ -54,6 +54,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_feedback.h"
 #include "test_v197.h"
 #include "test_v22.h"
+#include "test_v23.h"
 
 int main(int argc,char **argv){
 #if CT_RLCD_42C
@@ -123,6 +124,7 @@ int main(int argc,char **argv){
     return 0;
   }
   page=Home;
+  if(testV23(name))return 0;
   if(testV22(name))return 0;
   if(testV197(name))return 0;
   if(testFeedback(name))return 0;

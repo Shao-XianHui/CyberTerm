@@ -418,44 +418,47 @@ static bool testV22(const string &name){
 
   if(name=="v22.cd"){
     auto pwd=[&](){return string(sh("pwd").message);};
-    // 1. Default Local Shell session starts at "/": bare cd returns to initial dir, cd - fails before any move.
+    // 1. V2.3: bare cd and cd ~ both jump to /connections; cd - fails before any move.
     run("shell");CHECK(page==LocalShellPage && pwd()=="/");
     auto noPrev=sh("cd -");
     CHECK(noPrev.status==Status::Failed && noPrev.message && !strcmp(noPrev.message,CT_TEXT(NoPreviousDir)));
     CHECK(pwd()=="/");
-    auto bareAtInit=sh("cd");
-    CHECK(bareAtInit.ok() && !bareAtInit.message && pwd()=="/");
-    CHECK(sh("cd   ").ok() && pwd()=="/");
-    // Bare cd to the same directory must not pollute previous directory.
-    CHECK(sh("cd -").status==Status::Failed && pwd()=="/");
+    auto bareAtRoot=sh("cd");
+    CHECK(bareAtRoot.ok() && !bareAtRoot.message && pwd()=="/connections");
+    CHECK(sh("cd -").ok() && pwd()=="/");
+    CHECK(sh("cd   ").ok() && pwd()=="/connections");
+    // Bare cd when already at /connections must not overwrite prevDir (/).
+    CHECK(sh("cd").ok() && pwd()=="/connections");
+    CHECK(sh("cd -").ok() && pwd()=="/");
 
-    // 2. Normal cd <path>, empty cd back to initial dir, cd - toggle, and error preservation.
+    // 2. Normal cd <path>, ~/child under /connections, cd - toggle, and error preservation.
     CHECK(sh("cd /connections").ok() && pwd()=="/connections");
     CHECK(sh("mkdir work").ok() && sh("cd work").ok() && pwd()=="/connections/work");
-    CHECK(sh("cd").ok() && pwd()=="/");
+    CHECK(sh("cd").ok() && pwd()=="/connections");
     CHECK(sh("cd -").ok() && pwd()=="/connections/work");
-    CHECK(sh("cd -").ok() && pwd()=="/");
+    CHECK(sh("cd ~/work").ok() && pwd()=="/connections/work");
+    CHECK(sh("cd ~").ok() && pwd()=="/connections");
     // Invalid paths and extra args must fail cleanly without changing cwd or prevDir.
-    CHECK(sh("cd /missing").status==Status::Failed && pwd()=="/");
-    CHECK(sh("cd /proc/version").status==Status::Failed && pwd()=="/");
-    CHECK(sh("cd / /proc").status==Status::Invalid && pwd()=="/");
+    CHECK(sh("cd /missing").status==Status::Invalid && pwd()=="/connections");
+    CHECK(sh("cd /connections/missing").status==Status::Failed && pwd()=="/connections");
+    CHECK(sh("cd /proc/version").status==Status::Failed && pwd()=="/connections");
+    CHECK(sh("cd / /proc").status==Status::Invalid && pwd()=="/connections");
     CHECK(sh("cd -").ok() && pwd()=="/connections/work");
 
-    // 3. cd ~ goes to /mnt/sd/cyberterm (fails cleanly without SD), literal "./-" works, stale prevDir fails cleanly.
-    CHECK(sh("cd ~").status==Status::Failed && pwd()=="/connections/work");
+    // 3. Explicit SD path /mnt/sd/cyberterm, literal "./-", and stale prevDir fails cleanly when SD unmounted.
+    CHECK(sh("cd /mnt/sd/cyberterm").status==Status::Failed && pwd()=="/connections/work");
     sdSetupHome();
     S::simMkdir("-");
-    CHECK(sh("cd ~").ok() && pwd()=="/mnt/sd/cyberterm");
+    CHECK(sh("cd /mnt/sd/cyberterm").ok() && pwd()=="/mnt/sd/cyberterm");
     CHECK(sh("cd -").ok() && pwd()=="/connections/work");
     CHECK(sh("cd /mnt/sd").ok() && pwd()=="/mnt/sd");
     CHECK(sh("cd ./-").ok() && pwd()=="/mnt/sd/-");
     CHECK(sh("cd -").ok() && pwd()=="/mnt/sd");
-    // Unmounting SD makes prevDir (/mnt/sd/-) unavailable: cd - must fail explicitly without silent switch.
     CHECK(sh("cd /proc").ok() && pwd()=="/proc");
     CHECK(sh("cd /mnt/sd/-").ok() && sh("cd /proc").ok());
     S::sim().inserted=false;S::unmount();
     CHECK(sh("cd -").status==Status::Failed && pwd()=="/proc");
-    CHECK(sh("cd").ok() && pwd()=="/");
+    CHECK(sh("cd").ok() && pwd()=="/connections");
 
     // 4. Vi mode strictly rejects :cd variants without touching Local Shell directory state.
     CHECK(sh("cd /connections/work").ok() && sh("exit").ok() && page==Home);
@@ -484,13 +487,13 @@ static bool testV22(const string &name){
     poll();
     string sent1(Remote::fakeSlots[rid1].tx.begin(),Remote::fakeSlots[rid1].tx.end());
     CHECK(sent1=="cd -\r");
-    // Disconnect and reconnect s1 -> Local Shell cwd/init/prev stay intact.
+    // Disconnect and reconnect s1 -> Local Shell cwd/prev stay intact.
     finishFakeSsh(i1);
     int i1b=openFakeSsh("s1");
     CHECK(sshSlots[i1b].sess.isLive() && sshSlots[i2].sess.isLive());
     key(69,0,0);run("bg");CHECK(page==LocalShellPage);
     CHECK(pwd()=="/connections/work");
-    CHECK(sh("cd").ok() && pwd()=="/");
+    CHECK(sh("cd").ok() && pwd()=="/connections");
     CHECK(sh("cd -").ok() && pwd()=="/connections/work");
     // Clean up SSH sessions for next check.
     CHECK(sh("kill all").status==Status::Confirm);key(28,0,'y');
@@ -503,19 +506,15 @@ static bool testV22(const string &name){
     CHECK(!key(6,0,'c') && !key(7,0,'d') && !key(40,0,'\r'));
     key(69,0,0);run("home");CHECK(page==Home);
 
-    // 7. Fresh Local Shell session launched from a non-root VFS directory records that directory as initial dir.
+    // 7. Fresh Local Shell session resets prevDir; cd jumps to /connections cleanly.
     run("accounts");CHECK(page==Accounts && ctDir==0);
-    // Open "work" folder in Accounts (ctDir becomes work), then launch a fresh Local Shell session.
     viText("l");CHECK(ctDir>0);
     shellStarted=false;
     run("shell");CHECK(page==LocalShellPage && pwd()=="/connections/work");
     CHECK(sh("cd -").status==Status::Failed && pwd()=="/connections/work");
     CHECK(sh("cd /proc").ok() && pwd()=="/proc");
-    CHECK(sh("cd").ok() && pwd()=="/connections/work");
-    // Deleting the recorded initial dir causes empty cd to fail explicitly without silent switch.
-    CHECK(sh("cd /").ok() && sh("rm /connections/work").status==Status::Confirm);
-    viText("y");CHECK(page==LocalShellPage && pwd()=="/");
-    CHECK(sh("cd").status==Status::Failed && pwd()=="/");
+    CHECK(sh("cd").ok() && pwd()=="/connections");
+    CHECK(sh("cd -").ok() && pwd()=="/proc");
 
     // 8. Bilingual PC human terminal prompt sync + manual coverage.
     CHECK(sh("exit").ok() && page==Home);
@@ -532,7 +531,7 @@ static bool testV22(const string &name){
       CHECK(drainPc().find("ct:/proc> ")!=string::npos);
       feedPc(sk,"cd\r");
       string out=drainPc();
-      CHECK(out.find("ct:/> ")!=string::npos && out.find("OK")==string::npos);
+      CHECK(out.find("ct:/connections> ")!=string::npos && out.find("OK")==string::npos);
       feedPc(sk,"cd -\r");
       string backOut=drainPc();
       CHECK(backOut.find("ct:/proc> ")!=string::npos && backOut.find("OK")==string::npos);

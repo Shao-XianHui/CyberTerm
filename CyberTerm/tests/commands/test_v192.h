@@ -108,7 +108,7 @@ static bool testV192(const std::string &name){
     CT::Storage::simPut("cyberterm/b.log","second");
     std::string text(4093,'a');text+="\nHIT-here\nmore\nHIT-again\n";
     CT::Storage::simPut("cyberterm/test.log",text.c_str());
-    run("view ~/test.log");
+    run("view /mnt/sd/cyberterm/test.log");
     viText("/hit-here\r");CHECK(viewSearchPos==4094);
     viText("gg?HIT\r");CHECK(viewSearchPos>4094);
     viText("n");CHECK(viewSearchPos==4094);

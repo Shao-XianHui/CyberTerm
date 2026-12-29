@@ -50,6 +50,18 @@ inline Status measure(bool temp,int &tenths){
   tenths=((raw*(temp?1750:1000)+32768)>>16)-(temp?450:0);
   return Status::Ok;
 }
+inline uint64_t uptimeSeconds(){
+#ifdef ARDUINO_ARCH_ESP32
+  return uint64_t(esp_timer_get_time()/1000000ULL);
+#else
+  static uint32_t lastMs=0;
+  static uint64_t highMs=0;
+  uint32_t cur=millis();
+  if(cur<lastMs)highMs+=0x100000000ULL;
+  lastMs=cur;
+  return (highMs+cur)/1000ULL;
+#endif
+}
 inline Result snapshot(const Target &node){
   const char *file=node.relative();
   static char buf[156];
@@ -62,19 +74,14 @@ inline Result snapshot(const Target &node){
   else if(!strcmp(file,"version"))return {Status::Ok,buildVersion()};
   else if(!strcmp(file,"cpuinfo"))return {Status::Ok,"ESP32-S3 Xtensa LX7 x2"};
   else if(!strcmp(file,"uptime")){
-#ifdef ARDUINO_ARCH_ESP32
-    unsigned seconds=unsigned(esp_timer_get_time()/1000000);
-#else
-    unsigned seconds=millis()/1000;
-#endif
-    snprintf(buf,sizeof buf,"%u",seconds);
+    snprintf(buf,sizeof buf,"%llu",(unsigned long long)uptimeSeconds());
   }else if(!strcmp(file,"meminfo")){
 #ifdef ARDUINO_ARCH_ESP32
     unsigned heap=ESP.getHeapSize(),block=ESP.getMaxAllocPsram();
 #else
     unsigned heap=327680,block=ESP.getFreePsram();
 #endif
-    snprintf(buf,sizeof buf,"Bytes: total free largest\r\nInternal %u %u %u\r\nPSRAM %u %u %u",
+    snprintf(buf,sizeof buf,"Bytes: total free largest\nInternal %u %u %u\nPSRAM %u %u %u",
              heap,unsigned(ESP.getFreeHeap()),unsigned(ESP.getMaxAllocHeap()),
              unsigned(ESP.getPsramSize()),unsigned(ESP.getFreePsram()),block);
   }else return {Status::Failed,CT_TEXT(FileOrFolderNotFound)};

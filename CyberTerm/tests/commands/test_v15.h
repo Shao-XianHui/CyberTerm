@@ -69,7 +69,7 @@ static bool testV15(const std::string &name) {
     CHECK(page == Shell && remote != nullptr);
     key(69, 0, 0); // F12 -> Settings
     CHECK(page == Settings && resume == Shell);
-    run("view ~/scripts/work.ct");
+    run("view /mnt/sd/cyberterm/scripts/work.ct");
     CHECK(page == SdViewer && !strcmp(viewPath, "cyberterm/scripts/work.ct") && !Sound::isEnabled());
     key(20, 0, 'q'); // back to Settings
     CHECK(page == Settings && remote != nullptr);
@@ -82,7 +82,7 @@ static bool testV15(const std::string &name) {
     CHECK(execShellLine("cd /mnt/sd").ok());
     CHECK(execShellLine("mkdir /mnt/sd/missing/child").status == Status::Failed);
     CHECK(execShellLine("mkdir /mnt/sd/logs").ok());
-    CHECK(execShellLine("mkdir ~/notes").ok() && execShellLine("mkdir ~/notes/sub").ok());
+    CHECK(execShellLine("mkdir /mnt/sd/cyberterm/notes").ok() && execShellLine("mkdir /mnt/sd/cyberterm/notes/sub").ok());
     CHECK(execShellLine("mkdir /mnt/sd/logs").status == Status::Failed); // already exists
     CHECK(execShellLine("cd /mnt/sd/logs").ok());
     CHECK(execShellLine("mkdir daily").ok() && execShellLine("ls").ok());
@@ -93,12 +93,12 @@ static bool testV15(const std::string &name) {
     CHECK(execShellLine("touch").status == Status::Invalid);
     CHECK(execShellLine("touch missing/child").status == Status::Invalid);
     CHECK(execShellLine("cd /mnt/sd").ok());
-    CHECK(execShellLine("mkdir ~/notes").ok());
+    CHECK(execShellLine("mkdir /mnt/sd/cyberterm/notes").ok());
     CHECK(execShellLine("touch /mnt/sd/hello.txt").ok());
-    CHECK(execShellLine("touch ~/notes/todo.txt").ok());
+    CHECK(execShellLine("touch /mnt/sd/cyberterm/notes/todo.txt").ok());
     CHECK(execShellLine("touch /mnt/sd/hello.txt").ok()); // idempotent
-    CHECK(execShellLine("touch ~/notes").status == Status::Failed); // cannot touch directory
-    CHECK(execShellLine("cd ~/notes").ok());
+    CHECK(execShellLine("touch /mnt/sd/cyberterm/notes").status == Status::Failed); // cannot touch directory
+    CHECK(execShellLine("cd /mnt/sd/cyberterm/notes").ok());
     CHECK(execShellLine("touch extra.txt").ok() && execShellLine("ls").ok());
     CHECK(shellScreenText().find("extra.txt") != std::string::npos);
   } else if (name == "view") {
@@ -111,7 +111,8 @@ static bool testV15(const std::string &name) {
     CHECK(screen.text.find("Line A") != std::string::npos);
     key(20, 0, 'q');
     CHECK(page == Home);
-    run("view ~/notes/keys.txt");
+    run("view ~/notes/keys.txt", Status::Invalid);
+    run("view /mnt/sd/cyberterm/notes/keys.txt");
     CHECK(page == SdViewer && !strcmp(viewPath, "cyberterm/notes/keys.txt"));
     CT::Storage::simPut("root.txt", "Root file\n");
     run("view /mnt/sd/root.txt");
@@ -144,7 +145,8 @@ static bool testV15(const std::string &name) {
     run("view ../secret.txt", Status::Invalid);
     run("view /../secret.txt", Status::Invalid);
     run("view notes/../../x", Status::Invalid);
-    run("view ~/../x", Status::Failed); // Normalizes to /mnt/sd/x, which is absent.
+    run("view ~/../x", Status::Invalid); // ~ now targets /connections; view rejects ~
+    run("view /mnt/sd/cyberterm/../x", Status::Failed); // Normalizes to /mnt/sd/x, which is absent.
     run("source ../evil.ct", Status::Invalid);
     CHECK(page == Home);
   } else if (name == "source" || name == "source.ctrc") {

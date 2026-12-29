@@ -34,8 +34,9 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
          "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",
          "history.ram", "history.sd", "history.faults", "history.swap", "history.security",
-         "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync", "v22.cd"]
-FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd"]
+         "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync", "v22.cd",
+         "v23.fs", "v23.cp", "v23.redir", "v23.text", "v23.sessions", "v23.edge", "v23.pc"]
+FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v23.redir", "v23.cp", "v23.edge"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
@@ -49,7 +50,7 @@ def check_matrix(variant="standard"):
     rows = [line.split("|")[1:-1] for line in matrix.read_text(encoding="utf8").splitlines()
             if line.startswith("|")][2:]
     words = [row[0] for row in rows]
-    assert len(words) == len(set(words)) == len(rows) and len(words) >= 212
+    assert len(words) == len(set(words)) == len(rows) and len(words) >= 222
     result = subprocess.run([str(Path(f"commands-{variant}.exe").resolve()), "--resolve"],
                             input="\n".join(words), capture_output=True, text=True, check=True)
     assert len(result.stdout.splitlines()) == len(rows)
@@ -84,7 +85,7 @@ def main():
             audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
             audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
                        if line.startswith("|")][2:]
-            assert len(audited) == len(set(audited)) == 58
+            assert len(audited) == len(set(audited)) == 68
             assert set(audited) == primary | {"scp"}
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):

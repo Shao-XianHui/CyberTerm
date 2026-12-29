@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 
+namespace Profiles { struct Login; }
 namespace CT::Tree {
 constexpr int Limit=16, Path=129, Root=0, Missing=-1, Up=33;
 constexpr int leaf(int slot){return 17+slot;}
@@ -32,7 +33,9 @@ bool path(int id,char (&out)[Path]);
 int list(int cwd,uint8_t (&ids)[Up]);
 int groups();
 Error mkdir(int cwd,const char *path);
+Error mkdirP(int cwd,const char *path);
 Error create(int cwd,const char *path,int source=Missing);
+Error importRecord(int cwd,const char *path,const Profiles::Login &record,bool overwrite=false);
 Error move(int id,int cwd,const char *destination);
 Error rename(int id,const char *name);
 Error removable(int id);
