@@ -92,14 +92,15 @@ struct TreeScratch {
   bool lastFlags[MaxDepth]{};
 };
 
-// Parse -n N / -L N positive integer within [minVal, maxVal].
+// Parse -n N / -L N non-negative integer within [minVal, maxVal] without signed overflow.
 inline bool parseRangeInt(const char *s, int minVal, int maxVal, int &out) {
-  if (!s || !*s) return false;
+  if (!s || !*s || minVal < 0 || maxVal < minVal) return false;
   int v = 0;
   for (; *s; ++s) {
     if (*s < '0' || *s > '9') return false;
-    v = v * 10 + (*s - '0');
-    if (v > maxVal) return false;
+    int d = *s - '0';
+    if (v > (maxVal - d) / 10) return false;
+    v = v * 10 + d;
   }
   if (v < minVal || v > maxVal) return false;
   out = v;
@@ -212,7 +213,10 @@ inline Result writeNewSdFromMem(const char *dstRelRaw, bool dstTrailing,
     }
   }
   auto ce = S::closeWrite(ws, true);
-  if (ce != S::Error::Ok) return O::result(ce);
+  if (ce != S::Error::Ok) {
+    S::removePath(temp, gen);
+    return O::result(ce);
+  }
   auto re = S::renamePath(temp, dst);
   if (re != S::Error::Ok) {
     S::removePath(temp, gen);

@@ -72,7 +72,9 @@ struct ConnectionCodec {
     strlcpy(out.host, host, sizeof out.host);
     // 3. port=<1..65535>
     if (!nextLine(line, sizeof line) || strncmp(line, "port=", 5)) return false;
-    unsigned port = parsePort(line + 5);
+    const char *portStr = line + 5;
+    if (!*portStr || portStr[0] == '0') return false;
+    unsigned port = parsePort(portStr);
     if (!port) return false;
     out.port = uint16_t(port);
     // 4. user=<user>

@@ -26,7 +26,7 @@ inline void delay(unsigned n){Sleep(n);}
 #define pdMS_TO_TICKS(x) (x)
 #define pdPASS 1
 inline bool failTask=false;
-inline int failBufferSize=0,liveBuffers=0;
+inline int failBufferSize=0,liveBuffers=0,liveWorkspaces=0;
 inline int xTaskCreate(void(*fn)(void*),const char*,int,void*arg,int,void*){
  if(failTask)return 0;
  std::thread(fn,arg).detach();return 1;
@@ -53,10 +53,16 @@ inline size_t xStreamBufferReceive(Buffer*b,void*p,size_t len,int wait){
 }
 inline void vStreamBufferDelete(Buffer*b){--liveBuffers;delete b;}
 enum {WIFI_OFF,WIFI_STA,WIFI_AUTH_OPEN,WIFI_AUTH_WPA2_PSK,WIFI_AUTH_WPA_WPA2_PSK,WIFI_AUTH_WPA3_PSK,WIFI_AUTH_WPA2_WPA3_PSK,WL_CONNECT_FAILED,WIFI_SCAN_FAILED=-2};
+struct MockAddr{
+ string value;
+ string toString() const {return value;}
+};
 struct MockWiFi{
  string current;
+ string ip="127.0.0.1",mask="255.255.255.0",gw="127.0.0.1";
  int channel(){return 6;}
- MockWiFi &gatewayIP(){return *this;}
+ MockAddr gatewayIP() const {return {gw};}
+ MockAddr subnetMask() const {return {mask};}
  string SSID(){return current;}
  bool on=false,sleep=true;
  void setSleep(bool enabled){sleep=enabled;}
@@ -82,8 +88,8 @@ struct MockWiFi{
  }
  bool isConnected(){return on;}
  int status(){return 0;}
- MockWiFi &localIP(){return *this;}
- string toString(){return "127.0.0.1";}
+ MockAddr localIP() const {return {ip};}
+ string toString() const {return ip;}
  int RSSI(int){return -34;}
 };
 inline MockWiFi WiFi;

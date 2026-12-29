@@ -31,6 +31,8 @@ static CT::Operation scriptOp,fileOp;
 static CT::Objects::Editor *editor;
 static CT::Objects::FileTask *fileTask;
 static CT::Shell::RedirectSink *redirSink=nullptr;
+template<class T> static T *workspace();
+template<class T> static void release(T *&p);
 static int lastFgSlot=-1;
 static CT::History::Mode historyMode=CT::History::Mode::Vi;
 static void abortLocal();
@@ -324,6 +326,7 @@ static CT::History::Target historyTarget{};
 static Page historyReturn=Home,rebootReturn=Home;
 static void go(Page p);
 static void enterStandby(Page ret){
+  if(redirSink)release(redirSink);
   if(ret==Forget)ret=deleteReturn;
   if(ret==SdDeleteConfirm)ret=sdDeleteReturn;
   if(ret==HistoryConfirm)ret=historyReturn;
@@ -388,6 +391,7 @@ static void emitPcPinPrompt(){
   }
 }
 static void startPinLock(Page target){
+  if(redirSink)release(redirSink);
   pcFeedback.clear();
   if(target==Forget)target=deleteReturn;
   if(target==SdDeleteConfirm)target=sdDeleteReturn;
@@ -1501,7 +1505,7 @@ static void pagerRowText(int rowIdx){
 static void closeShellPager(){
   if(shellPager.lessDoc){
     auto *doc=static_cast<CT::ShellV23::LessDoc*>(shellPager.lessDoc);
-    doc->~LessDoc();Profiles::wipe(doc,sizeof(CT::ShellV23::LessDoc));free(doc);
+    release(doc);
   }
   shellPager.reset();
 }
@@ -1703,17 +1707,21 @@ static void leaveSd(){
   redraw=true;
 }
 template<class T> static T *workspace(){
-#ifdef ARDUINO_ARCH_ESP32
   if(ESP.getFreePsram()<256*1024+sizeof(T))return nullptr;
+#ifdef ARDUINO_ARCH_ESP32
   void *p=ps_malloc(sizeof(T));
 #else
   void *p=malloc(sizeof(T));
+  if(p)++liveWorkspaces;
 #endif
   return p?new(p) T():nullptr;
 }
 template<class T> static void release(T *&p){
   if(!p)return;
   p->~T();Profiles::wipe(p,sizeof(T));free(p);p=nullptr;
+#ifndef ARDUINO_ARCH_ESP32
+  --liveWorkspaces;
+#endif
 }
 static void resetCompletion(){
   release(candidates);tabPending=false;
@@ -2186,7 +2194,10 @@ static Result runLsV23(const char *args){
     else shellDataWriteLn("../");
     for(size_t i=0;i<cnt;++i)
       emitEntry(sdEntries[i].isDir,sdEntries[i].isDir?-1:int32_t(sdEntries[i].size),sdEntries[i].name);
-    if(trunc)shellDataWriteLn(CT_TEXT(SdTruncated));
+    if(trunc){
+      if(redirSink)return {Status::Failed,CT_TEXT(SdTruncated)};
+      shellWriteLn(CT_TEXT(SdTruncated));
+    }
     shellPrinted=true;return {};
   }
   if(src.kind==K::Connections){
@@ -2335,7 +2346,7 @@ static Result runCatV23(const char *args){
       auto st=S::statPath(rel,isDir,fsz);
       if(st!=S::Error::Ok){release(cs);return O::result(st);}
       if(isDir){release(cs);return O::result(S::Error::NotFile);}
-      if(totalBytes+fsz>65536){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
+      if(fsz>65536 || totalBytes>65536-fsz){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
       uint32_t gen=S::generation;
       size_t off=0;
       while(off<fsz){
@@ -2349,10 +2360,10 @@ static Result runCatV23(const char *args){
         size_t i=0,out=0;
         while(i<got){
           int k=O::utf8(cs->raw+i,got-i);
-          if(!k && off+got<fsz)break;
+          if(!k && i>0 && off+got<fsz)break;
           if(k<=0){release(cs);return {Status::Invalid,CT_TEXT(EdText)};}
           if(cs->raw[i]=='\r'){
-            if(i+1==got && off+got<fsz)break;
+            if(i+1==got && i>0 && off+got<fsz)break;
             if(i+1<got && cs->raw[i+1]=='\n'){++i;continue;}
           }
           memcpy(cs->norm+out,cs->raw+i,size_t(k));
@@ -2367,9 +2378,10 @@ static Result runCatV23(const char *args){
       size_t vlen=0;
       Result vr=CT::ShellV23::readPublicVirtual(t,O::trailing(cs->paths[fi]),cs->raw,sizeof cs->raw,vlen);
       if(!vr.ok()){release(cs);return vr;}
-      if(totalBytes+vlen>65536){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
+      if(vlen>65536 || totalBytes>65536-vlen){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
       emitText(cs->raw,vlen);
       totalBytes+=vlen;
+      if(redirSink && redirSink->overflow){release(cs);return {Status::Denied,CT_TEXT(RedirectLimit)};}
     }else{
       release(cs);return O::result(S::Error::NotFile);
     }
@@ -2681,10 +2693,10 @@ static Result runLessV23(const char *args){
       size_t i=0;
       while(i<got){
         int k=O::utf8(chunk+i,got-i);
-        if(!k && off+got<sz)break;
+        if(!k && i>0 && off+got<sz)break;
         if(k<=0){release(doc);return {Status::Invalid,CT_TEXT(EdText)};}
         if(chunk[i]=='\r'){
-          if(i+1==got && off+got<sz)break;
+          if(i+1==got && i>0 && off+got<sz)break;
           if(i+1<got && chunk[i+1]=='\n'){++i;continue;}
         }
         if(out+size_t(k)>=sizeof doc->text){release(doc);return {Status::Denied,CT_TEXT(CatLimit)};}
@@ -2781,10 +2793,10 @@ static Result runHeadTailV23(bool isTail,const char *args){
       size_t i=0;
       while(i<got){
         int k=O::utf8(rawBuf+i,got-i);
-        if(!k && off+got<sz)break;
+        if(!k && i>0 && off+got<sz)break;
         if(k<=0)return {Status::Invalid,CT_TEXT(EdText)};
         if(rawBuf[i]=='\r'){
-          if(i+1==got && off+got<sz)break;
+          if(i+1==got && i>0 && off+got<sz)break;
           if(i+1<got && rawBuf[i+1]=='\n'){++i;continue;}
         }
         endedLf=(rawBuf[i]=='\n');
@@ -2811,10 +2823,10 @@ static Result runHeadTailV23(bool isTail,const char *args){
     while(i<got){
       if(!isTail && printedLines>=size_t(lines))break;
       int k=O::utf8(rawBuf+i,got-i);
-      if(!k && off+got<sz)break;
+      if(!k && i>0 && off+got<sz)break;
       if(k<=0)return {Status::Invalid,CT_TEXT(EdText)};
       if(rawBuf[i]=='\r'){
-        if(i+1==got && off+got<sz)break;
+        if(i+1==got && i>0 && off+got<sz)break;
         if(i+1<got && rawBuf[i+1]=='\n'){++i;continue;}
       }
       bool emit=(curLine>=skipLines && (isTail || printedLines<size_t(lines)));
@@ -2980,17 +2992,11 @@ static Result runIpV23(){
   char line[80];
   snprintf(line,sizeof line,"wlan0: UP (%s)",Net::ssid);
   shellDataWriteLn(line);
-#ifdef ARDUINO_ARCH_ESP32
   snprintf(line,sizeof line,"inet %s mask %s",
            WiFi.localIP().toString().c_str(),WiFi.subnetMask().toString().c_str());
   shellDataWriteLn(line);
   snprintf(line,sizeof line,"gw %s",WiFi.gatewayIP().toString().c_str());
   shellDataWriteLn(line);
-#else
-  snprintf(line,sizeof line,"inet %s mask 255.255.255.0",WiFi.localIP().toString().c_str());
-  shellDataWriteLn(line);
-  shellDataWriteLn("gw 192.168.1.1");
-#endif
   shellPrinted=true;
   return {};
 }
@@ -3866,9 +3872,12 @@ Result execShellLine(const char *raw){
   Result r=CT::commands.parse(cmdBuf,context(),CT::Origin::Shell);
   shellActive=false;
   if(redirSink){
-    if(r.ok() && !shellPrinted && r.message && *r.message){
+    if(r.ok() && redirSink->overflow){
+      r={Status::Denied,CT_TEXT(RedirectLimit)};
+    }else if(r.ok() && !shellPrinted && r.message && *r.message){
       redirSink->writeLn(r.message);
       shellPrinted=true;
+      if(redirSink->overflow)r={Status::Denied,CT_TEXT(RedirectLimit)};
     }
     if(r.ok()){
       bool needConfirm=false;
@@ -5402,7 +5411,11 @@ void poll(){
     }
   }else if(page==Network && event==Net::Lost)go(Wireless);
   if(redirSink && redirSink->awaitingConfirm &&
-     (context().locked || (redirSink->target.kind==K::Sd && S::generation!=redirSink->expectedGen))){
+     (context().locked ||
+      (redirSink->target.kind==K::Sd &&
+       (S::generation!=redirSink->expectedGen || S::cardSerial()!=redirSink->expectedSerial)) ||
+      (redirSink->target.kind==K::Connections &&
+       (anySshActive() || T::revision!=redirSink->expectedRev)))){
     release(redirSink);
     if(page==LocalShellPage){shellWriteLn(CT_TEXT(RedirectCancelled));shellPrompt();}
   }

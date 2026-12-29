@@ -1,8 +1,8 @@
 # CyberTerm 版本演进记录（Changelog）
 
-> **[V2.2（当前源码与标签 `V2.2`）](V2.2详细设计.md)**　已完成 Vi/Shell 严格入口分离、Shell 双端同步输出与终端 `man` 分页器、`passwd`、`clear`/`cls`、`exit`、`ls [path]`、`CTH2` 模式隔离历史及遗留 `ct`/`sd`/`sdrm` 封禁，并经维护者双板实机验证。`build/` 最新已归档双板正式镜像仍为 **[V2.1](V2.1.md)**（Mono 黑白板与 4.2C 三色板共用源码、独立编译与验收，三色屏未接入触控）；V2.2 正式镜像对另按干净提交成对归档至[资源表](../build/README.md)。
+> **[V2.3（当前版本）](V2.3详细设计.md)**　已完成 Semantic Exploration（语义探索与实践）：对象跨域 `cp` 与 `CT-CONNECTION 1` 公开文本编解码、Local Shell 单尾部 `>`/`>>` 重定向（含覆盖确认与 64 KiB/1 MiB 限额）、18 项已有命令增强与 10 个新增 Shell 命令（`tree`/`less`/`head`/`tail`/`df`/`free`/`uptime`/`date`/`sha256sum`/`ip`），以及第二轮边界溢出/TOCTOU/PSRAM/PC 一致性审查修复。已按维护者授权成对归档 Mono 与 4.2C 双板镜像至[资源表](../build/README.md)（当前完成 L1/L2 与 4 种 Feature ESP32-S3 构建审计，Windows 回归与双板实机验收按 [测试验收与证据分级](quality/测试验收与证据分级.md) 持续跟踪）。
 
-> 从 V1.9.5 升级请先读 [用户操作指南](独立联网终端.md)。V2.1 纳入了 [V1.9.7](V1.9.7.md) 的统一 VFS 目录、温湿度/系统节点、Tab 补全、双语手册与待机切源/重启复核修复；V2.2 在此基础上进一步完成交互体系精炼。
+> 从 V1.9.5 升级请先读 [用户操作指南](独立联网终端.md)。V2.1 纳入了 [V1.9.7](V1.9.7.md) 的统一 VFS 目录、温湿度/系统节点、Tab 补全、双语手册与待机切源/重启复核修复；V2.2 完成 Vi/Shell 交互体系精炼；V2.3 在此基础上构建对象双向语义与重定向闭环。
 
 V0.5 至 V1.9.5 的历史固件仅用于黑白板。[历史版本详细设计与计划](history/README.md)按当时的硬件和配置阅读。
 
@@ -26,8 +26,18 @@ V0.5 至 V1.9.5 的历史固件仅用于黑白板。[历史版本详细设计与
 | [V1.9.4](../build/CyberTerm-V1.9.4.bin) | 2026-12-27 | 已发布 | 2,116,480 B (`67.28%`)（最小 2,108,176 B / 最大 2,127,248 B） | 121,232 B（最小 120,792 B / 最大 123,512 B） | 静态 Feature 裁剪框架、Vim 风格 `:version`、`ssh-keygen`/`ssh-copy-id`、SSH 阶段诊断、L2 `ping` 与 L3 `scp`（SFTP v3） |
 | [V1.9.5](../build/CyberTerm-V1.9.5.bin) | 2026-12-27 | 已发布 | 2,138,304 B (`67.97%`)（最小 2,129,952 B / 最大 2,151,392 B） | 121,008 B（最小 120,568 B / 最大 123,488 B） | CT/SD 对象操作闭环（`touch`/`cat`/`cp`/`ed`）、带点别名、临时 SSH、静默反馈与 PC 人工模式、SCP 1 MiB 边界、100 条 PSRAM/SD 命令历史与 `history -c` |
 | [V1.9.6](V1.9.6详细设计.md) | 2026-12-27 | 知识治理里程碑 | 同 V1.9.5（零代码/镜像变动） | 同 V1.9.5 | 全仓库非代码资产盘点与知识精炼、仓库结构与文件归属规范、中期路线图（止于 V3.0）与独立创意池、三层工程知识与跨智能体验证 |
-| [V2.1](V2.1.md) | 2026-12-29 | **已归档正式版（`build/`）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | 同源双目标（Mono + 4.2C），独立驱动、构建与直连校验，纳入 V1.9.7 统一 VFS、Tab 与 `man` |
-| [V2.2](V2.2详细设计.md) | 2026-12-29 | **当前源码与标签 `V2.2`（已验证）** | 待成对归档至 `build/` | 见构建清单 | Vi/Shell 严格入口分离、Shell 双端同步与终端 `man` 分页器、`passwd`、`clear`/`cls`、`exit`、`ls [path]`、`CTH2` 模式隔离历史与 `ct`/`sd`/`sdrm` 封禁 |
+| [V2.1](V2.1.md) | 2026-12-29 | 已归档正式版 | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | 同源双目标（Mono + 4.2C），独立驱动、构建与直连校验，纳入 V1.9.7 统一 VFS、Tab 与 `man` |
+| [V2.2](V2.2详细设计.md) | 2026-12-29 | 标签 `V2.2`（已验证） | 仅源码与标签 | — | Vi/Shell 严格入口分离、Shell 双端同步与终端 `man` 分页器、`passwd`、`clear`/`cls`、`exit`、`ls [path]`、`CTH2` 模式隔离历史与 `ct`/`sd`/`sdrm` 封禁 |
+| [V2.3](V2.3详细设计.md) | 2026-12-29 | **当前归档版（`build/`，待补实机留证）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | Semantic Exploration：对象跨域 `cp`、`CT-CONNECTION 1` 公开编解码、单尾部 `>`/`>>` 重定向、18 项已有命令增强与 10 个新增 Shell 命令 |
+
+---
+
+## V2.3（2026-12-29 · Semantic Exploration）
+
+- **对象跨域 `cp` 与 `CT-CONNECTION 1` 编解码**：`/connections`、`/dev`、`/proc`、`/mnt/sd` 支持统一只读浏览与合法跨域导出/导入；同域 `cp` 保留密码与指纹信任，跨域导出仅写公开配置文本，跨域导入严格校验版本/字段/端口（含拒绝前导零）并清零密码与指纹。
+- **Local Shell 单尾部输出重定向（`>` / `>>`）**：在本地 Shell 层独立解析，不影响远端 SSH/TTY；支持 64 KiB 输出限额、1 MiB 追加限额、跨缓冲区 CRLF/UTF-8 规范化、临时文件写入与统一覆盖确认（含换卡/拔卡/树变更/PIN 锁/待机自动取消与原文件完整保留）。
+- **命令增强与 10 个新 Shell 命令**：增强 `ls -l/-a/-la`、`mkdir -p`、`cd`（无参与 `~` 统一至 `/connections`，保留 `cd -`）、`cat -n` 多文件、`fg` 记忆与 `history` 编号等 18 项交互；新增 `tree`、`less`、`head`、`tail`、`df`、`free`、`uptime`、`date`、`sha256sum`、`ip`（68 活跃主名、255×4 兼容矩阵、826 双语文案、529 非 ASCII 字形）。
+- **两轮工程验证**：L1 静态检查与 `release.py` 校验通过；Linux 主机 Mono 与 4.2C 5 变体命令回归均通过 **862/862**（含 `v23.edge` 溢出/故障/TOCTOU/PSRAM 泄漏测试与 `v23.pc` 双端一致测试）；ESP32-S3 四种 Feature 组合编译与 `nm` 符号裁剪审计通过；按维护者授权直接归档正式双板镜像，L3 Windows `SshTest` 与 L4/L5 真机验收继续在[证据分级表](quality/测试验收与证据分级.md)如实追踪。
 
 ---
 

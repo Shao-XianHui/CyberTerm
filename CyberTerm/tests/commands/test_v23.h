@@ -2,6 +2,7 @@
 #include "src/services/ConnectionCodec.h"
 #include "src/services/ShellRedirect.h"
 #include "src/services/ShellV23.h"
+#include <climits>
 
 static bool testV23(const string &name){
   namespace S=CT::Storage;
@@ -179,13 +180,24 @@ static bool testV23(const string &name){
 
   if(name=="ip"){
     CHECK(execCommand("ip").status==Status::Denied);
+    sdSetupHome();
     run("shell");
     CHECK(sh("ip extra").status==Status::Invalid);
     CHECK(sh("ip").ok() && shellScreenText().find(CT_TEXT(WifiNotConnected))!=string::npos);
     onlineWifi();
+    strlcpy(Net::ssid,"lab-wifi",sizeof Net::ssid);
+    WiFi.ip="10.20.30.40";
+    WiFi.mask="255.255.0.0";
+    WiFi.gw="10.20.0.1";
     CHECK(sh("ip").ok());
     string out=shellScreenText();
-    CHECK(out.find("wlan0: UP")!=string::npos && out.find("inet ")!=string::npos);
+    CHECK(out.find("wlan0: UP (lab-wifi)")!=string::npos);
+    CHECK(out.find("inet 10.20.30.40 mask 255.255.0.0")!=string::npos);
+    CHECK(out.find("gw 10.20.0.1")!=string::npos);
+    CHECK(sh("ip > /mnt/sd/ip.txt").ok());
+    CHECK(S::sim().files["ip.txt"]=="wlan0: UP (lab-wifi)\ninet 10.20.30.40 mask 255.255.0.0\ngw 10.20.0.1\n");
+    CHECK(liveWorkspaces==0);
+    WiFi.ip="127.0.0.1";WiFi.mask="255.255.255.0";WiFi.gw="127.0.0.1";
     CHECK(sh("exit").ok());
     return true;
   }
@@ -433,6 +445,327 @@ static bool testV23(const string &name){
       }
       CHECK(sh("exit").ok());
     }
+    CHECK(liveWorkspaces==0);
+    return true;
+  }
+
+  if(name=="v23.edge"){
+    auto hasTempFile=[](){
+      for(const auto &kv:S::sim().files){
+        if(kv.first.find(".ct.")!=string::npos)return true;
+      }
+      return false;
+    };
+    sdSetupHome();saveAccount("lab");
+    run("shell");
+
+    // 1. parseRangeInt overflow & super-long digits (unit + CLI).
+    {
+      int v=-1;
+      CHECK(!CT::ShellV23::parseRangeInt("99999999999999999999999999999",1,1000,v));
+      CHECK(!CT::ShellV23::parseRangeInt("2147483648",0,INT_MAX,v));
+      CHECK(CT::ShellV23::parseRangeInt("2147483647",0,INT_MAX,v) && v==INT_MAX);
+      CHECK(!CT::ShellV23::parseRangeInt("99999999999999999999999",0,INT_MAX,v));
+      CHECK(!CT::ShellV23::parseRangeInt("-1",0,10,v));
+      CHECK(!CT::ShellV23::parseRangeInt("12a",1,100,v));
+      CHECK(!CT::ShellV23::parseRangeInt("",1,100,v));
+      S::simPut("lines.txt","L1\nL2\n");
+      CHECK(sh("head -n 999999999999999999999 /mnt/sd/lines.txt").status==Status::Invalid);
+      CHECK(sh("tail -n 999999999999999999999 /mnt/sd/lines.txt").status==Status::Invalid);
+      CHECK(sh("tree -L 999999999999999999999 /connections").status==Status::Invalid);
+      CHECK(liveWorkspaces==0);
+    }
+
+    // 2. 64 KiB exact boundary & overflow (>64 KiB and cat -n expansion) preserve target file.
+    {
+      string exact64k(65536,'A');
+      string over64k(65537,'B');
+      S::sim().files["exact64k"]=exact64k;
+      S::sim().files["over64k"]=over64k;
+      S::simPut("keep.txt","ORIGINAL");
+      CHECK(sh("cat /mnt/sd/exact64k > /mnt/sd/out64k").ok());
+      CHECK(S::sim().files["out64k"]==exact64k);
+      CHECK(liveWorkspaces==0 && !hasTempFile());
+      CHECK(sh("cat /mnt/sd/over64k > /mnt/sd/keep.txt").status==Status::Denied);
+      CHECK(S::sim().files["keep.txt"]=="ORIGINAL" && liveWorkspaces==0 && !hasTempFile() && sh("pwd").ok());
+      // cat -n expands 10000 short lines (~20 KiB input -> ~100 KiB output > 64 KiB): must abort & preserve keep.txt!
+      string manyLines;
+      for(int i=0;i<10000;++i)manyLines+="x\n";
+      S::sim().files["manylines"]=manyLines;
+      CHECK(sh("cat -n /mnt/sd/manylines > /mnt/sd/keep.txt").status==Status::Denied);
+      CHECK(S::sim().files["keep.txt"]=="ORIGINAL" && liveWorkspaces==0 && !hasTempFile() && sh("pwd").ok());
+    }
+
+    // 3. Append (>>) 1 MiB exact boundary, +1 overflow, and I/O / diskFull / card removal failure preservation.
+    {
+      string base(1048570,'M');
+      S::sim().files["app_ok"]=base;
+      S::sim().files["app_over"]=base;
+      S::simPut("six","123456");
+      S::simPut("seven","1234567");
+      CHECK(sh("cat /mnt/sd/six >> /mnt/sd/app_ok").ok());
+      CHECK(S::sim().files["app_ok"].size()==1048576);
+      CHECK(S::sim().files["app_ok"].compare(0,1048570,base)==0);
+      CHECK(S::sim().files["app_ok"].substr(1048570)=="123456");
+      CHECK(liveWorkspaces==0 && !hasTempFile());
+      CHECK(sh("cat /mnt/sd/seven >> /mnt/sd/app_over").status==Status::Denied);
+      CHECK(S::sim().files["app_over"]==base && liveWorkspaces==0 && !hasTempFile());
+
+      // Append failure paths must preserve original file completely and leak no temp files.
+      S::simPut("app_safe","KEEP_ME\n");
+      S::sim().diskFull=true;
+      CHECK(!sh("cat /mnt/sd/six >> /mnt/sd/app_safe").ok());
+      S::sim().diskFull=false;
+      CHECK(S::sim().files["app_safe"]=="KEEP_ME\n" && !hasTempFile() && liveWorkspaces==0);
+
+      S::sim().ioError=true;
+      CHECK(!sh("cat /mnt/sd/six >> /mnt/sd/app_safe").ok());
+      S::sim().ioError=false;
+      CHECK(S::sim().files["app_safe"]=="KEEP_ME\n" && !hasTempFile() && liveWorkspaces==0);
+
+      S::sim().failCommit=true;
+      CHECK(!sh("cat /mnt/sd/six >> /mnt/sd/app_safe").ok());
+      S::sim().failCommit=false;
+      CHECK(S::sim().files["app_safe"]=="KEEP_ME\n" && !hasTempFile() && liveWorkspaces==0);
+
+      S::sim().inserted=false;S::unmount();
+      CHECK(!sh("pwd >> /mnt/sd/app_safe").ok());
+      S::sim().inserted=true;
+      CHECK(S::sim().files["app_safe"]=="KEEP_ME\n" && !hasTempFile() && liveWorkspaces==0);
+    }
+
+    // 4. Cross-buffer UTF-8 & CRLF boundaries (256-byte and 512-byte chunk boundaries).
+    {
+      // 254 'a' + 3-byte UTF-8 "中" (bytes 254..256) + 254 'b' + "\r\n" (bytes 511..512) + "end\n"
+      string cross=string(254,'a')+"\xE4\xB8\xAD"+string(254,'b')+"\r\nend\n";
+      string expectNorm=string(254,'a')+"\xE4\xB8\xAD"+string(254,'b')+"\nend\n";
+      S::sim().files["cross.txt"]=cross;
+      CHECK(sh("cat /mnt/sd/cross.txt > /mnt/sd/cross_out.txt").ok());
+      CHECK(S::sim().files["cross_out.txt"]==expectNorm);
+      CHECK(sh("cat -n /mnt/sd/cross.txt > /mnt/sd/cross_n.txt").ok());
+      CHECK(S::sim().files["cross_n.txt"]=="     1  "+string(254,'a')+"\xE4\xB8\xAD"+string(254,'b')+"\n     2  end\n");
+      CHECK(sh("head -n 1 /mnt/sd/cross.txt > /mnt/sd/cross_h.txt").ok());
+      CHECK(S::sim().files["cross_h.txt"]==string(254,'a')+"\xE4\xB8\xAD"+string(254,'b')+"\n");
+      CHECK(sh("tail -n 1 /mnt/sd/cross.txt > /mnt/sd/cross_t.txt").ok());
+      CHECK(S::sim().files["cross_t.txt"]=="end\n");
+      CHECK(sh("less /mnt/sd/cross.txt").ok() && shellPager.active());
+      key(20,0,'q');CHECK(!shellPager.active() && liveWorkspaces==0);
+
+      // Invalid UTF-8 straddling byte 255 rejected without touching redirect target.
+      S::sim().files["badutf8.txt"]=string(255,'x')+"\xE4\xB8Z";
+      CHECK(sh("cat /mnt/sd/badutf8.txt > /mnt/sd/badutf8_out.txt").status==Status::Invalid);
+      CHECK(!S::sim().files.count("badutf8_out.txt") && liveWorkspaces==0);
+
+      // Direct RedirectSink::writeRaw cross-chunk CRLF normalization test.
+      auto *sink=new CT::Shell::RedirectSink{};
+      CHECK(sink->writeRaw("abc\r",4));
+      CHECK(sink->writeRaw("\ndef\r",5));
+      CHECK(sink->writeRaw("X\r",2));
+      CHECK(sink->flushPending());
+      CHECK(string(sink->data,sink->used)=="abc\ndef\rX\r");
+      delete sink;
+    }
+
+    // 5. ls >64 entries truncation under redirection: must NOT write SdTruncated into file.
+    {
+      S::simPut("ls_keep.txt","INTACT");
+      for(int i=0;i<70;++i)S::simPut(("bigdir/f"+std::to_string(i)).c_str(),"x");
+      CHECK(sh("ls /mnt/sd/bigdir > /mnt/sd/ls_keep.txt").status==Status::Failed);
+      CHECK(S::sim().files["ls_keep.txt"]=="INTACT" && liveWorkspaces==0 && sh("pwd").ok());
+    }
+
+    // 6. Overwrite confirmation TOCTOU: card swap, card removal, PIN lock, standby, tree change.
+    {
+      S::simPut("ov.txt","V1");
+      // Card swap during confirm.
+      CHECK(sh("uname > /mnt/sd/ov.txt").status==Status::Confirm && liveWorkspaces==1);
+      ++S::sim().serial;S::unmount();
+      poll();
+      CHECK(liveWorkspaces==0 && sh("pwd").ok() && S::sim().files["ov.txt"]=="V1");
+
+      // Card removal during confirm.
+      CHECK(sh("uname > /mnt/sd/ov.txt").status==Status::Confirm && liveWorkspaces==1);
+      S::sim().inserted=false;S::unmount();
+      poll();
+      CHECK(liveWorkspaces==0);
+      S::sim().inserted=true;
+      CHECK(sh("pwd").ok() && S::sim().files["ov.txt"]=="V1");
+
+      // PIN lock (triggered by PC attach when PIN is set) during confirm releases redirSink immediately.
+      CHECK(Profiles::savePin("4821"));
+      CHECK(sh("uname > /mnt/sd/ov.txt").status==Status::Confirm && liveWorkspaces==1);
+      CHECK(setPcMode(true));
+      CHECK(page==PinUnlock && liveWorkspaces==0);
+      drainPc();
+      for(char c:string("4821"))key(0,0,c);
+      key(40,0,0);
+      drainPc();
+      CHECK(setPcMode(false));
+      CHECK(page==LocalShellPage && sh("pwd").ok() && S::sim().files["ov.txt"]=="V1");
+
+      // Idle standby during confirm releases redirSink immediately.
+      CHECK(sh("uname > /mnt/sd/ov.txt").status==Status::Confirm && liveWorkspaces==1);
+      fakeTime+=600000;
+      poll();
+      CHECK(page==StandbyPage && liveWorkspaces==0);
+      key(0,0,' '); // wake -> PIN unlock because PIN is set
+      if(page==PinUnlock){for(char c:string("4821"))key(0,0,c);key(40,0,0);}
+      CHECK(page==LocalShellPage && sh("pwd").ok() && S::sim().files["ov.txt"]=="V1");
+      CHECK(Profiles::clearPin());
+
+      // Connection overwrite confirm cancelled when Tree revision mutates.
+      S::simPut("newlab.conf","CT-CONNECTION 1\nhost=h2.local\nport=22\nuser=u2\nauth=password\n");
+      CHECK(sh("cat /mnt/sd/newlab.conf > /connections/lab").status==Status::Confirm && liveWorkspaces==1);
+      ++T::revision;
+      poll();
+      CHECK(liveWorkspaces==0 && sh("pwd").ok());
+      Profiles::Login orig{};CHECK(Profiles::ssh.read(Profiles::accountByAlias("lab"),orig));
+      CHECK(!strcmp(orig.host,"lab.local") && !strcmp(orig.password,"test-only"));
+    }
+
+    // 7. makeDirP diskFull rollback & writeNewSdFromMem failCommit temp cleanup.
+    {
+      S::sim().diskFull=true;
+      CHECK(!sh("mkdir -p /mnt/sd/d1/d2/d3").ok());
+      S::sim().diskFull=false;
+      CHECK(!S::sim().dirs.count("d1/d2/d3"));
+
+      S::sim().failCommit=true;
+      CHECK(!sh("cp /connections/lab /mnt/sd/failnew.conf").ok());
+      S::sim().failCommit=false;
+      CHECK(!S::sim().files.count("failnew.conf") && !hasTempFile() && liveWorkspaces==0);
+    }
+
+    // 8. Connection import strict edge cases, NVS write failure rollback, and NVS full (16 accounts).
+    {
+      int before=Profiles::ssh.count;
+      string longHost="CT-CONNECTION 1\nhost="+string(97,'a')+"\nport=22\nuser=u\nauth=password\n";
+      string longUser="CT-CONNECTION 1\nhost=a\nport=22\nuser="+string(49,'u')+"\nauth=password\n";
+      string over1k="CT-CONNECTION 1\nhost=a\nport=22\nuser=u\nauth=password\n"+string(1024,' ');
+      for(const string &bad:{
+        string("CT-CONNECTION 1\nhost=a\nport=022\nuser=u\nauth=password\n"),
+        string("CT-CONNECTION 1\nhost=a\nhost=b\nport=22\nuser=u\nauth=password\n"),
+        string("CT-CONNECTION 1\nhost=a\nport=22\nuser=u\nauth=password\nfoo=bar\n"),
+        longHost,longUser,over1k
+      }){
+        S::sim().files["bad2.conf"]=bad;
+        CHECK(!sh("cp /mnt/sd/bad2.conf /connections/badx").ok());
+        CHECK(Profiles::ssh.count==before && T::resolve(0,"badx")==T::Missing);
+      }
+      // Valid CRLF and valid no-trailing-LF both import cleanly.
+      S::simPut("crlf.conf","CT-CONNECTION 1\r\nhost=crlf.local\r\nport=2200\r\nuser=u1\r\nauth=password\r\n");
+      CHECK(sh("cp /mnt/sd/crlf.conf /connections/imp_crlf").ok());
+      S::simPut("nolf.conf","CT-CONNECTION 1\nhost=nolf.local\nport=2201\nuser=u2\nauth=key");
+      CHECK(sh("cp /mnt/sd/nolf.conf /connections/imp_nolf").ok());
+
+      // NVS write failure must leave zero partial records and zero orphan tree nodes.
+      before=Profiles::ssh.count;
+      Profiles::db.failWrite=true;
+      CHECK(!sh("cp /mnt/sd/crlf.conf /connections/nvs_fail1").ok());
+      CHECK(!sh("cat /mnt/sd/crlf.conf > /connections/nvs_fail2").ok());
+      Profiles::db.failWrite=false;
+      CHECK(Profiles::ssh.count==before);
+      CHECK(T::resolve(0,"nvs_fail1")==T::Missing && T::resolve(0,"nvs_fail2")==T::Missing);
+      CHECK(liveWorkspaces==0);
+
+      // Fill up to 16 accounts and verify 17th import via cp and > both fail cleanly.
+      for(int k=Profiles::ssh.count;k<16;++k){
+        string nm="slot"+std::to_string(k);
+        CHECK(sh(("cp /mnt/sd/crlf.conf /connections/"+nm).c_str()).ok());
+      }
+      CHECK(Profiles::ssh.count==16);
+      CHECK(!sh("cp /mnt/sd/crlf.conf /connections/over_cp").ok());
+      CHECK(!sh("cat /mnt/sd/crlf.conf > /connections/over_redir").ok());
+      CHECK(Profiles::ssh.count==16);
+      CHECK(T::resolve(0,"over_cp")==T::Missing && T::resolve(0,"over_redir")==T::Missing);
+      CHECK(liveWorkspaces==0);
+    }
+
+    // 9. Low PSRAM OOM paths fail cleanly without workspace leaks or file corruption.
+    {
+      S::simPut("oom_keep.txt","SAFE");
+      ESP.freePsram=0;
+      CHECK(sh("cat /mnt/sd/oom_keep.txt").status==Status::Failed);
+      CHECK(sh("tree /connections").status==Status::Failed);
+      CHECK(sh("less /mnt/sd/oom_keep.txt").status==Status::Failed && !shellPager.active());
+      CHECK(sh("pwd > /mnt/sd/oom_keep.txt").status==Status::Failed);
+      ESP.freePsram=8000000;
+      CHECK(S::sim().files["oom_keep.txt"]=="SAFE" && liveWorkspaces==0 && sh("pwd").ok());
+    }
+
+    CHECK(sh("exit").ok());
+    CHECK(liveWorkspaces==0);
+    return true;
+  }
+
+  if(name=="v23.pc"){
+    sdSetupHome();onlineWifi();saveAccount("lab");
+    WiFi.ip="10.0.1.5";WiFi.mask="255.255.255.0";WiFi.gw="10.0.1.1";
+    S::simPut("pc_ov.txt","BEFORE");
+    CHECK(setPcMode(true));
+    SerialKeys sk;
+    run("shell");drainPc();
+
+    // Device screen & PC human terminal consistency for ip, free, cat.
+    feedPc(sk,"ip\r");
+    string pcIp=drainPc(),devIp=shellScreenText();
+    CHECK(pcIp.find("wlan0: UP")!=string::npos && devIp.find("wlan0: UP")!=string::npos);
+    CHECK(pcIp.find("inet 10.0.1.5 mask 255.255.255.0")!=string::npos && devIp.find("inet 10.0.1.5 mask 255.255.255.0")!=string::npos);
+    CHECK(pcIp.find("gw 10.0.1.1")!=string::npos && devIp.find("gw 10.0.1.1")!=string::npos);
+
+    feedPc(sk,"free\r");
+    string pcFree=drainPc(),devFree=shellScreenText();
+    CHECK(pcFree.find("RAM")!=string::npos && pcFree.find("PSRAM")!=string::npos);
+    CHECK(devFree.find("RAM")!=string::npos && devFree.find("PSRAM")!=string::npos);
+
+    feedPc(sk,"cat /connections/lab\r");
+    string pcCat=drainPc(),devCat=shellScreenText();
+    CHECK(pcCat.find("CT-CONNECTION 1")!=string::npos && pcCat.find("host=lab.local")!=string::npos);
+    CHECK(pcCat.find("test-only")==string::npos && devCat.find("test-only")==string::npos);
+
+    // Overwrite confirmation over PC human terminal: cancel preserves, confirm writes exact bytes.
+    feedPc(sk,"uname > /mnt/sd/pc_ov.txt\r");
+    string pcAsk=drainPc();
+    CHECK(liveWorkspaces==1 && sh("pwd").status==Status::Busy && pcAsk.find(CT_TEXT(RedirectOverwriteSd))!=string::npos);
+    feedPc(sk,"n");
+    drainPc();
+    CHECK(liveWorkspaces==0 && sh("pwd").ok() && S::sim().files["pc_ov.txt"]=="BEFORE");
+
+    feedPc(sk,"uname > /mnt/sd/pc_ov.txt\r");
+    drainPc();
+    CHECK(liveWorkspaces==1 && sh("pwd").status==Status::Busy);
+    feedPc(sk,"y");
+    string pcDone=drainPc();
+    CHECK(liveWorkspaces==0 && S::sim().files["pc_ov.txt"]=="CyberTerm\n");
+    CHECK(pcDone.find("ct:/> ")!=string::npos);
+
+    // less pager over PC human terminal exits cleanly on q.
+    feedPc(sk,"less /connections/lab\r");
+    drainPc();
+    CHECK(shellPager.active());
+    feedPc(sk,"q");
+    drainPc();
+    CHECK(!shellPager.active() && page==LocalShellPage && liveWorkspaces==0);
+
+    // Bilingual help consistency on PC (full stream) & device (visible viewport, no Vi-only leak).
+    for(auto locale:{"language en_US","language zh_CN"}){
+      feedPc(sk,"exit\r");drainPc();
+      run(locale);run("shell");drainPc();
+      feedPc(sk,"help\r");
+      string pcH=drainPc(),devH=shellScreenText();
+      for(auto cmd:{"tree","less","head","tail","df","free","uptime","date","sha256sum","ip"}){
+        CHECK(pcH.find(cmd)!=string::npos);
+      }
+      CHECK(devH.find("clear")!=string::npos && devH.find("exit")!=string::npos &&
+            devH.find("Shift+PgUp")!=string::npos && devH.find("ssh")!=string::npos && devH.find("ip")!=string::npos);
+      CHECK(pcH.find(CT_TEXT(HelpCatSessions))!=string::npos && pcH.find(CT_TEXT(ClearExitCtrlCShiftPgup))!=string::npos);
+      CHECK(pcH.find(":accounts")==string::npos && devH.find(":accounts")==string::npos);
+    }
+
+    feedPc(sk,"exit\r");drainPc();
+    CHECK(setPcMode(false));
+    WiFi.ip="127.0.0.1";WiFi.mask="255.255.255.0";WiFi.gw="127.0.0.1";
+    CHECK(liveWorkspaces==0);
     return true;
   }
 

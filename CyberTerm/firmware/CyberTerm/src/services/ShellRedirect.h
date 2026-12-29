@@ -101,27 +101,50 @@ struct RedirectSink {
   char data[MaxBytes]{};
   size_t used = 0;
   bool overflow = false;
+  bool pendingCr = false;
   bool append = false;
   bool awaitingConfirm = false;
   Vfs::Target target{};
   Vfs::Path displayPath{};
   // Identity snapshots taken before overwrite confirmation.
   uint32_t expectedGen = 0;
+  uint32_t expectedSerial = 0;
   uint64_t expectedStamp = 0;
   size_t expectedSize = 0;
   uint32_t expectedRev = 0;
   int expectedId = Tree::Missing;
   char ioBuf[2048]{};
 
+  bool pushByte(char c) {
+    if (used >= MaxBytes) {
+      overflow = true;
+      return false;
+    }
+    data[used++] = c;
+    return true;
+  }
+  bool flushPending() {
+    if (!pendingCr) return !overflow;
+    pendingCr = false;
+    return pushByte('\r');
+  }
   bool writeRaw(const char *s, size_t n) {
     if (overflow) return false;
     for (size_t i = 0; i < n; ++i) {
-      if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') continue;
-      if (used >= MaxBytes) {
-        overflow = true;
-        return false;
+      char c = s[i];
+      if (pendingCr) {
+        pendingCr = false;
+        if (c == '\n') {
+          if (!pushByte('\n')) return false;
+          continue;
+        }
+        if (!pushByte('\r')) return false;
       }
-      data[used++] = s[i];
+      if (c == '\r') {
+        pendingCr = true;
+        continue;
+      }
+      if (!pushByte(c)) return false;
     }
     return true;
   }
@@ -135,6 +158,7 @@ struct RedirectSink {
                 char (&recovery)[Storage::MaxPath]) {
     needConfirm = false;
     recovery[0] = 0;
+    flushPending();
     if (overflow) return {Status::Denied, CT_TEXT(RedirectLimit)};
 
     if (target.kind == Vfs::Kind::Connections) {
@@ -172,6 +196,7 @@ struct RedirectSink {
     auto m = Storage::ensureMounted();
     if (m != Storage::Error::Ok) return Objects::result(m);
     uint32_t gen = Storage::generation;
+    uint32_t serial = Storage::cardSerial();
 
     bool isDir = false;
     size_t existingSize = 0;
@@ -180,17 +205,19 @@ struct RedirectSink {
     if (st == Storage::Error::Ok) {
       if (isDir) return Objects::result(Storage::Error::NotFile);
       if (append) {
-        if (existingSize + used > MaxAppendTotal)
+        if (existingSize > MaxAppendTotal || used > MaxAppendTotal - existingSize)
           return {Status::Denied, CT_TEXT(RedirectLimit)};
       } else {
         if (!confirmed) {
           expectedGen = gen;
+          expectedSerial = serial;
           expectedStamp = stamp;
           expectedSize = existingSize;
           needConfirm = true;
           return {Status::Confirm, CT_TEXT(RedirectOverwriteSd)};
         }
-        if (gen != expectedGen || stamp != expectedStamp || existingSize != expectedSize)
+        if (gen != expectedGen || serial != expectedSerial ||
+            stamp != expectedStamp || existingSize != expectedSize)
           return {Status::Denied, CT_TEXT(TargetChangedRefreshAndRetry)};
       }
     } else if (st == Storage::Error::NotFound) {
@@ -239,7 +266,10 @@ struct RedirectSink {
       }
     }
     auto ce = Storage::closeWrite(ws, true);
-    if (ce != Storage::Error::Ok) return Objects::result(ce);
+    if (ce != Storage::Error::Ok) {
+      Storage::removePath(temp, gen);
+      return Objects::result(ce);
+    }
 
     if (st == Storage::Error::Ok) {
       auto re = Storage::replaceFile(temp, rel, gen, recovery);

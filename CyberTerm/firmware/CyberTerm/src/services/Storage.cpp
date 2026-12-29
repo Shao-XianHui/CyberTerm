@@ -1038,13 +1038,18 @@ Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
   }
   cur.clear();
   p = norm;
+  std::string created[16];
   while (*p) {
     const char *slash = strchr(p, '/');
     if (!cur.empty()) cur += '/';
     cur.append(p, slash ? size_t(slash - p) : strlen(p));
     if (!sSim.dirs.count(cur)) {
+      if (sSim.diskFull) {
+        for (int i = createdCount - 1; i >= 0; --i) sSim.dirs.erase(created[i]);
+        return Error::IoError;
+      }
       sSim.dirs.insert(cur);
-      ++createdCount;
+      created[createdCount++] = cur;
     }
     if (!slash) break;
     p = slash + 1;

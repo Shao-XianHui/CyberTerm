@@ -35,8 +35,8 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",
          "history.ram", "history.sd", "history.faults", "history.swap", "history.security",
          "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync", "v22.cd",
-         "v23.fs", "v23.cp", "v23.redir", "v23.text", "v23.sessions"]
-FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v23.redir", "v23.cp"]
+         "v23.fs", "v23.cp", "v23.redir", "v23.text", "v23.sessions", "v23.edge", "v23.pc"]
+FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v23.redir", "v23.cp", "v23.edge"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
