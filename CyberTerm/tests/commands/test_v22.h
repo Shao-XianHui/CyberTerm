@@ -416,6 +416,135 @@ static bool testV22(const string &name){
     return true;
   }
 
+  if(name=="v22.cd"){
+    auto pwd=[&](){return string(sh("pwd").message);};
+    // 1. Default Local Shell session starts at "/": bare cd returns to initial dir, cd - fails before any move.
+    run("shell");CHECK(page==LocalShellPage && pwd()=="/");
+    auto noPrev=sh("cd -");
+    CHECK(noPrev.status==Status::Failed && noPrev.message && !strcmp(noPrev.message,CT_TEXT(NoPreviousDir)));
+    CHECK(pwd()=="/");
+    auto bareAtInit=sh("cd");
+    CHECK(bareAtInit.ok() && !bareAtInit.message && pwd()=="/");
+    CHECK(sh("cd   ").ok() && pwd()=="/");
+    // Bare cd to the same directory must not pollute previous directory.
+    CHECK(sh("cd -").status==Status::Failed && pwd()=="/");
+
+    // 2. Normal cd <path>, empty cd back to initial dir, cd - toggle, and error preservation.
+    CHECK(sh("cd /connections").ok() && pwd()=="/connections");
+    CHECK(sh("mkdir work").ok() && sh("cd work").ok() && pwd()=="/connections/work");
+    CHECK(sh("cd").ok() && pwd()=="/");
+    CHECK(sh("cd -").ok() && pwd()=="/connections/work");
+    CHECK(sh("cd -").ok() && pwd()=="/");
+    // Invalid paths and extra args must fail cleanly without changing cwd or prevDir.
+    CHECK(sh("cd /missing").status==Status::Failed && pwd()=="/");
+    CHECK(sh("cd /proc/version").status==Status::Failed && pwd()=="/");
+    CHECK(sh("cd / /proc").status==Status::Invalid && pwd()=="/");
+    CHECK(sh("cd -").ok() && pwd()=="/connections/work");
+
+    // 3. cd ~ goes to /mnt/sd/cyberterm (fails cleanly without SD), literal "./-" works, stale prevDir fails cleanly.
+    CHECK(sh("cd ~").status==Status::Failed && pwd()=="/connections/work");
+    sdSetupHome();
+    S::simMkdir("-");
+    CHECK(sh("cd ~").ok() && pwd()=="/mnt/sd/cyberterm");
+    CHECK(sh("cd -").ok() && pwd()=="/connections/work");
+    CHECK(sh("cd /mnt/sd").ok() && pwd()=="/mnt/sd");
+    CHECK(sh("cd ./-").ok() && pwd()=="/mnt/sd/-");
+    CHECK(sh("cd -").ok() && pwd()=="/mnt/sd");
+    // Unmounting SD makes prevDir (/mnt/sd/-) unavailable: cd - must fail explicitly without silent switch.
+    CHECK(sh("cd /proc").ok() && pwd()=="/proc");
+    CHECK(sh("cd /mnt/sd/-").ok() && sh("cd /proc").ok());
+    S::sim().inserted=false;S::unmount();
+    CHECK(sh("cd -").status==Status::Failed && pwd()=="/proc");
+    CHECK(sh("cd").ok() && pwd()=="/");
+
+    // 4. Vi mode strictly rejects :cd variants without touching Local Shell directory state.
+    CHECK(sh("cd /connections/work").ok() && sh("exit").ok() && page==Home);
+    for(auto cmd:{"cd","cd /","cd -","cd ~"}){
+      CHECK(execCommand(cmd).status==Status::Denied);
+    }
+    run("shell");CHECK(pwd()=="/connections/work");
+
+    // 5. Multiple SSH sessions + disconnect/reconnect: raw passthrough preserved, zero cross-session pollution.
+    CHECK(sh("exit").ok());
+    onlineWifi();
+    saveAccount("s1","u1");saveAccount("s2","u2");
+    int i1=openFakeSsh("s1");
+    int i2=openFakeSsh("s2");
+    CHECK(page==Shell && fgSlot==i2);
+    int rid2=sshSlots[i2].sess.remoteId;
+    Remote::fakeSlots[rid2].tx.clear();
+    key(6,0,'c');key(7,0,'d');key(40,0,'\r');
+    poll();
+    string sent2(Remote::fakeSlots[rid2].tx.begin(),Remote::fakeSlots[rid2].tx.end());
+    CHECK(sent2=="cd\r");
+    run("b 1");CHECK(page==Shell && fgSlot==i1);
+    int rid1=sshSlots[i1].sess.remoteId;
+    Remote::fakeSlots[rid1].tx.clear();
+    key(6,0,'c');key(7,0,'d');key(44,0,' ');key(45,0,'-');key(40,0,'\r');
+    poll();
+    string sent1(Remote::fakeSlots[rid1].tx.begin(),Remote::fakeSlots[rid1].tx.end());
+    CHECK(sent1=="cd -\r");
+    // Disconnect and reconnect s1 -> Local Shell cwd/init/prev stay intact.
+    finishFakeSsh(i1);
+    int i1b=openFakeSsh("s1");
+    CHECK(sshSlots[i1b].sess.isLive() && sshSlots[i2].sess.isLive());
+    key(69,0,0);run("bg");CHECK(page==LocalShellPage);
+    CHECK(pwd()=="/connections/work");
+    CHECK(sh("cd").ok() && pwd()=="/");
+    CHECK(sh("cd -").ok() && pwd()=="/connections/work");
+    // Clean up SSH sessions for next check.
+    CHECK(sh("kill all").status==Status::Confirm);key(28,0,'y');
+    finishFakeSsh(i1b);finishFakeSsh(i2);
+    CHECK(!Remote::anyActive());
+
+    // 6. Local TTY (page==Cable) preserves raw USB CDC passthrough (Launcher::key returns false).
+    CHECK(sh("exit").ok() && page==Home);
+    run("tty");CHECK(page==Cable);
+    CHECK(!key(6,0,'c') && !key(7,0,'d') && !key(40,0,'\r'));
+    key(69,0,0);run("home");CHECK(page==Home);
+
+    // 7. Fresh Local Shell session launched from a non-root VFS directory records that directory as initial dir.
+    run("accounts");CHECK(page==Accounts && ctDir==0);
+    // Open "work" folder in Accounts (ctDir becomes work), then launch a fresh Local Shell session.
+    viText("l");CHECK(ctDir>0);
+    shellStarted=false;
+    run("shell");CHECK(page==LocalShellPage && pwd()=="/connections/work");
+    CHECK(sh("cd -").status==Status::Failed && pwd()=="/connections/work");
+    CHECK(sh("cd /proc").ok() && pwd()=="/proc");
+    CHECK(sh("cd").ok() && pwd()=="/connections/work");
+    // Deleting the recorded initial dir causes empty cd to fail explicitly without silent switch.
+    CHECK(sh("cd /").ok() && sh("rm /connections/work").status==Status::Confirm);
+    viText("y");CHECK(page==LocalShellPage && pwd()=="/");
+    CHECK(sh("cd").status==Status::Failed && pwd()=="/");
+
+    // 8. Bilingual PC human terminal prompt sync + manual coverage.
+    CHECK(sh("exit").ok() && page==Home);
+    for(auto locale:{"language en_US","language zh_CN"}){
+      run(locale);
+      CHECK(setPcMode(true));
+      SerialKeys sk;
+      shellStarted=false;
+      feedPc(sk,":shell\r");drainPc();
+      feedPc(sk,"cd -\r");
+      string errOut=drainPc();
+      CHECK(errOut.find("ERR: ")!=string::npos && errOut.find(CT_TEXT(NoPreviousDir))!=string::npos);
+      feedPc(sk,"cd /proc\r");
+      CHECK(drainPc().find("ct:/proc> ")!=string::npos);
+      feedPc(sk,"cd\r");
+      string out=drainPc();
+      CHECK(out.find("ct:/> ")!=string::npos && out.find("OK")==string::npos);
+      feedPc(sk,"cd -\r");
+      string backOut=drainPc();
+      CHECK(backOut.find("ct:/proc> ")!=string::npos && backOut.find("OK")==string::npos);
+      CHECK(sh("man cd").ok() && shellPager.active());
+      key(20,0,'q');CHECK(!shellPager.active());
+      feedPc(sk,"cd /\r");drainPc();
+      feedPc(sk,"exit\r");drainPc();
+      CHECK(setPcMode(false));
+    }
+    return true;
+  }
+
   if(name=="exit" || name=="clear" || name=="cls"){
     run("shell");CHECK(page==LocalShellPage);
     if(name=="exit"){

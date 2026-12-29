@@ -34,7 +34,7 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
          "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",
          "history.ram", "history.sd", "history.faults", "history.swap", "history.security",
-         "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync"]
+         "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync", "v22.cd"]
 FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
