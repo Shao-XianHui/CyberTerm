@@ -50,6 +50,16 @@ Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
 Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead);
 Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead);
 Error writeAll(const char *relPath, const uint8_t *data, size_t len);
+struct ReadStream {
+  void *impl = nullptr;
+  uint32_t expectedGen = 0;
+  size_t fileSize = 0;
+  size_t offset = 0;
+  char path[MaxPath]{};
+};
+Error openRead(const char *relPath, ReadStream &out);
+Error readStreamChunk(ReadStream &s, uint8_t *buf, size_t maxLen, size_t &outRead);
+void closeRead(ReadStream &s);
 struct WriteStream {
   void *impl = nullptr;
   uint32_t expectedGen = 0;

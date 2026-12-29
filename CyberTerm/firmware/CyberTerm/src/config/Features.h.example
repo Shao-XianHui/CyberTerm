@@ -1,2 +1,2 @@
 #define CT_FEATURE_PING 1
-#define CT_FEATURE_SCP  0
+#define CT_FEATURE_SCP  1

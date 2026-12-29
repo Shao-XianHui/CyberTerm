@@ -1,6 +1,6 @@
 # CyberTerm 版本演进记录（Changelog）
 
-> **[V2.3（当前版本）](V2.3详细设计.md)**　已完成 Semantic Exploration（语义探索与实践）：对象跨域 `cp` 与 `CT-CONNECTION 1` 公开文本编解码、Local Shell 单尾部 `>`/`>>` 重定向（含覆盖确认与 64 KiB/1 MiB 限额）、18 项已有命令增强与 10 个新增 Shell 命令（`tree`/`less`/`head`/`tail`/`df`/`free`/`uptime`/`date`/`sha256sum`/`ip`），以及第二轮边界溢出/TOCTOU/PSRAM/PC 一致性审查修复。已按维护者授权成对归档 Mono 与 4.2C 双板镜像至[资源表](../build/README.md)（当前完成 L1/L2 与 4 种 Feature ESP32-S3 构建审计，Windows 回归与双板实机验收按 [测试验收与证据分级](quality/测试验收与证据分级.md) 持续跟踪）。
+> **[V2.4（当前版本）](governance/idea11/研究与性能测试报告.md)**　完成 IDEA-11 专项研发并合入正式版：默认启用 `+scp` 并将单文件 SFTP 传输上限从 1 MiB 提升至 **100 MiB**（8 KiB 流式读写、2 路流水线、优先 `aes128-ctr` 加密与预检剩余空间）；新增 **USB CDC+MSC 隔离 U 盘交换区**（160 MiB 独立 FAT32 镜像 `CYBERTERM`、64 位 LBA 边界拦截、PIN 锁屏/忙碌态自动交接、运行时后台自动初始化及活动传输保活）；同时纳入 `loopTask` 16 KiB 栈修复与待机锁屏中文垂直居中优化。已完成 Mono/4.2C 双板回归与本机真实 SSH/SFTP 回环测试，并成对发布双板镜像至[资源表](../build/README.md)。
 
 > 从 V1.9.5 升级请先读 [用户操作指南](独立联网终端.md)。V2.1 纳入了 [V1.9.7](V1.9.7.md) 的统一 VFS 目录、温湿度/系统节点、Tab 补全、双语手册与待机切源/重启复核修复；V2.2 完成 Vi/Shell 交互体系精炼；V2.3 在此基础上构建对象双向语义与重定向闭环。
 
@@ -28,7 +28,17 @@ V0.5 至 V1.9.5 的历史固件仅用于黑白板。[历史版本详细设计与
 | [V1.9.6](V1.9.6详细设计.md) | 2026-12-27 | 知识治理里程碑 | 同 V1.9.5（零代码/镜像变动） | 同 V1.9.5 | 全仓库非代码资产盘点与知识精炼、仓库结构与文件归属规范、中期路线图（止于 V3.0）与独立创意池、三层工程知识与跨智能体验证 |
 | [V2.1](V2.1.md) | 2026-12-29 | 已归档正式版 | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | 同源双目标（Mono + 4.2C），独立驱动、构建与直连校验，纳入 V1.9.7 统一 VFS、Tab 与 `man` |
 | [V2.2](V2.2详细设计.md) | 2026-12-29 | 标签 `V2.2`（已验证） | 仅源码与标签 | — | Vi/Shell 严格入口分离、Shell 双端同步与终端 `man` 分页器、`passwd`、`clear`/`cls`、`exit`、`ls [path]`、`CTH2` 模式隔离历史与 `ct`/`sd`/`sdrm` 封禁 |
-| [V2.3](V2.3详细设计.md) | 2026-12-29 | **当前归档版（`build/`，待补实机留证）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | Semantic Exploration：对象跨域 `cp`、`CT-CONNECTION 1` 公开编解码、单尾部 `>`/`>>` 重定向、18 项已有命令增强与 10 个新增 Shell 命令 |
+| [V2.3](V2.3详细设计.md) | 2026-12-29 | 已归档正式版 | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | Semantic Exploration：对象跨域 `cp`、`CT-CONNECTION 1` 公开编解码、单尾部 `>`/`>>` 重定向、18 项已有命令增强与 10 个新增 Shell 命令 |
+| [V2.4](governance/idea11/研究与性能测试报告.md) | 2026-12-29 | **当前正式版（Mono + 4.2C）** | [双板镜像与 APP](../build/README.md) | [逐板静态 RAM](../build/README.md) | IDEA-11 落地：100 MiB 流式 SFTP（默认 `+scp`）、160 MiB USB CDC+MSC 隔离 U 盘交换区（含运行时自动建盘与 PIN 门禁）、`ls` 16 KiB 栈修复与锁屏徽章居中 |
+
+---
+
+## V2.4（2026-12-29 · 100 MiB SCP 与 USB MSC 隔离文件交换）
+
+- **100 MiB 流式 SFTP（默认启用 `+scp`）**：将 `CT_FEATURE_SCP` 纳入官方默认配置（`+ping +scp`）；`Scp::Limit` 提升至 `100 MiB`（`104,857,600 B`），采用 `8 KiB` 连续流式读写（`Storage::ReadStream`）、`2` 路流水线（16 KiB 在途窗口）与 `aes128-ctr` 优先加密；下载前预检 SD 剩余空间，后台 `ct-scp` 任务栈提升至 `20 KiB`（Core 1）。详见 [IDEA-11 研究与性能测试报告](governance/idea11/研究与性能测试报告.md)。
+- **USB CDC+MSC 隔离 U 盘交换区（`UsbExchange`）**：在 TinyUSB 上实现 CDC 串口与 MSC 大容量存储复合设备，将 SD 卡隐藏文件 `/sd/cyberterm/.usb_exchange.img`（160 MiB 独立 FAT32，卷标 `CYBERTERM`）映射为隔离 U 盘，严格隔离 CyberTerm 私有配置与系统文件；内置 64 位 LBA/偏移/长度越界拦截、PIN 锁屏/前景忙碌态自动卸盘与回交、无盘运行时后台 `ct-usb-init` 原子建盘初始化，以及活动 MSC I/O 期间待机保活；`info` 命令新增 `USB MSC` 状态与 `usbd` 栈高水位输出。
+- **稳定性与细节修复**：纳入 `loopTask` 16 KiB 栈扩容与 `CT_NOINLINE` 拆分（修复 Shell `ls` 栈溢出重启）及待机页中文 `锁定` 徽章垂直居中修复；保留 `CyberTerm/experiments/Idea11Bench/` 独立硬件基准探针。
+- **验证与回归**：通过 `test_tools.py`（23/23）、Mono/4.2C 双板 5 变体命令回归（862/862）及双板本机真实 `libssh`/SFTP 回环测试（SHA-256 核验），并成对发布 Mono 与 4.2C 正式固件至 [build/README.md](../build/README.md)。
 
 ---
 

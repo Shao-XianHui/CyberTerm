@@ -11,6 +11,7 @@
 #include "src/services/Completion.h"
 #include "src/services/ShellRedirect.h"
 #include "src/services/ShellV23.h"
+#include "src/services/UsbExchange.h"
 
 #include "src/services/Session.h"
 #include "src/services/Wireless.h"
@@ -1203,6 +1204,9 @@ static void printInfoToShell(){
   shellDataWriteLn(b);
   snprintf(b,sizeof b,CT_TEXT(SavedWiFiSsh),
            Profiles::wifi.count,Profiles::ssh.count,Profiles::ssh.capacity,T::groups());
+  shellDataWriteLn(b);
+  snprintf(b,sizeof b,"USB MSC: %s (usbd stack %uB)",
+           CT::UsbExchange::statusText(),unsigned(CT::UsbExchange::usbdStackSpare()));
   shellDataWriteLn(b);
 }
 static void cancelScript(){
@@ -5549,6 +5553,8 @@ void poll(){
     CT::History::poll(millis());
   }
   if(pc)pcFeedback.poll(operationResult);
+  CT::UsbExchange::poll(context().locked, foregroundBusy());
+  if(CT::UsbExchange::busyIo())touchActivity();
 }
 static void label(U8G2 *g,int y,const char *s,bool selected=false){
   if(selected){CT::Display::listFocus(y);g->drawBox(8,y-15,384,21);g->setDrawColor(0);}

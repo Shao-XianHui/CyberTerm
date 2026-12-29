@@ -27,7 +27,9 @@ bool isProtectedPath(const char *relPath) {
   if (!len) return false;
   if (!strcasecmp(relPath, "cyberterm/.history") ||
       !strcasecmp(relPath, "cyberterm/.history.tmp") ||
-      !strcasecmp(relPath, "cyberterm/.history.old")) return true;
+      !strcasecmp(relPath, "cyberterm/.history.old") ||
+      !strcasecmp(relPath, "cyberterm/.usb_exchange.img") ||
+      !strcasecmp(relPath, "cyberterm/.usb_exchange.tmp")) return true;
   if (!strcasecmp(relPath, "cyberterm/backups") ||
       !strncasecmp(relPath, "cyberterm/backups/", 18)) return true;
   if (len >= 6 && !strcasecmp(relPath + len - 6, ".ctbak")) return true;
@@ -652,6 +654,54 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   return Error::Ok;
 }
 
+Error openRead(const char *relPath, ReadStream &out) {
+  out = ReadStream{};
+  if (!relPath || !*relPath) return Error::InvalidPath;
+  if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  char full[MaxPath + 32];
+  if (!buildFullPath(out.path, full, sizeof full)) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  struct stat st {};
+  if (stat(full, &st) != 0) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::NotFound;
+  }
+  if (!S_ISREG(st.st_mode)) return Error::NotFile;
+  FILE *f = fopen(full, "rb");
+  if (!f) {
+    if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  out.impl = f;
+  out.expectedGen = generation;
+  out.fileSize = st.st_size > 0 ? size_t(st.st_size) : 0;
+  out.offset = 0;
+  return Error::Ok;
+}
+
+Error readStreamChunk(ReadStream &s, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!s.impl || !buf || !maxLen) return Error::IoError;
+  if (s.expectedGen != generation || !isMounted()) return Error::NoCard;
+  FILE *f = static_cast<FILE *>(s.impl);
+  size_t r = fread(buf, 1, maxLen, f);
+  bool hadErr = ferror(f) != 0;
+  if (hadErr || (!r && s.offset < s.fileSize)) {
+    if (!sCard || sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+    return Error::IoError;
+  }
+  s.offset += r;
+  outRead = r;
+  return Error::Ok;
+}
+
+void closeRead(ReadStream &s) {
+  if (!s.impl) return;
+  fclose(static_cast<FILE *>(s.impl));
+  s.impl = nullptr;
+}
+
 Error openWrite(const char *relPath, WriteStream &out) {
   if(writerOpen)return Error::IoError;
   out = WriteStream{};
@@ -1108,6 +1158,41 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   sSim.files[norm] = len ? std::string(reinterpret_cast<const char *>(data), len) : std::string();
   return Error::Ok;
 }
+
+Error openRead(const char *relPath, ReadStream &out) {
+  out = ReadStream{};
+  if (!relPath || !*relPath) return Error::InvalidPath;
+  if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  Error m = ensureMounted();
+  if (m != Error::Ok) return m;
+  if (sSim.dirs.count(out.path)) return Error::NotFile;
+  auto it = sSim.files.find(out.path);
+  if (it == sSim.files.end()) return Error::NotFound;
+  out.impl = reinterpret_cast<void *>(1);
+  out.expectedGen = generation;
+  out.fileSize = it->second.size();
+  out.offset = 0;
+  return Error::Ok;
+}
+
+Error readStreamChunk(ReadStream &s, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!s.impl || !buf || !maxLen) return Error::IoError;
+  if (s.expectedGen != generation || !sSim.inserted || !sSim.mounted) return Error::NoCard;
+  if (sSim.ioError) return Error::IoError;
+  auto it = sSim.files.find(s.path);
+  if (it == sSim.files.end()) return Error::NotFound;
+  if (s.offset >= it->second.size()) return Error::Ok;
+  size_t avail = it->second.size() - s.offset;
+  size_t n = avail > maxLen ? maxLen : avail;
+  if (sSim.shortRead && n > 1) n = 1;
+  memcpy(buf, it->second.data() + s.offset, n);
+  s.offset += n;
+  outRead = n;
+  return Error::Ok;
+}
+
+void closeRead(ReadStream &s) { s.impl = nullptr; }
 
 Error openWrite(const char *relPath, WriteStream &out) {
   out = WriteStream{};

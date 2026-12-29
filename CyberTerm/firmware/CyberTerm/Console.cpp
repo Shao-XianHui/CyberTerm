@@ -5,6 +5,7 @@
 #include "Terminal.h"
 #include "Launcher.h"
 #include "SerialKeys.h"
+#include "src/services/UsbExchange.h"
 
 static U8G2 *g;
 static Terminal term;
@@ -233,6 +234,7 @@ void startConsole(){
   term.begin(&allocator);
   Launcher::attachLocalTerminal(&term);
   Launcher::begin(&allocator);
+  CT::UsbExchange::begin();
   startKeyboard();
   started=barDirty=true;
   render();
