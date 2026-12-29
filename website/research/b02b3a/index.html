@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CyberTerm 阶段 B-02b-3a — 清除 FORCE_DOWNLOAD_BOOT (OPTION1[0]) 状态变化研究</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #161d26;
+      --border: #2a3646;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+      --accent: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+    }
+    main { max-width: 1180px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--accent); }
+    .banner {
+      border-left: 4px solid var(--warn);
+      background: rgba(210, 153, 34, 0.1);
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    label.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9rem; margin-top: 10px; cursor: pointer; }
+    button {
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1f6feb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.warn-btn { background: #9e6a03; }
+    button.secondary { background: #21262d; color: var(--fg); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { margin-top: 10px; font-weight: 600; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    .muted { color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: rgba(255, 255, 255, 0.04); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
+    pre {
+      margin: 0;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 320px;
+      overflow: auto;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card">
+      <h1>CyberTerm 阶段 B-02b-3a：单次清除 <code>RTC_CNTL_OPTION1_REG[0]</code> 与回读对照</h1>
+      <div class="banner">
+        <strong>运行时白名单保护</strong>：本页仅允许执行 <strong>1 次</strong>受控 ROM 寄存器写命令：
+        <code>ESP_WRITE_REG(addr=0x6000812c, value=0x00000000, mask=0x00000001, delayUs=0)</code>（仅清 <code>FORCE_DOWNLOAD_BOOT</code> bit 0）。
+        任何其他寄存器写、RAM Stub、Flash 写/擦、DTR/RTS/WDT 复位均在运行时硬拦截。完成后正常关闭串口，<strong>不自动复位</strong>。
+      </div>
+      <div id="env-info" class="muted" style="margin-top: 10px; font-size: 0.9rem;">正在检查浏览器环境…</div>
+
+      <label class="chk">
+        <input id="chk-confirm-write" type="checkbox" />
+        <span>我已审查并明确授权：仅对黑白屏（<code>44:B1:76:A3:2C:08</code>，<code>COM7</code>）执行 1 次 <code>RTC_CNTL_OPTION1_REG (0x6000812c)</code> bit 0 清零（<code>value=0x00000000</code>, <code>mask=0x00000001</code>），随后回读并关闭串口（不复位）。</span>
+      </label>
+
+      <div class="controls">
+        <button id="btn-select-rom" type="button">步骤 1：授权选择 COM7（仅授权，不打开）</button>
+        <button id="btn-run-b02b3a" type="button" class="warn-btn" disabled>步骤 2：写前读取 → 仅清 OPTION1[0] → 回读 → 关闭（不复位）</button>
+        <button id="btn-copy-json" type="button" class="secondary" disabled>复制完整 JSON</button>
+      </div>
+      <div id="status-line" class="status muted">请先勾选上方授权确认，再点击“步骤 1”选择 COM7。</div>
+    </section>
+
+    <section class="card">
+      <h2>清除 <code>OPTION1[0]</code> 前后寄存器逐项对照</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>寄存器</th>
+            <th>地址</th>
+            <th>写前值（Before）</th>
+            <th>写后回读值（After）</th>
+            <th>变化判定</th>
+            <th>关键位解读</th>
+          </tr>
+        </thead>
+        <tbody id="diff-tbody">
+          <tr><td colspan="6" class="muted">等待执行步骤 2…</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>分步执行明细</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>步骤</th>
+            <th>结果</th>
+            <th>耗时</th>
+            <th>请求摘要</th>
+            <th>返回摘要</th>
+            <th>副作用声明</th>
+          </tr>
+        </thead>
+        <tbody id="steps-tbody">
+          <tr><td colspan="6" class="muted">尚未执行</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>实时通信与审计日志</h2>
+      <pre id="log-out"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./b02b3a-runner.js"></script>
+</body>
+</html>

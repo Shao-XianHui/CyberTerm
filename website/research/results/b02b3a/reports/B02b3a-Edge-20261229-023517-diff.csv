@@ -1,0 +1,6 @@
+run_id,register,address,before_hex,after_hex,changed,verdict,note
+B02b3a-Edge-20261229-023517,RTC_CNTL_OPTION1_REG,0x6000812c,0x00000001,0x00000000,true,已变化,bit0 FORCE_DOWNLOAD_BOOT: true -> false
+B02b3a-Edge-20261229-023517,GPIO_STRAP_REG,0x60004038,0x00000023,0x0000002b,true,已变化,bit3 (GPIO_STRAP_SPI_BOOT_MASK): 0 -> 1
+B02b3a-Edge-20261229-023517,RTC_CNTL_WDTCONFIG0_REG,0x60008098,0x3807fe00,0x3807fe00,false,保持不变,bit31 WDT_EN: false -> false（禁止修改，预期不变）
+B02b3a-Edge-20261229-023517,RTC_CNTL_SWD_CONF_REG,0x600080b4,0x84b00000,0x84b00000,false,保持不变,bit31 AUTO_FEED: true -> true（禁止修改，预期不变）
+B02b3a-Edge-20261229-023517,UARTDEV_BUF_NO,0x3fcef14c,0x4,0x4,false,保持不变,通道: USB-Serial/JTAG(4) -> USB-Serial/JTAG(4)（只读观测，预期不变）

@@ -10,11 +10,22 @@ export const PARTITION_OFFSET = 0x8000;
 export const PARTITION_SIZE = 0xC00; // 3,072 B
 export const EXPECTED_PARTITION_SHA256 =
   "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9";
+export const EXPECTED_42C_PARTITION_SHA256 =
+  "4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9";
+export const EXPECTED_42C_BOOTLOADER_SHA256 =
+  "8d43366a78d2b1dda31a27dd18c7b59af95e40520006ff3a12460bcdd031100c";
 
 export const ESP_IMAGE_MAGIC = 0xE9;
 export const ESP32S3_CHIP_ID = 9;
 export const ESP_APP_DESC_MAGIC = 0xABCD5432;
 export const PARTITION_ENTRY_MAGIC = 0x50AA;
+
+const CTFW1_PREFIX = "CTFW1|";
+const CTFW1_REGEX = /^CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])$/;
+const CTFW1_BOARD_TO_ID = Object.freeze({
+  Mono: "rlcd42-mono",
+  "4.2C": "rlcd42-tricolor",
+});
 
 /**
  * Conservative local allowlist of reviewed CyberTerm monochrome release images
@@ -92,7 +103,71 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2138304,
     board: "rlcd42-mono",
   },
+  // V2.1 dual-board paired releases archived in origin/main:build/ (commit 9931ec69)
+  ccf757ca49f83aae359eb6c4039e1e20717c370dda2f66696f45905ad3df3d4b: {
+    version: "V2.1-Mono",
+    size: 2158704,
+    board: "rlcd42-mono",
+  },
+  "9e509d6fd51c7aeafebddcb86507e60ac54ff570adc750cd0c96d5f30b759064": {
+    version: "V2.1-4.2C",
+    size: 2157840,
+    board: "rlcd42-tricolor",
+  },
+  // Note: V2.2-Mono and V2.2-4.2C official .bin artifacts have NOT yet been compiled/archived
+  // into build/ as of origin/main 96b0c7c (tag V2.2 = 8d886107). Register exact SHA-256 pairs
+  // here only after clean-commit dual-board builds are archived and audited.
 });
+
+/**
+ * Parse embedded V2.1+ CyberTerm firmware identity marker from DROM segment 0:
+ *   CTFW1|<version>|<Mono|4.2C>|<40-hex-commit|unknown>|<dirty:0|1>|<ping:0|1><scp:0|1>\0
+ * Matches origin/main:CyberTerm/tools/firmware.py exactly.
+ */
+export function parseCtfw1Identity(dromBytes, fullImageBytes = null) {
+  if (!(dromBytes instanceof Uint8Array) || dromBytes.length < 16) return null;
+  const prefix = [0x43, 0x54, 0x46, 0x57, 0x31, 0x7c]; // "CTFW1|"
+  const findAll = (haystack) => {
+    const hits = [];
+    for (let i = 0; i <= haystack.length - prefix.length; i++) {
+      let ok = true;
+      for (let k = 0; k < prefix.length; k++) {
+        if (haystack[i + k] !== prefix[k]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) hits.push(i);
+    }
+    return hits;
+  };
+  const dromHits = findAll(dromBytes);
+  if (dromHits.length === 0) return null;
+  if (dromHits.length > 1) return { malformed: true, reason: "DUPLICATE_CTFW1_IN_DROM" };
+  if (fullImageBytes && findAll(fullImageBytes).length !== 1) {
+    return { malformed: true, reason: "DUPLICATE_CTFW1_IN_IMAGE" };
+  }
+  const start = dromHits[0];
+  let end = start;
+  while (end < dromBytes.length && end - start < 160 && dromBytes[end] !== 0) end++;
+  if (end >= dromBytes.length || dromBytes[end] !== 0) {
+    return { malformed: true, reason: "UNTERMINATED_CTFW1" };
+  }
+  const raw = new TextDecoder().decode(dromBytes.subarray(start, end));
+  const m = raw.match(CTFW1_REGEX);
+  if (!m) return { malformed: true, reason: "INVALID_CTFW1_FORMAT", raw };
+  const [, version, board, commit, dirty, ping, scp] = m;
+  return {
+    malformed: false,
+    raw,
+    version,
+    board,
+    boardId: CTFW1_BOARD_TO_ID[board],
+    commit,
+    dirty: dirty === "1",
+    features: { ping: ping === "1", scp: scp === "1" },
+  };
+}
 
 export function bytesToHex(bytes) {
   let out = "";
@@ -277,22 +352,30 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
     );
   }
 
-  // Walk all segments and verify XOR checksum + boundary alignment.
+  // Walk all segments and verify XOR checksum + boundary alignment (+ parse V2.1+ CTFW1 in DROM seg 0).
   let pos = 24;
   let xorSum = 0xEF;
+  let ctfw1 = null;
   for (let i = 0; i < segmentCount; i++) {
     if (pos + 8 > bytes.length) {
       return fail("TRUNCATED_SEGMENT", `固件在第 ${i + 1} 段头部处截断。`);
     }
+    const loadAddr = view.getUint32(pos, true);
     const segLen = view.getUint32(pos + 4, true);
     pos += 8;
     if (segLen > bytes.length - pos) {
       return fail("TRUNCATED_SEGMENT", `固件第 ${i + 1} 段数据长度超出文件边界。`);
     }
+    if (i === 0 && loadAddr >= 0x3C000000 && loadAddr < 0x3E000000) {
+      ctfw1 = parseCtfw1Identity(bytes.subarray(pos, pos + segLen), bytes);
+    }
     for (let j = 0; j < segLen; j++) {
       xorSum ^= bytes[pos + j];
     }
     pos += segLen;
+  }
+  if (ctfw1 && ctfw1.malformed) {
+    return fail("MALFORMED_CTFW1", "固件内置 CTFW1 板型标识格式异常或重复，已拒绝写入。");
   }
 
   // Pad to 16-byte boundary with 1-byte XOR checksum at the last byte of the block.
@@ -332,14 +415,18 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
   }
 
   if (!release && !allowUnlisted) {
+    const embeddedLabel = ctfw1 ? `${ctfw1.version}-${ctfw1.board}` : null;
     return {
       ok: false,
       code: "UNLISTED_IMAGE",
-      reason: "该固件未在 V0.1 已审核黑白屏正式镜像清单中，已保守拒绝写入。",
-      detail: `本地计算 SHA-256：${fileSha256}。请使用仓库 build/CyberTerm-V*.bin 中的正式黑白屏应用镜像；如需烧录本地开发构建，请使用命令行 .\\cyberterm.ps1 FlashDirect。`,
+      reason: embeddedLabel
+        ? `检测到固件标识 ${embeddedLabel}，但其 SHA-256 尚未登记在网站已审核正式发布清单中，已保守拒绝写入。`
+        : "该固件未在已审核正式镜像清单中，已保守拒绝写入。",
+      detail: `本地计算 SHA-256：${fileSha256}。请使用仓库 build/CyberTerm-V*.bin 中已归档并登记的正式镜像；如需烧录本地开发构建，请使用命令行 .\\cyberterm.ps1 FlashDirect。`,
       fileName,
       size: bytes.length,
       sha256: fileSha256,
+      ctfw1,
     };
   }
 
@@ -358,16 +445,26 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
     segmentCount,
     hashAppended: hashAppended === 1,
     release,
-    versionLabel: release ? release.version : "未登记本地镜像",
+    ctfw1,
+    versionLabel: release
+      ? release.version
+      : ctfw1
+        ? `${ctfw1.version}-${ctfw1.board} (未登记)`
+        : "未登记本地镜像",
   };
 }
 
 /**
  * Parse and verify the 3072-byte ESP-IDF partition table read from 0x8000.
- * Checks exact SHA-256 against the verified monochrome board layout AND verifies
- * app0 offset/size and non-overlap with NVS or other partitions.
+ * Supports both Mono (app3M_fat9M_16MB: app0 @ 0x10000, 3 MiB) and 4.2C tricolor
+ * (Waveshare factory layout: factory @ 0x10000, 8 MiB) via explicit options,
+ * defaulting to Mono for backwards compatibility.
  */
-export async function validatePartitionTable(bytes) {
+export async function validatePartitionTable(bytes, options = {}) {
+  const expectedSha256 = options.expectedSha256 || EXPECTED_PARTITION_SHA256;
+  const expectedSlotSize = options.expectedSlotSize || APP_MAX_SIZE;
+  const boardDisplayName = options.boardDisplayName || "CyberTerm 黑白屏（app3M_fat9M_16MB）";
+
   if (!(bytes instanceof Uint8Array) || bytes.length !== PARTITION_SIZE) {
     return {
       ok: false,
@@ -402,11 +499,11 @@ export async function validatePartitionTable(bytes) {
     entries.push({ type, subtype, offset, size, label });
   }
 
-  if (actualSha256 !== EXPECTED_PARTITION_SHA256) {
+  if (actualSha256 !== expectedSha256) {
     return {
       ok: false,
       code: "PARTITION_MISMATCH",
-      reason: "设备分区表与 CyberTerm 黑白屏（app3M_fat9M_16MB）不匹配，已拒绝写入。",
+      reason: `设备分区表与 ${boardDisplayName} 不匹配，已拒绝写入。`,
       detail: `设备分区表 SHA-256：${actualSha256}`,
       sha256: actualSha256,
       entries,
@@ -414,11 +511,11 @@ export async function validatePartitionTable(bytes) {
   }
 
   const app0 = entries.find((e) => e.type === 0x00 && e.offset === APP_OFFSET);
-  if (!app0 || app0.size !== APP_MAX_SIZE) {
+  if (!app0 || app0.size !== expectedSlotSize || app0.size < APP_MAX_SIZE) {
     return {
       ok: false,
       code: "APP0_MISMATCH",
-      reason: "未找到符合 0x10000 / 3 MiB 约束的 app0 分区。",
+      reason: `未找到符合 0x10000 / ${formatBytes(expectedSlotSize)} 约束的应用分区。`,
       sha256: actualSha256,
       entries,
     };

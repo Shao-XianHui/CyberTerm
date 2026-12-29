@@ -1,0 +1,27 @@
+{
+  "name": "cyberterm-web-flash-research",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local read-only research, USB PnP monitoring, and Playwright browser test harness for CyberTerm Web Flashing (Phase B).",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  },
+  "scripts": {
+    "env": "pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/collect-environment.ps1",
+    "usb": "pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/usb-enumeration.ps1",
+    "compare": "pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/compare-devices.ps1",
+    "browser:probe": "node ./playwright/b01-browser-probe.mjs",
+    "test:mock": "node --test ./playwright/mock-browser.test.mjs",
+    "b01": "node ./scripts/run-b01.mjs",
+    "b02a:server": "node ./scripts/b02a-server.mjs",
+    "b02b:server": "node ./scripts/b02b-server.mjs",
+    "b02b2:server": "node ./scripts/b02b2-server.mjs",
+    "b02b3a:server": "node ./scripts/b02b3a-server.mjs",
+    "b02b3b:server": "node ./scripts/b02b3b-server.mjs",
+    "e3:test": "node ./playwright/e3-site-e2e.mjs"
+  }
+}

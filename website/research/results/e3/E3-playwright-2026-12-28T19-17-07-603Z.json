@@ -1,0 +1,111 @@
+{
+  "phase": "E3",
+  "timestamp": "2026-12-28T19:17:07.603Z",
+  "realHardwareTested": false,
+  "vimerCspEnforced": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+  "vimerPermissionsPolicyEnforced": "serial=(self), camera=(), microphone=(), geolocation=()",
+  "browsers": [
+    {
+      "browser": "Chrome",
+      "version": "159.0.8154.113",
+      "suiteA_RealPageLoad": {
+        "mode": "REAL_PAGE_ZERO_MOCK",
+        "passed": true,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedResponses": 0,
+        "externalRequests": 0,
+        "loadedEsptoolOnInit": false,
+        "loadedFavicon": true,
+        "loadedCoreModules": 8,
+        "envProbe": {
+          "isSecureContext": true,
+          "hasSerial": true,
+          "hasCryptoSubtle": true,
+          "title": "CyberTerm — vimer.top",
+          "metaState": "Idle",
+          "faqCount": 5,
+          "hasNoscript": true
+        }
+      },
+      "suiteB_SimulatedE2E": [
+        {
+          "flowName": "first_visit_full_flash_success",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "repeat_visit_rwdt_written_unconfirmed",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "cancel_picker_recovery",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "tricolor_blocks_mono_firmware",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "mid_flash_disconnect_error_recovery",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "browser": "Edge",
+      "version": "159.0.4402.78",
+      "suiteA_RealPageLoad": {
+        "mode": "REAL_PAGE_ZERO_MOCK",
+        "passed": true,
+        "consoleErrors": 0,
+        "pageErrors": 0,
+        "failedResponses": 0,
+        "externalRequests": 0,
+        "loadedEsptoolOnInit": false,
+        "loadedFavicon": true,
+        "loadedCoreModules": 8,
+        "envProbe": {
+          "isSecureContext": true,
+          "hasSerial": true,
+          "hasCryptoSubtle": true,
+          "title": "CyberTerm — vimer.top",
+          "metaState": "Idle",
+          "faqCount": 5,
+          "hasNoscript": true
+        }
+      },
+      "suiteB_SimulatedE2E": [
+        {
+          "flowName": "first_visit_full_flash_success",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "repeat_visit_rwdt_written_unconfirmed",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "cancel_picker_recovery",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "tricolor_blocks_mono_firmware",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        },
+        {
+          "flowName": "mid_flash_disconnect_error_recovery",
+          "mode": "SIMULATED_MOCK_ONLY",
+          "passed": true
+        }
+      ]
+    }
+  ]
+}

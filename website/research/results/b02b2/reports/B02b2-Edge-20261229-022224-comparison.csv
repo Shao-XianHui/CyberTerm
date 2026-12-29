@@ -1,0 +1,9 @@
+run_id,item,source,b02a_manual_boot,b02b2_1200bps_rom,verdict,explanation
+B02b2-Edge-20261229-022224,芯片身份与 Base MAC,GET_SECURITY_INFO + eFuse 0x60007044/48,"Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08","Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08",完全一致,确认同一块黑白屏 ESP32-S3-RLCD-4.2
+B02b2-Edge-20261229-022224,Chip Revision 与特性,eFuse Block1/2 只读,ESP32-S3 (QFN56) (revision v0.2) | XTAL 40 MHz,ESP32-S3 (QFN56) (revision v0.2) | XTAL 40 MHz,完全一致,硅片版本、封装与晶振频率属于芯片固有只读属性
+B02b2-Edge-20261229-022224,GPIO_STRAP_REG,0x60004038,0x00000000 (bit3 GPIO0=0/DOWNLOAD),0x00000023 (bit3 GPIO0=0/DOWNLOAD),部分一致,手动按 BOOT 复位时 GPIO0 被拉低 (bit3=0)；1200 bps 软件进 ROM 未按 BOOT，GPIO0 保持上拉 (bit3=1/SPI_BOOT)
+B02b2-Edge-20261229-022224,RTC_CNTL_OPTION1_REG,0x6000812c,0x00000000 (bit0 FORCE_DOWNLOAD_BOOT=false),0x00000001 (bit0 FORCE_DOWNLOAD_BOOT=true),存在差异,1200 bps 路径由 usb_persist_restart(RESTART_BOOTLOADER) 置位 bit0=1，导致即便 GPIO0=1 仍强制进入 ROM；退出 ROM 前须清除此位或冷断电
+B02b2-Edge-20261229-022224,WDTCONFIG0 (RTC_CNTL_WDTCONFIG0_REG),0x60008098,0x00013214 (bit31 WDT_EN=false),0x3807fe00 (bit31 WDT_EN=false),部分一致,RTC WDT 配置寄存器与手动 BOOT 存在差异，需结合位域进一步分析
+B02b2-Edge-20261229-022224,RTC_CNTL_SWD_CONF_REG (附带只读对照),0x600080b4,"0x04b00000 (AUTO_FEED=false, DIS=false)","0x84b00000 (AUTO_FEED=true, DIS=false)",存在差异,Super Watchdog 只读观测对照（零写入）
+B02b2-Edge-20261229-022224,UARTDEV_BUF_NO,0x3fcef14c,"0x4 (lowByte=4, USB-Serial/JTAG(4))","0x4 (lowByte=4, USB-Serial/JTAG(4))",完全一致,均通过 ESP32-S3 硬件 USB-Serial/JTAG 通道 (ESP_ROM_USB_SERIAL_DEVICE_NUM=4) 通信，再次印证 esptool-js UARTDEV_BUF_NO_USB=3 常量错误
+B02b2-Edge-20261229-022224,Security Info,GET_SECURITY_INFO (0x14),"flags=0x0, flashCryptCnt=0, SDM=false","flags=0x0, flashCryptCnt=0, SDM=false",完全一致,安全下载标志位属于 eFuse 只读状态

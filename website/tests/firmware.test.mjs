@@ -11,15 +11,19 @@ import {
   ESP32S3_CHIP_ID,
   ESP_APP_DESC_MAGIC,
   ESP_IMAGE_MAGIC,
+  EXPECTED_42C_PARTITION_SHA256,
   EXPECTED_PARTITION_SHA256,
   KNOWN_RELEASE_IMAGES,
   PARTITION_SIZE,
   md5Hex,
   padTo4,
+  parseCtfw1Identity,
   sha256Hex,
   validateFirmwareImage,
   validatePartitionTable,
 } from "../js/firmware.js";
+import { BOARD_PROFILES } from "../js/core/esp32s3-constants.js";
+import { FirmwareVerifier } from "../js/core/firmware-verifier.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
@@ -68,7 +72,12 @@ export const CANONICAL_APP3M_FAT9M_ENTRIES = [
 /**
  * Build a syntactically valid minimal ESP32-S3 app image (with valid XOR & SHA-256).
  */
-function buildSyntheticAppImage({ chipId = ESP32S3_CHIP_ID, appDescMagic = ESP_APP_DESC_MAGIC, payloadSize = 256 } = {}) {
+function buildSyntheticAppImage({
+  chipId = ESP32S3_CHIP_ID,
+  appDescMagic = ESP_APP_DESC_MAGIC,
+  payloadSize = 256,
+  ctfw1Tag = null,
+} = {}) {
   const segLen = payloadSize;
   const bodyEnd = 24 + 8 + segLen;
   const checksumPos = ((bodyEnd + 16) & ~15) - 1;
@@ -82,10 +91,15 @@ function buildSyntheticAppImage({ chipId = ESP32S3_CHIP_ID, appDescMagic = ESP_A
   img[23] = 1; // hash_appended = 1
 
   // Segment 0 header at offset 24
-  view.setUint32(24, 0x3C020020, true); // load addr
+  view.setUint32(24, 0x3C020020, true); // load addr (DROM)
   view.setUint32(28, segLen, true);
   // esp_app_desc_t magic at offset 32 (start of segment 0 data)
   view.setUint32(32, appDescMagic, true);
+
+  if (ctfw1Tag) {
+    const encoded = new TextEncoder().encode(ctfw1Tag + "\0");
+    img.set(encoded, 32 + 128);
+  }
 
   let xorSum = 0xEF;
   for (let i = 0; i < segLen; i++) {
@@ -111,12 +125,16 @@ test("md5Hex matches Node crypto MD5 across empty, ASCII, binary, and large inpu
   }
 });
 
-test("validateFirmwareImage accepts all 14 reviewed CyberTerm monochrome release images in build/", async () => {
+test("validateFirmwareImage accepts all reviewed CyberTerm release images currently present in build/", async () => {
   const files = fs
     .readdirSync(buildDir)
     .filter((f) => /^CyberTerm-V.*\.bin$/.test(f))
     .sort();
-  assert.equal(files.length, Object.keys(KNOWN_RELEASE_IMAGES).length, "release count should match allowlist");
+  assert.ok(files.length >= 14, "expected at least 14 historical release images in build/");
+  assert.ok(
+    Object.keys(KNOWN_RELEASE_IMAGES).length >= files.length,
+    "allowlist must cover every archived release image in build/ plus synced V2.1 dual-board pairs"
+  );
 
   for (const name of files) {
     const raw = new Uint8Array(fs.readFileSync(path.join(buildDir, name)));
@@ -129,6 +147,64 @@ test("validateFirmwareImage accepts all 14 reviewed CyberTerm monochrome release
     const nodeSha = crypto.createHash("sha256").update(raw).digest("hex");
     assert.equal(result.sha256, nodeSha, `${name} SHA-256 must match Node crypto`);
   }
+});
+
+test("CTFW1 embedded identity parser & dual-board cross-protection distinguish V2.2 Mono vs 4.2C and verify 4.2C 8 MiB factory layout", async () => {
+  const commit = "8d8861077e8128a7611bf335ebe88a8bcdba2179";
+  const monoV22 = buildSyntheticAppImage({
+    payloadSize: 512,
+    ctfw1Tag: `CTFW1|V2.2|Mono|${commit}|0|10`,
+  });
+  const c42V22 = buildSyntheticAppImage({
+    payloadSize: 512,
+    ctfw1Tag: `CTFW1|V2.2|4.2C|${commit}|0|10`,
+  });
+
+  // Unregistered V2.2 binary fails closed by default while still surfacing embedded CTFW1 metadata
+  const unlistedMono = await validateFirmwareImage(monoV22, "CyberTerm-V2.2-Mono.bin");
+  assert.equal(unlistedMono.ok, false);
+  assert.equal(unlistedMono.code, "UNLISTED_IMAGE");
+  assert.equal(unlistedMono.ctfw1.version, "V2.2");
+  assert.equal(unlistedMono.ctfw1.board, "Mono");
+  assert.equal(unlistedMono.ctfw1.boardId, "rlcd42-mono");
+
+  // Bidirectional cross-board guard rejects Mono on 4.2C and 4.2C on Mono
+  const verifier = new FirmwareVerifier();
+  const monoOnMono = await verifier.validateLocalImage(monoV22, "CyberTerm-V2.2-Mono.bin", BOARD_PROFILES["rlcd42-mono"], {
+    allowUnlisted: true,
+  });
+  assert.equal(monoOnMono.ok, true);
+  assert.equal(monoOnMono.ctfw1.board, "Mono");
+
+  const monoOn42C = await verifier.validateLocalImage(monoV22, "CyberTerm-V2.2-Mono.bin", BOARD_PROFILES["rlcd42-tricolor"], {
+    allowUnlisted: true,
+  });
+  assert.equal(monoOn42C.ok, false);
+  assert.equal(monoOn42C.code, "BOARD_FIRMWARE_MISMATCH");
+
+  const c42OnMono = await verifier.validateLocalImage(c42V22, "CyberTerm-V2.2-4.2C.bin", BOARD_PROFILES["rlcd42-mono"], {
+    allowUnlisted: true,
+  });
+  assert.equal(c42OnMono.ok, false);
+  assert.equal(c42OnMono.code, "BOARD_FIRMWARE_MISMATCH");
+
+  const c42On42C = await verifier.validateLocalImage(c42V22, "CyberTerm-V2.2-4.2C.bin", BOARD_PROFILES["rlcd42-tricolor"], {
+    allowUnlisted: true,
+  });
+  assert.equal(c42On42C.ok, true);
+  assert.equal(c42On42C.ctfw1.board, "4.2C");
+
+  // Verify 4.2C independent partition profile does NOT accept Mono partition table
+  const monoTable = buildPartitionTable(CANONICAL_APP3M_FAT9M_ENTRIES);
+  const monoTableOn42C = await verifier.verifyDevicePartitionTable(monoTable, BOARD_PROFILES["rlcd42-tricolor"]);
+  assert.equal(monoTableOn42C.ok, false);
+  assert.equal(monoTableOn42C.code, "PARTITION_MISMATCH");
+  assert.equal(BOARD_PROFILES["rlcd42-tricolor"].expectedPartitionSha256, EXPECTED_42C_PARTITION_SHA256);
+
+  // Verify V2.1 dual-board allowlist entries exist
+  assert.equal(KNOWN_RELEASE_IMAGES["ccf757ca49f83aae359eb6c4039e1e20717c370dda2f66696f45905ad3df3d4b"].board, "rlcd42-mono");
+  assert.equal(KNOWN_RELEASE_IMAGES["9e509d6fd51c7aeafebddcb86507e60ac54ff570adc750cd0c96d5f30b759064"].board, "rlcd42-tricolor");
+  assert.equal(parseCtfw1Identity(new Uint8Array(32)), null);
 });
 
 test("validateFirmwareImage rejects empty, tiny, oversized, merged, bad magic, wrong chip, bootloader, corrupted, and unlisted images", async () => {

@@ -1,0 +1,953 @@
+{
+  "experimentId": "B02b1-Edge-20261229-021137",
+  "phase": "B-02b-1",
+  "timestamp": "2026-12-28T18:11:45.979Z",
+  "environment": {
+    "collectedAt": "2026-12-29T02:11:45.8321856+08:00",
+    "readOnly": true,
+    "serialPortOpened": false,
+    "dataSentToDevice": false,
+    "git": {
+      "branch": "website",
+      "commit": "306953b96f1be50e273e46b3314ef21d192c5dc9",
+      "dirty": true
+    },
+    "os": {
+      "caption": "Microsoft Windows 11 专业版",
+      "version": "10.0.26300",
+      "buildNumber": "26300",
+      "architecture": "64 位"
+    },
+    "runtime": {
+      "powershell": "7.6.11",
+      "node": "v26.12.1",
+      "npm": "11.20.0",
+      "python": "Python 3.12.4",
+      "playwright": "1.66.1"
+    },
+    "browsers": {
+      "chrome": {
+        "installed": true,
+        "version": "159.0.8154.113",
+        "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "edge": {
+        "installed": true,
+        "version": "159.0.4402.78",
+        "path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      }
+    },
+    "auxiliaryTools": {
+      "usbPcapInstalled": true,
+      "localEsptool531Present": false,
+      "note": "Python esptool not invoked against any device in B-01."
+    },
+    "usbSummary": {
+      "presentUsbClassCount": 7,
+      "presentUsbBusDeviceCount": 21,
+      "presentSerialPortCount": 5,
+      "espressifPresentNodeCount": 3,
+      "espressifTotalRecordedNodeCount": 10
+    }
+  },
+  "browserExperiment": {
+    "phase": "B-02b-1",
+    "startedAt": "2026-12-28T18:10:01.069Z",
+    "completedAt": "2026-12-28T18:11:37.294Z",
+    "browser": {
+      "brand": "Edge",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+      "isSecureContext": true,
+      "locationHref": "http://localhost:18733/research/b02b/"
+    },
+    "expectedTarget": {
+      "board": "Waveshare ESP32-S3-RLCD-4.2 (Monochrome)",
+      "expectedCanonicalMac": "44b176a32c08",
+      "expectedColonMac": "44:b1:76:a3:2c:08"
+    },
+    "safetyAudit": {
+      "flashWritten": false,
+      "flashErased": false,
+      "efuseModified": false,
+      "registersWritten": false,
+      "watchdogModified": false,
+      "forceDownloadBootCleared": false,
+      "dtrRtsResetExecuted": false,
+      "romExitResetExecuted": false,
+      "ramStubUploaded": false,
+      "dataBytesSentToRunningApp": 0,
+      "touch1200Executed": true
+    },
+    "appPortInfo": {
+      "tag": "P1(0x303a:0x1001)",
+      "usbVendorId": 12346,
+      "usbProductId": 4097,
+      "vidHex": "0x303a",
+      "pidHex": "0x1001"
+    },
+    "romPortInfo": {
+      "tag": "P2(0x303a:0x1001)",
+      "usbVendorId": 12346,
+      "usbProductId": 4097,
+      "vidHex": "0x303a",
+      "pidHex": "0x1001"
+    },
+    "romPortSource": "manual_requestPort",
+    "romPortSameObjectAsAppPort": false,
+    "browserRequiredReauth": true,
+    "disconnectObservedMs": 60148.5,
+    "autoConnectObservedMs": null,
+    "preTouchPnp": {
+      "label": "pre_touch",
+      "atRelMs": 49953.6,
+      "timestamp": "2026-12-29T02:10:50.8720092+08:00",
+      "readOnly": true,
+      "serialPortOpened": false,
+      "dataSentToDevice": false,
+      "deviceStateChanged": false,
+      "presentOnlyFilter": true,
+      "counts": {
+        "espressifTotalNodes": 2,
+        "espressifPresentNodes": 2,
+        "espressifHistoricalNodes": 0,
+        "espressifPresentComPorts": 1,
+        "allHostPresentComPorts": 5
+      },
+      "espressifNodes": [
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USB",
+          "friendlyName": "USB Composite Device",
+          "deviceDesc": "USB Composite Device",
+          "busReportedDeviceDesc": "ESP32S3_DEV",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0100",
+            "USB\\VID_303A&PID_1001"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+            "USB\\COMPAT_VID_303A&DevClass_00",
+            "USB\\DevClass_00&SubClass_00&Prot_00",
+            "USB\\DevClass_00&SubClass_00",
+            "USB\\DevClass_00",
+            "USB\\COMPOSITE"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001\\44B176A32C08",
+          "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+          "containerId": "{3F646645-30D5-51B2-A50E-E1720B71B73D}",
+          "usbInterfaceNumber": null,
+          "comPort": null,
+          "usbSerialNumber": "44B176A32C08",
+          "serialSource": "self_composite_instance_id",
+          "serialFormat": "plain_hex_12",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "tinyusb_cdc",
+          "locationInfo": "Port_#0003.Hub_#0001",
+          "driverInf": "usb.inf",
+          "driverDesc": "USB Composite Device",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbccgp"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "Ports",
+          "friendlyName": "USB 串行设备 (COM11)",
+          "deviceDesc": "USB 串行设备",
+          "busReportedDeviceDesc": "TinyUSB CDC",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0100&MI_00",
+            "USB\\VID_303A&PID_1001&MI_00"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+            "USB\\COMPAT_VID_303a&Class_02",
+            "USB\\Class_02&SubClass_02&Prot_00",
+            "USB\\Class_02&SubClass_02",
+            "USB\\Class_02"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&2B00492&0&0000",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44B176A32C08",
+          "containerId": "{3F646645-30D5-51B2-A50E-E1720B71B73D}",
+          "usbInterfaceNumber": "00",
+          "comPort": "COM11",
+          "usbSerialNumber": "44B176A32C08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "plain_hex_12",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "tinyusb_cdc",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "usbser.inf",
+          "driverDesc": "USB 串行设备",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbser"
+        }
+      ],
+      "allPresentComPorts": [
+        {
+          "comPort": "COM6",
+          "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM4",
+          "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM9",
+          "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM8",
+          "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM11",
+          "friendlyName": "USB 串行设备 (COM11)",
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&2B00492&0&0000",
+          "isEspressif": true
+        }
+      ]
+    },
+    "postTouchPnpSamples": [
+      {
+        "label": "post_touch_2s",
+        "atRelMs": 68628.5,
+        "timestamp": "2026-12-29T02:11:09.5513816+08:00",
+        "readOnly": true,
+        "serialPortOpened": false,
+        "dataSentToDevice": false,
+        "deviceStateChanged": false,
+        "presentOnlyFilter": true,
+        "counts": {
+          "espressifTotalNodes": 3,
+          "espressifPresentNodes": 3,
+          "espressifHistoricalNodes": 0,
+          "espressifPresentComPorts": 1,
+          "allHostPresentComPorts": 5
+        },
+        "espressifNodes": [
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "USB",
+            "friendlyName": "USB Composite Device",
+            "deviceDesc": "USB Composite Device",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101",
+              "USB\\VID_303A&PID_1001"
+            ],
+            "compatibleIds": [
+              "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+              "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+              "USB\\COMPAT_VID_303A&DevClass_00",
+              "USB\\DevClass_00&SubClass_00&Prot_00",
+              "USB\\DevClass_00&SubClass_00",
+              "USB\\DevClass_00",
+              "USB\\COMPOSITE"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": null,
+            "comPort": null,
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "self_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "Port_#0003.Hub_#0001",
+            "driverInf": "usb.inf",
+            "driverDesc": "USB Composite Device",
+            "driverProvider": "Microsoft",
+            "driverVersion": "10.0.26100.10248",
+            "service": "usbccgp"
+          },
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "Ports",
+            "friendlyName": "USB 串行设备 (COM7)",
+            "deviceDesc": "USB 串行设备",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101&MI_00",
+              "USB\\VID_303A&PID_1001&MI_00"
+            ],
+            "compatibleIds": [
+              "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+              "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+              "USB\\COMPAT_VID_303a&Class_02",
+              "USB\\Class_02&SubClass_02&Prot_00",
+              "USB\\Class_02&SubClass_02",
+              "USB\\Class_02"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+            "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": "00",
+            "comPort": "COM7",
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "parent_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+            "driverInf": "usbser.inf",
+            "driverDesc": "USB 串行设备",
+            "driverProvider": "Microsoft",
+            "driverVersion": "10.0.26100.10248",
+            "service": "usbser"
+          },
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "USBDevice",
+            "friendlyName": "USB JTAG/serial debug unit",
+            "deviceDesc": "USB JTAG debug unit",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101&MI_02",
+              "USB\\VID_303A&PID_1001&MI_02"
+            ],
+            "compatibleIds": [
+              "USB\\MS_COMP_WINUSB",
+              "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff&Prot_01",
+              "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff",
+              "USB\\COMPAT_VID_303a&Class_ff",
+              "USB\\Class_ff&SubClass_ff&Prot_01",
+              "USB\\Class_ff&SubClass_ff",
+              "USB\\Class_ff"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001&MI_02\\6&300A5BDF&0&0002",
+            "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": "02",
+            "comPort": null,
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "parent_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+            "driverInf": "oem112.inf",
+            "driverDesc": "USB JTAG debug unit",
+            "driverProvider": "libwdi",
+            "driverVersion": "6.1.7600.16386",
+            "service": "WinUSB"
+          }
+        ],
+        "allPresentComPorts": [
+          {
+            "comPort": "COM7",
+            "friendlyName": "USB 串行设备 (COM7)",
+            "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+            "isEspressif": true
+          },
+          {
+            "comPort": "COM6",
+            "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM4",
+            "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM9",
+            "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM8",
+            "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+            "isEspressif": false
+          }
+        ]
+      },
+      {
+        "label": "post_touch_4s",
+        "atRelMs": 75999.6,
+        "timestamp": "2026-12-29T02:11:16.9319995+08:00",
+        "readOnly": true,
+        "serialPortOpened": false,
+        "dataSentToDevice": false,
+        "deviceStateChanged": false,
+        "presentOnlyFilter": true,
+        "counts": {
+          "espressifTotalNodes": 3,
+          "espressifPresentNodes": 3,
+          "espressifHistoricalNodes": 0,
+          "espressifPresentComPorts": 1,
+          "allHostPresentComPorts": 5
+        },
+        "espressifNodes": [
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "USB",
+            "friendlyName": "USB Composite Device",
+            "deviceDesc": "USB Composite Device",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101",
+              "USB\\VID_303A&PID_1001"
+            ],
+            "compatibleIds": [
+              "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+              "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+              "USB\\COMPAT_VID_303A&DevClass_00",
+              "USB\\DevClass_00&SubClass_00&Prot_00",
+              "USB\\DevClass_00&SubClass_00",
+              "USB\\DevClass_00",
+              "USB\\COMPOSITE"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": null,
+            "comPort": null,
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "self_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "Port_#0003.Hub_#0001",
+            "driverInf": "usb.inf",
+            "driverDesc": "USB Composite Device",
+            "driverProvider": "Microsoft",
+            "driverVersion": "10.0.26100.10248",
+            "service": "usbccgp"
+          },
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "Ports",
+            "friendlyName": "USB 串行设备 (COM7)",
+            "deviceDesc": "USB 串行设备",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101&MI_00",
+              "USB\\VID_303A&PID_1001&MI_00"
+            ],
+            "compatibleIds": [
+              "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+              "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+              "USB\\COMPAT_VID_303a&Class_02",
+              "USB\\Class_02&SubClass_02&Prot_00",
+              "USB\\Class_02&SubClass_02",
+              "USB\\Class_02"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+            "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": "00",
+            "comPort": "COM7",
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "parent_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+            "driverInf": "usbser.inf",
+            "driverDesc": "USB 串行设备",
+            "driverProvider": "Microsoft",
+            "driverVersion": "10.0.26100.10248",
+            "service": "usbser"
+          },
+          {
+            "present": true,
+            "status": "OK",
+            "pnpClass": "USBDevice",
+            "friendlyName": "USB JTAG/serial debug unit",
+            "deviceDesc": "USB JTAG debug unit",
+            "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+            "vid": "0x303A",
+            "pid": "0x1001",
+            "hardwareIds": [
+              "USB\\VID_303A&PID_1001&REV_0101&MI_02",
+              "USB\\VID_303A&PID_1001&MI_02"
+            ],
+            "compatibleIds": [
+              "USB\\MS_COMP_WINUSB",
+              "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff&Prot_01",
+              "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff",
+              "USB\\COMPAT_VID_303a&Class_ff",
+              "USB\\Class_ff&SubClass_ff&Prot_01",
+              "USB\\Class_ff&SubClass_ff",
+              "USB\\Class_ff"
+            ],
+            "instanceId": "USB\\VID_303A&PID_1001&MI_02\\6&300A5BDF&0&0002",
+            "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+            "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+            "usbInterfaceNumber": "02",
+            "comPort": null,
+            "usbSerialNumber": "44:B1:76:A3:2C:08",
+            "serialSource": "parent_composite_instance_id",
+            "serialFormat": "colon_mac_17",
+            "canonicalMac": "44b176a32c08",
+            "observedUsbMode": "usb_serial_jtag",
+            "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+            "driverInf": "oem112.inf",
+            "driverDesc": "USB JTAG debug unit",
+            "driverProvider": "libwdi",
+            "driverVersion": "6.1.7600.16386",
+            "service": "WinUSB"
+          }
+        ],
+        "allPresentComPorts": [
+          {
+            "comPort": "COM7",
+            "friendlyName": "USB 串行设备 (COM7)",
+            "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+            "isEspressif": true
+          },
+          {
+            "comPort": "COM6",
+            "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM4",
+            "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM9",
+            "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+            "isEspressif": false
+          },
+          {
+            "comPort": "COM8",
+            "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+            "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+            "isEspressif": false
+          }
+        ]
+      }
+    ],
+    "postSyncPnp": {
+      "label": "post_rom_sync",
+      "atRelMs": 96223.9,
+      "timestamp": "2026-12-29T02:11:37.1130782+08:00",
+      "readOnly": true,
+      "serialPortOpened": false,
+      "dataSentToDevice": false,
+      "deviceStateChanged": false,
+      "presentOnlyFilter": true,
+      "counts": {
+        "espressifTotalNodes": 3,
+        "espressifPresentNodes": 3,
+        "espressifHistoricalNodes": 0,
+        "espressifPresentComPorts": 1,
+        "allHostPresentComPorts": 5
+      },
+      "espressifNodes": [
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USB",
+          "friendlyName": "USB Composite Device",
+          "deviceDesc": "USB Composite Device",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101",
+            "USB\\VID_303A&PID_1001"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+            "USB\\COMPAT_VID_303A&DevClass_00",
+            "USB\\DevClass_00&SubClass_00&Prot_00",
+            "USB\\DevClass_00&SubClass_00",
+            "USB\\DevClass_00",
+            "USB\\COMPOSITE"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": null,
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "self_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "Port_#0003.Hub_#0001",
+          "driverInf": "usb.inf",
+          "driverDesc": "USB Composite Device",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbccgp"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "Ports",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "deviceDesc": "USB 串行设备",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_00",
+            "USB\\VID_303A&PID_1001&MI_00"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+            "USB\\COMPAT_VID_303a&Class_02",
+            "USB\\Class_02&SubClass_02&Prot_00",
+            "USB\\Class_02&SubClass_02",
+            "USB\\Class_02"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "00",
+          "comPort": "COM7",
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "usbser.inf",
+          "driverDesc": "USB 串行设备",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbser"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USBDevice",
+          "friendlyName": "USB JTAG/serial debug unit",
+          "deviceDesc": "USB JTAG debug unit",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_02",
+            "USB\\VID_303A&PID_1001&MI_02"
+          ],
+          "compatibleIds": [
+            "USB\\MS_COMP_WINUSB",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff&Prot_01",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff",
+            "USB\\COMPAT_VID_303a&Class_ff",
+            "USB\\Class_ff&SubClass_ff&Prot_01",
+            "USB\\Class_ff&SubClass_ff",
+            "USB\\Class_ff"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_02\\6&300A5BDF&0&0002",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "02",
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "oem112.inf",
+          "driverDesc": "USB JTAG debug unit",
+          "driverProvider": "libwdi",
+          "driverVersion": "6.1.7600.16386",
+          "service": "WinUSB"
+        }
+      ],
+      "allPresentComPorts": [
+        {
+          "comPort": "COM7",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "isEspressif": true
+        },
+        {
+          "comPort": "COM6",
+          "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM4",
+          "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM9",
+          "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM8",
+          "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+          "isEspressif": false
+        }
+      ]
+    },
+    "romSyncResult": {
+      "ok": true,
+      "syncStubDetected": false,
+      "chipId": 9,
+      "chipName": "ESP32-S3",
+      "baseMac": "44:b1:76:a3:2c:08",
+      "canonicalMac": "44b176a32c08",
+      "matchesTargetMonochrome": true,
+      "durationMs": 89.4
+    },
+    "serialEvents": [
+      {
+        "event": "disconnect",
+        "atRelMs": 60148.5,
+        "timestamp": "2026-12-28T18:11:01.217Z",
+        "port": {
+          "tag": "P1(0x303a:0x1001)",
+          "usbVendorId": 12346,
+          "usbProductId": 4097,
+          "vidHex": "0x303a",
+          "pidHex": "0x1001"
+        },
+        "isAppPortObj": true
+      }
+    ],
+    "getPortsSnapshots": [
+      {
+        "label": "initial_on_load",
+        "atRelMs": 42.9,
+        "timestamp": "2026-12-28T18:10:01.112Z",
+        "count": 0,
+        "ports": []
+      },
+      {
+        "label": "after_select_app",
+        "atRelMs": 4981.3,
+        "timestamp": "2026-12-28T18:10:06.050Z",
+        "count": 1,
+        "ports": [
+          {
+            "tag": "P1(0x303a:0x1001)",
+            "usbVendorId": 12346,
+            "usbProductId": 4097,
+            "vidHex": "0x303a",
+            "pidHex": "0x1001",
+            "isAppPortObj": true,
+            "isRomPortObj": false
+          }
+        ]
+      },
+      {
+        "label": "after_select_app",
+        "atRelMs": 44484.9,
+        "timestamp": "2026-12-28T18:10:45.554Z",
+        "count": 1,
+        "ports": [
+          {
+            "tag": "P1(0x303a:0x1001)",
+            "usbVendorId": 12346,
+            "usbProductId": 4097,
+            "vidHex": "0x303a",
+            "pidHex": "0x1001",
+            "isAppPortObj": true,
+            "isRomPortObj": false
+          }
+        ]
+      },
+      {
+        "label": "on_disconnect_event",
+        "atRelMs": 60151.4,
+        "timestamp": "2026-12-28T18:11:01.220Z",
+        "count": 0,
+        "ports": []
+      },
+      {
+        "label": "t_plus_600ms",
+        "atRelMs": 60717,
+        "timestamp": "2026-12-28T18:11:01.786Z",
+        "count": 0,
+        "ports": []
+      },
+      {
+        "label": "t_plus_2000ms",
+        "atRelMs": 62120.6,
+        "timestamp": "2026-12-28T18:11:03.189Z",
+        "count": 0,
+        "ports": []
+      },
+      {
+        "label": "t_plus_4s",
+        "atRelMs": 70640.4,
+        "timestamp": "2026-12-28T18:11:11.709Z",
+        "count": 0,
+        "ports": []
+      },
+      {
+        "label": "after_manual_reauth_rom",
+        "atRelMs": 86413.2,
+        "timestamp": "2026-12-28T18:11:27.482Z",
+        "count": 1,
+        "ports": [
+          {
+            "tag": "P2(0x303a:0x1001)",
+            "usbVendorId": 12346,
+            "usbProductId": 4097,
+            "vidHex": "0x303a",
+            "pidHex": "0x1001",
+            "isAppPortObj": false,
+            "isRomPortObj": true
+          }
+        ]
+      }
+    ],
+    "stages": [
+      {
+        "stageId": "ST1a",
+        "name": "选择运行态串口并授权",
+        "atRelMs": 4982.1,
+        "timestamp": "2026-12-28T18:10:06.051Z",
+        "ok": true,
+        "durationMs": 2418.9,
+        "detail": "已授权 P1(0x303a:0x1001)（尚未打开串口）"
+      },
+      {
+        "stageId": "ST1b",
+        "name": "实验前 Windows PnP 单板核验",
+        "atRelMs": 10599.6,
+        "timestamp": "2026-12-28T18:10:11.668Z",
+        "ok": true,
+        "durationMs": 5616.4,
+        "detail": "确认唯一黑白屏在位: COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D})"
+      },
+      {
+        "stageId": "ST1a",
+        "name": "选择运行态串口并授权",
+        "atRelMs": 44485.5,
+        "timestamp": "2026-12-28T18:10:45.554Z",
+        "ok": true,
+        "durationMs": 2739,
+        "detail": "已授权 P1(0x303a:0x1001)（尚未打开串口）"
+      },
+      {
+        "stageId": "ST1b",
+        "name": "实验前 Windows PnP 单板核验",
+        "atRelMs": 49953.6,
+        "timestamp": "2026-12-28T18:10:51.022Z",
+        "ok": true,
+        "durationMs": 5467.5,
+        "detail": "确认唯一黑白屏在位: COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D})"
+      },
+      {
+        "stageId": "ST2a",
+        "name": "执行 1200 bps line coding touch",
+        "atRelMs": 60111.6,
+        "timestamp": "2026-12-28T18:11:01.180Z",
+        "ok": false,
+        "durationMs": 20,
+        "detail": "open(1200)=NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port. | hold=120ms | close=InvalidStateError: Failed to execute 'close' on 'SerialPort': The port is already closed."
+      },
+      {
+        "stageId": "ST2b",
+        "name": "观测 USB 重枚举与浏览器自动获权",
+        "atRelMs": 76000,
+        "timestamp": "2026-12-28T18:11:17.069Z",
+        "ok": true,
+        "durationMs": 15885.8,
+        "detail": "disconnect=56.9ms | Windows 已枚举 ROM: COM7 (44:B1:76:A3:2C:08, {D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | 浏览器 getPorts() 未自动获权 -> 需要二次人工授权"
+      },
+      {
+        "stageId": "ST3",
+        "name": "手动授权新枚举 ROM 串口",
+        "atRelMs": 86416,
+        "timestamp": "2026-12-28T18:11:27.485Z",
+        "ok": true,
+        "durationMs": 2181,
+        "detail": "已手动授权 P2(0x303a:0x1001) (sameObjectAsAppPort=false)"
+      },
+      {
+        "stageId": "ST4",
+        "name": "只读 ROM SYNC 与 Base MAC 身份关联",
+        "atRelMs": 90352.7,
+        "timestamp": "2026-12-28T18:11:31.421Z",
+        "ok": true,
+        "durationMs": 89.5,
+        "detail": "SYNC 成功 | Chip ID=9 (ESP32-S3) | Base MAC=44:b1:76:a3:2c:08 | 身份关联一致=true (零 stub, 零寄存器写入)"
+      }
+    ],
+    "logs": [
+      "[+      43 ms | 2026-12-28T18:10:01.112Z] [getPorts:initial_on_load] count=0 []",
+      "[+  4981.3 ms | 2026-12-28T18:10:06.050Z] [getPorts:after_select_app] count=1 [P1(0x303a:0x1001)]",
+      "[+  4982.4 ms | 2026-12-28T18:10:06.051Z] [LIFECYCLE] -> PRE_CHECK_PNP",
+      "[+ 10599.1 ms | 2026-12-28T18:10:11.668Z] [Windows PnP:pre_touch] present=2: composite(44B176A32C08,tinyusb_cdc,{3F646645-30D5-51B2-A50E-E1720B71B73D}) | COM11(44B176A32C08,tinyusb_cdc,{3F646645-30D5-51B2-A50E-E1720B71B73D})",
+      "[+ 10599.7 ms | 2026-12-28T18:10:11.668Z] [LIFECYCLE] -> APP_PORT_AUTHORIZED",
+      "[+   44485 ms | 2026-12-28T18:10:45.554Z] [getPorts:after_select_app] count=1 [P1(0x303a:0x1001)]",
+      "[+ 44485.7 ms | 2026-12-28T18:10:45.554Z] [LIFECYCLE] -> PRE_CHECK_PNP",
+      "[+ 49953.1 ms | 2026-12-28T18:10:51.022Z] [Windows PnP:pre_touch] present=2: composite(44B176A32C08,tinyusb_cdc,{3F646645-30D5-51B2-A50E-E1720B71B73D}) | COM11(44B176A32C08,tinyusb_cdc,{3F646645-30D5-51B2-A50E-E1720B71B73D})",
+      "[+ 49953.7 ms | 2026-12-28T18:10:51.022Z] [LIFECYCLE] -> APP_PORT_AUTHORIZED",
+      "[+ 60091.6 ms | 2026-12-28T18:11:01.160Z] [LIFECYCLE] -> OPENING_1200_BPS",
+      "[+ 60092.8 ms | 2026-12-28T18:11:01.162Z] 开始执行 1200 bps touch -> P1(0x303a:0x1001) (hold=120 ms, 零数据字节写入, 零 DTR/RTS 复位)",
+      "[+ 60106.1 ms | 2026-12-28T18:11:01.175Z] open({baudRate:1200}) 异常: NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port.",
+      "[+   60107 ms | 2026-12-28T18:11:01.176Z] [LIFECYCLE] -> CLOSING_1200_BPS",
+      "[+ 60107.5 ms | 2026-12-28T18:11:01.176Z] close() 返回（若设备已瞬断属常见现象）: InvalidStateError: Failed to execute 'close' on 'SerialPort': The port is already closed.",
+      "[+ 60111.9 ms | 2026-12-28T18:11:01.181Z] [LIFECYCLE] -> OBSERVING_REENUMERATION",
+      "[+ 60148.6 ms | 2026-12-28T18:11:01.217Z] [WebSerial EVENT] disconnect -> P1(0x303a:0x1001) (isAppPortObj=true)",
+      "[+ 60151.4 ms | 2026-12-28T18:11:01.220Z] [getPorts:on_disconnect_event] count=0 []",
+      "[+   60717 ms | 2026-12-28T18:11:01.786Z] [getPorts:t_plus_600ms] count=0 []",
+      "[+ 62120.7 ms | 2026-12-28T18:11:03.189Z] [getPorts:t_plus_2000ms] count=0 []",
+      "[+ 68627.9 ms | 2026-12-28T18:11:09.697Z] [Windows PnP:post_touch_2s] present=3: composite(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | COM7(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | 02(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20})",
+      "[+ 70640.5 ms | 2026-12-28T18:11:11.709Z] [getPorts:t_plus_4s] count=0 []",
+      "[+   75999 ms | 2026-12-28T18:11:17.068Z] [Windows PnP:post_touch_4s] present=3: composite(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | COM7(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | 02(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20})",
+      "[+ 75999.6 ms | 2026-12-28T18:11:17.068Z] [LIFECYCLE] -> ROM_ENUMERATED_AWAITING_BROWSER_REAUTH",
+      "[+ 86413.3 ms | 2026-12-28T18:11:27.482Z] [getPorts:after_manual_reauth_rom] count=1 [P2(0x303a:0x1001)]",
+      "[+ 86414.5 ms | 2026-12-28T18:11:27.483Z] [LIFECYCLE] -> ROM_PORT_MANUALLY_AUTHORIZED",
+      "[+ 90263.2 ms | 2026-12-28T18:11:31.332Z] [LIFECYCLE] -> ROM_READONLY_SYNC",
+      "[+ 90336.8 ms | 2026-12-28T18:11:31.406Z] [esptool-js] esptool.js",
+      "[+ 90337.6 ms | 2026-12-28T18:11:31.406Z] [esptool-js] Serial port WebSerial VendorID 0x303a ProductID 0x1001",
+      "[+ 90338.1 ms | 2026-12-28T18:11:31.407Z] [esptool-js] Connecting...",
+      "[+ 90364.3 ms | 2026-12-28T18:11:31.433Z] [Step 4] 已正常关闭 ROM 串口（未发任何复位指令）。",
+      "[+ 96223.3 ms | 2026-12-28T18:11:37.292Z] [Windows PnP:post_rom_sync] present=3: composite(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | COM7(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20}) | 02(44:B1:76:A3:2C:08,usb_serial_jtag,{D64A54F5-242C-5BCA-8A59-DC40B0334D20})",
+      "[+ 96223.9 ms | 2026-12-28T18:11:37.293Z] [LIFECYCLE] -> B02B1_COMPLETED_ROM_PORT_CLOSED"
+    ]
+  }
+}

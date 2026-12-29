@@ -1,0 +1,871 @@
+{
+  "experimentId": "B02b2-Edge-20261229-022224",
+  "phase": "B-02b-2",
+  "timestamp": "2026-12-28T18:22:35.556Z",
+  "environment": {
+    "collectedAt": "2026-12-29T02:22:35.2624474+08:00",
+    "readOnly": true,
+    "serialPortOpened": false,
+    "dataSentToDevice": false,
+    "git": {
+      "branch": "website",
+      "commit": "306953b96f1be50e273e46b3314ef21d192c5dc9",
+      "dirty": true
+    },
+    "os": {
+      "caption": "Microsoft Windows 11 专业版",
+      "version": "10.0.26300",
+      "buildNumber": "26300",
+      "architecture": "64 位"
+    },
+    "runtime": {
+      "powershell": "7.6.11",
+      "node": "v26.12.1",
+      "npm": "11.20.0",
+      "python": "Python 3.12.4",
+      "playwright": "1.66.1"
+    },
+    "browsers": {
+      "chrome": {
+        "installed": true,
+        "version": "159.0.8154.113",
+        "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+      },
+      "edge": {
+        "installed": true,
+        "version": "159.0.4402.78",
+        "path": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+      }
+    },
+    "auxiliaryTools": {
+      "usbPcapInstalled": true,
+      "localEsptool531Present": false,
+      "note": "Python esptool not invoked against any device in B-01."
+    },
+    "usbSummary": {
+      "presentUsbClassCount": 7,
+      "presentUsbBusDeviceCount": 21,
+      "presentSerialPortCount": 5,
+      "espressifPresentNodeCount": 3,
+      "espressifTotalRecordedNodeCount": 10
+    }
+  },
+  "browserExperiment": {
+    "phase": "B-02b-2",
+    "startedAt": "2026-12-28T18:22:15.408Z",
+    "completedAt": "2026-12-28T18:22:24.613Z",
+    "browser": {
+      "brand": "Edge",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+      "isSecureContext": true,
+      "locationHref": "http://localhost:18734/research/b02b2/"
+    },
+    "portInfo": {
+      "usbVendorId": 12346,
+      "usbProductId": 4097,
+      "vidHex": "0x303a",
+      "pidHex": "0x1001"
+    },
+    "expectedTargetMac": "44:b1:76:a3:2c:08",
+    "safetyAudit": {
+      "flashWritten": false,
+      "flashErased": false,
+      "efuseModified": false,
+      "ramStubUploaded": false,
+      "registersWritten": false,
+      "watchdogModified": false,
+      "forceDownloadBootCleared": false,
+      "dtrRtsResetExecuted": false,
+      "watchdogResetExecuted": false,
+      "romExited": false,
+      "usbDisconnectedDuringRun": false,
+      "runtimeWriteGuardsActive": true
+    },
+    "allPassed": true,
+    "fatalError": null,
+    "pnpBefore": {
+      "timestamp": "2026-12-29T02:22:00.2285748+08:00",
+      "readOnly": true,
+      "serialPortOpened": false,
+      "dataSentToDevice": false,
+      "deviceStateChanged": false,
+      "presentOnlyFilter": true,
+      "counts": {
+        "espressifTotalNodes": 3,
+        "espressifPresentNodes": 3,
+        "espressifHistoricalNodes": 0,
+        "espressifPresentComPorts": 1,
+        "allHostPresentComPorts": 5
+      },
+      "espressifNodes": [
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USB",
+          "friendlyName": "USB Composite Device",
+          "deviceDesc": "USB Composite Device",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101",
+            "USB\\VID_303A&PID_1001"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+            "USB\\COMPAT_VID_303A&DevClass_00",
+            "USB\\DevClass_00&SubClass_00&Prot_00",
+            "USB\\DevClass_00&SubClass_00",
+            "USB\\DevClass_00",
+            "USB\\COMPOSITE"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": null,
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "self_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "Port_#0003.Hub_#0001",
+          "driverInf": "usb.inf",
+          "driverDesc": "USB Composite Device",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbccgp"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "Ports",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "deviceDesc": "USB 串行设备",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_00",
+            "USB\\VID_303A&PID_1001&MI_00"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+            "USB\\COMPAT_VID_303a&Class_02",
+            "USB\\Class_02&SubClass_02&Prot_00",
+            "USB\\Class_02&SubClass_02",
+            "USB\\Class_02"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "00",
+          "comPort": "COM7",
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "usbser.inf",
+          "driverDesc": "USB 串行设备",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbser"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USBDevice",
+          "friendlyName": "USB JTAG/serial debug unit",
+          "deviceDesc": "USB JTAG debug unit",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_02",
+            "USB\\VID_303A&PID_1001&MI_02"
+          ],
+          "compatibleIds": [
+            "USB\\MS_COMP_WINUSB",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff&Prot_01",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff",
+            "USB\\COMPAT_VID_303a&Class_ff",
+            "USB\\Class_ff&SubClass_ff&Prot_01",
+            "USB\\Class_ff&SubClass_ff",
+            "USB\\Class_ff"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_02\\6&300A5BDF&0&0002",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "02",
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "oem112.inf",
+          "driverDesc": "USB JTAG debug unit",
+          "driverProvider": "libwdi",
+          "driverVersion": "6.1.7600.16386",
+          "service": "WinUSB"
+        }
+      ],
+      "allPresentComPorts": [
+        {
+          "comPort": "COM7",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "isEspressif": true
+        },
+        {
+          "comPort": "COM6",
+          "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM4",
+          "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM9",
+          "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM8",
+          "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+          "isEspressif": false
+        }
+      ]
+    },
+    "pnpAfter": {
+      "timestamp": "2026-12-29T02:22:24.3203070+08:00",
+      "readOnly": true,
+      "serialPortOpened": false,
+      "dataSentToDevice": false,
+      "deviceStateChanged": false,
+      "presentOnlyFilter": true,
+      "counts": {
+        "espressifTotalNodes": 3,
+        "espressifPresentNodes": 3,
+        "espressifHistoricalNodes": 0,
+        "espressifPresentComPorts": 1,
+        "allHostPresentComPorts": 5
+      },
+      "espressifNodes": [
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USB",
+          "friendlyName": "USB Composite Device",
+          "deviceDesc": "USB Composite Device",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101",
+            "USB\\VID_303A&PID_1001"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00&Prot00",
+            "USB\\COMPAT_VID_303A&DevClass_00&SubClass_00",
+            "USB\\COMPAT_VID_303A&DevClass_00",
+            "USB\\DevClass_00&SubClass_00&Prot_00",
+            "USB\\DevClass_00&SubClass_00",
+            "USB\\DevClass_00",
+            "USB\\COMPOSITE"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "parentInstanceId": "USB\\ROOT_HUB30\\4&2df8b57e&0&0",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": null,
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "self_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "Port_#0003.Hub_#0001",
+          "driverInf": "usb.inf",
+          "driverDesc": "USB Composite Device",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbccgp"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "Ports",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "deviceDesc": "USB 串行设备",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_00",
+            "USB\\VID_303A&PID_1001&MI_00"
+          ],
+          "compatibleIds": [
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02&Prot_00",
+            "USB\\COMPAT_VID_303a&Class_02&SubClass_02",
+            "USB\\COMPAT_VID_303a&Class_02",
+            "USB\\Class_02&SubClass_02&Prot_00",
+            "USB\\Class_02&SubClass_02",
+            "USB\\Class_02"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "00",
+          "comPort": "COM7",
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "usbser.inf",
+          "driverDesc": "USB 串行设备",
+          "driverProvider": "Microsoft",
+          "driverVersion": "10.0.26100.10248",
+          "service": "usbser"
+        },
+        {
+          "present": true,
+          "status": "OK",
+          "pnpClass": "USBDevice",
+          "friendlyName": "USB JTAG/serial debug unit",
+          "deviceDesc": "USB JTAG debug unit",
+          "busReportedDeviceDesc": "USB JTAG/serial debug unit",
+          "vid": "0x303A",
+          "pid": "0x1001",
+          "hardwareIds": [
+            "USB\\VID_303A&PID_1001&REV_0101&MI_02",
+            "USB\\VID_303A&PID_1001&MI_02"
+          ],
+          "compatibleIds": [
+            "USB\\MS_COMP_WINUSB",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff&Prot_01",
+            "USB\\COMPAT_VID_303a&Class_ff&SubClass_ff",
+            "USB\\COMPAT_VID_303a&Class_ff",
+            "USB\\Class_ff&SubClass_ff&Prot_01",
+            "USB\\Class_ff&SubClass_ff",
+            "USB\\Class_ff"
+          ],
+          "instanceId": "USB\\VID_303A&PID_1001&MI_02\\6&300A5BDF&0&0002",
+          "parentInstanceId": "USB\\VID_303A&PID_1001\\44:B1:76:A3:2C:08",
+          "containerId": "{D64A54F5-242C-5BCA-8A59-DC40B0334D20}",
+          "usbInterfaceNumber": "02",
+          "comPort": null,
+          "usbSerialNumber": "44:B1:76:A3:2C:08",
+          "serialSource": "parent_composite_instance_id",
+          "serialFormat": "colon_mac_17",
+          "canonicalMac": "44b176a32c08",
+          "observedUsbMode": "usb_serial_jtag",
+          "locationInfo": "0000.0014.0000.003.000.000.000.000.000",
+          "driverInf": "oem112.inf",
+          "driverDesc": "USB JTAG debug unit",
+          "driverProvider": "libwdi",
+          "driverVersion": "6.1.7600.16386",
+          "service": "WinUSB"
+        }
+      ],
+      "allPresentComPorts": [
+        {
+          "comPort": "COM7",
+          "friendlyName": "USB 串行设备 (COM7)",
+          "instanceId": "USB\\VID_303A&PID_1001&MI_00\\6&300A5BDF&0&0000",
+          "isEspressif": true
+        },
+        {
+          "comPort": "COM6",
+          "friendlyName": "蓝牙链接上的标准串行 (COM6)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&0001027D_PID&4103\\7&64B1405&0&F820A931CD7F_C00000000",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM4",
+          "friendlyName": "蓝牙链接上的标准串行 (COM4)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000002",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM9",
+          "friendlyName": "蓝牙链接上的标准串行 (COM9)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_LOCALMFG&0000\\7&64B1405&0&000000000000_00000003",
+          "isEspressif": false
+        },
+        {
+          "comPort": "COM8",
+          "friendlyName": "蓝牙链接上的标准串行 (COM8)",
+          "instanceId": "BTHENUM\\{00001101-0000-1000-8000-00805F9B34FB}_VID&000102B0_PID&0000\\7&64B1405&0&407218CFA812_C00000000",
+          "isEspressif": false
+        }
+      ]
+    },
+    "b02aBaseline": {
+      "experimentId": "B02a-20261229-014516",
+      "timestamp": "2026-12-28T17:45:33.745Z",
+      "chipId": 9,
+      "chipName": "ESP32-S3",
+      "baseMac": "44:b1:76:a3:2c:08",
+      "description": "ESP32-S3 (QFN56) (revision v0.2)",
+      "majorRev": 0,
+      "minorRev": 2,
+      "features": [
+        "Wi-Fi",
+        "BLE",
+        "Embedded PSRAM 8MB (AP_3v3)"
+      ],
+      "crystalMHz": 40,
+      "securityInfo": {
+        "flags": 0,
+        "flashCryptCnt": 0,
+        "keyPurposes": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          12
+        ],
+        "chipId": 9,
+        "apiVersion": 0,
+        "parsedFlags": {
+          "SECURE_BOOT_EN": false,
+          "SECURE_BOOT_AGGRESSIVE_REVOKE": false,
+          "SECURE_DOWNLOAD_ENABLE": false,
+          "SECURE_BOOT_KEY_REVOKE0": false,
+          "SECURE_BOOT_KEY_REVOKE1": false,
+          "SECURE_BOOT_KEY_REVOKE2": false,
+          "SOFT_DIS_JTAG": false,
+          "HARD_DIS_JTAG": false,
+          "DIS_USB": false,
+          "DIS_DOWNLOAD_DCACHE": false,
+          "DIS_DOWNLOAD_ICACHE": false
+        }
+      },
+      "gpioStrap": {
+        "address": "0x60004038",
+        "rawHex": "0x00000000",
+        "rawUint32": 0,
+        "gpio0SpiBootBit3": false
+      },
+      "uartdevBufNo": {
+        "address": "0x3fcef14c",
+        "rawHex": "0x4",
+        "lowByte": 4,
+        "mode": "USB-OTG(4)"
+      },
+      "rtcCntlOption1": {
+        "address": "0x6000812c",
+        "rawHex": "0x00000000",
+        "forceDownloadBootBit0": false
+      },
+      "rtcCntlWdtConfig0": {
+        "address": "0x60008098",
+        "rawHex": "0x00013214",
+        "wdtEnBit31": false
+      },
+      "rtcCntlSwdConf": {
+        "address": "0x600080b4",
+        "rawHex": "0x04b00000",
+        "autoFeedBit31": false,
+        "disableBit30": false
+      }
+    },
+    "collected": {
+      "sync": {
+        "syncOk": true,
+        "syncStubDetected": false,
+        "romBaudrate": 115200
+      },
+      "chipId": 9,
+      "chipName": "ESP32-S3",
+      "secureDownloadMode": false,
+      "baseMac": "44:b1:76:a3:2c:08",
+      "description": "ESP32-S3 (QFN56) (revision v0.2)",
+      "majorRev": 0,
+      "minorRev": 2,
+      "features": [
+        "Wi-Fi",
+        "BLE",
+        "Embedded PSRAM 8MB (AP_3v3)"
+      ],
+      "crystalMHz": 40,
+      "securityInfo": {
+        "flags": 0,
+        "flashCryptCnt": 0,
+        "keyPurposes": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          12
+        ],
+        "chipId": 9,
+        "apiVersion": 0,
+        "parsedFlags": {
+          "SECURE_BOOT_EN": false,
+          "SECURE_BOOT_AGGRESSIVE_REVOKE": false,
+          "SECURE_DOWNLOAD_ENABLE": false,
+          "SECURE_BOOT_KEY_REVOKE0": false,
+          "SECURE_BOOT_KEY_REVOKE1": false,
+          "SECURE_BOOT_KEY_REVOKE2": false,
+          "SOFT_DIS_JTAG": false,
+          "HARD_DIS_JTAG": false,
+          "DIS_USB": false,
+          "DIS_DOWNLOAD_DCACHE": false,
+          "DIS_DOWNLOAD_ICACHE": false
+        }
+      },
+      "gpioStrap": {
+        "address": "0x60004038",
+        "rawHex": "0x00000023",
+        "rawUint32": 35,
+        "gpio0SpiBootBit3": false
+      },
+      "rtcCntlOption1": {
+        "address": "0x6000812c",
+        "rawHex": "0x00000001",
+        "rawUint32": 1,
+        "forceDownloadBootBit0": true
+      },
+      "rtcCntlWdtConfig0": {
+        "address": "0x60008098",
+        "rawHex": "0x3807fe00",
+        "rawUint32": 940047872,
+        "wdtEnBit31": false
+      },
+      "rtcCntlSwdConf": {
+        "address": "0x600080b4",
+        "rawHex": "0x84b00000",
+        "rawUint32": 2226126848,
+        "autoFeedBit31": true,
+        "disableBit30": false
+      },
+      "uartdevBufNo": {
+        "address": "0x3fcef14c",
+        "rawHex": "0x4",
+        "rawUint32": 4,
+        "lowByte": 4,
+        "mode": "USB-Serial/JTAG(4)"
+      }
+    },
+    "comparison": [
+      {
+        "item": "芯片身份与 Base MAC",
+        "source": "GET_SECURITY_INFO + eFuse 0x60007044/48",
+        "b02aValue": "Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08",
+        "b02b2Value": "Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08",
+        "verdict": "完全一致",
+        "explanation": "确认同一块黑白屏 ESP32-S3-RLCD-4.2"
+      },
+      {
+        "item": "Chip Revision 与特性",
+        "source": "eFuse Block1/2 只读",
+        "b02aValue": "ESP32-S3 (QFN56) (revision v0.2) | XTAL 40 MHz",
+        "b02b2Value": "ESP32-S3 (QFN56) (revision v0.2) | XTAL 40 MHz",
+        "verdict": "完全一致",
+        "explanation": "硅片版本、封装与晶振频率属于芯片固有只读属性"
+      },
+      {
+        "item": "GPIO_STRAP_REG",
+        "source": "0x60004038",
+        "b02aValue": "0x00000000 (bit3 GPIO0=0/DOWNLOAD)",
+        "b02b2Value": "0x00000023 (bit3 GPIO0=0/DOWNLOAD)",
+        "verdict": "部分一致",
+        "explanation": "手动按 BOOT 复位时 GPIO0 被拉低 (bit3=0)；1200 bps 软件进 ROM 未按 BOOT，GPIO0 保持上拉 (bit3=1/SPI_BOOT)"
+      },
+      {
+        "item": "RTC_CNTL_OPTION1_REG",
+        "source": "0x6000812c",
+        "b02aValue": "0x00000000 (bit0 FORCE_DOWNLOAD_BOOT=false)",
+        "b02b2Value": "0x00000001 (bit0 FORCE_DOWNLOAD_BOOT=true)",
+        "verdict": "存在差异",
+        "explanation": "1200 bps 路径由 usb_persist_restart(RESTART_BOOTLOADER) 置位 bit0=1，导致即便 GPIO0=1 仍强制进入 ROM；退出 ROM 前须清除此位或冷断电"
+      },
+      {
+        "item": "WDTCONFIG0 (RTC_CNTL_WDTCONFIG0_REG)",
+        "source": "0x60008098",
+        "b02aValue": "0x00013214 (bit31 WDT_EN=false)",
+        "b02b2Value": "0x3807fe00 (bit31 WDT_EN=false)",
+        "verdict": "部分一致",
+        "explanation": "RTC WDT 配置寄存器与手动 BOOT 存在差异，需结合位域进一步分析"
+      },
+      {
+        "item": "RTC_CNTL_SWD_CONF_REG (附带只读对照)",
+        "source": "0x600080b4",
+        "b02aValue": "0x04b00000 (AUTO_FEED=false, DIS=false)",
+        "b02b2Value": "0x84b00000 (AUTO_FEED=true, DIS=false)",
+        "verdict": "存在差异",
+        "explanation": "Super Watchdog 只读观测对照（零写入）"
+      },
+      {
+        "item": "UARTDEV_BUF_NO",
+        "source": "0x3fcef14c",
+        "b02aValue": "0x4 (lowByte=4, USB-Serial/JTAG(4))",
+        "b02b2Value": "0x4 (lowByte=4, USB-Serial/JTAG(4))",
+        "verdict": "完全一致",
+        "explanation": "均通过 ESP32-S3 硬件 USB-Serial/JTAG 通道 (ESP_ROM_USB_SERIAL_DEVICE_NUM=4) 通信，再次印证 esptool-js UARTDEV_BUF_NO_USB=3 常量错误"
+      },
+      {
+        "item": "Security Info",
+        "source": "GET_SECURITY_INFO (0x14)",
+        "b02aValue": "flags=0x0, flashCryptCnt=0, SDM=false",
+        "b02b2Value": "flags=0x0, flashCryptCnt=0, SDM=false",
+        "verdict": "完全一致",
+        "explanation": "安全下载标志位属于 eFuse 只读状态"
+      }
+    ],
+    "steps": [
+      {
+        "stepId": "R01",
+        "name": "ROM SYNC (no_reset)",
+        "requestSummary": "open({baudRate:115200}) + openAndSync('no_reset', 7)，零 DTR/RTS 复位",
+        "responseSummary": "SYNC 成功 (syncStubDetected=false)",
+        "responseData": {
+          "syncOk": true,
+          "syncStubDetected": false,
+          "romBaudrate": 115200
+        },
+        "durationMs": 19.2,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 同步，无持久状态变化",
+        "error": null
+      },
+      {
+        "stepId": "R02",
+        "name": "读取 Chip ID",
+        "requestSummary": "identifyChip() -> GET_SECURITY_INFO (0x14)",
+        "responseSummary": "Chip ID=9 (ESP32-S3), SDM=false",
+        "responseData": {
+          "chipId": 9,
+          "chipName": "ESP32-S3",
+          "secureDownloadMode": false
+        },
+        "durationMs": 5.3,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读",
+        "error": null
+      },
+      {
+        "stepId": "R03",
+        "name": "读取 Base MAC 并核验黑白屏身份",
+        "requestSummary": "readMac() -> ESP_READ_REG(0x60007044, 0x60007048)",
+        "responseSummary": "MAC=44:b1:76:a3:2c:08（与黑白屏目标一致）",
+        "responseData": {
+          "baseMac": "44:b1:76:a3:2c:08",
+          "expectedMonoMac": "44:b1:76:a3:2c:08",
+          "matchesTarget": true
+        },
+        "durationMs": 4.8,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读",
+        "error": null
+      },
+      {
+        "stepId": "R04",
+        "name": "读取 Chip Revision 与特性",
+        "requestSummary": "getChipDescription() + getMajorChipVersion() + getMinorChipVersion() + getChipFeatures() + getCrystalFreq()",
+        "responseSummary": "ESP32-S3 (QFN56) (revision v0.2) | Wi-Fi, BLE, Embedded PSRAM 8MB (AP_3v3) | XTAL 40 MHz",
+        "responseData": {
+          "description": "ESP32-S3 (QFN56) (revision v0.2)",
+          "majorRev": 0,
+          "minorRev": 2,
+          "features": [
+            "Wi-Fi",
+            "BLE",
+            "Embedded PSRAM 8MB (AP_3v3)"
+          ],
+          "crystalMHz": 40
+        },
+        "durationMs": 95.4,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读（eFuse Block1/2）",
+        "error": null
+      },
+      {
+        "stepId": "R05",
+        "name": "读取 Security Info",
+        "requestSummary": "getSecurityInfo(false) -> GET_SECURITY_INFO (0x14)",
+        "responseSummary": "flags=0x0, flashCryptCnt=0, chipId=9, apiVer=0, SDM=false",
+        "responseData": {
+          "flags": 0,
+          "flashCryptCnt": 0,
+          "keyPurposes": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            12
+          ],
+          "chipId": 9,
+          "apiVersion": 0,
+          "parsedFlags": {
+            "SECURE_BOOT_EN": false,
+            "SECURE_BOOT_AGGRESSIVE_REVOKE": false,
+            "SECURE_DOWNLOAD_ENABLE": false,
+            "SECURE_BOOT_KEY_REVOKE0": false,
+            "SECURE_BOOT_KEY_REVOKE1": false,
+            "SECURE_BOOT_KEY_REVOKE2": false,
+            "SOFT_DIS_JTAG": false,
+            "HARD_DIS_JTAG": false,
+            "DIS_USB": false,
+            "DIS_DOWNLOAD_DCACHE": false,
+            "DIS_DOWNLOAD_ICACHE": false
+          }
+        },
+        "durationMs": 5.8,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读",
+        "error": null
+      },
+      {
+        "stepId": "R06",
+        "name": "读取 GPIO_STRAP_REG",
+        "requestSummary": "readReg(0x60004038)",
+        "responseSummary": "GPIO_STRAP=0x00000023 (bit3 GPIO0=0/DOWNLOAD_BOOT)",
+        "responseData": {
+          "address": "0x60004038",
+          "rawHex": "0x00000023",
+          "rawUint32": 35,
+          "gpio0SpiBootBit3": false
+        },
+        "durationMs": 4.9,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读（零写入）",
+        "error": null
+      },
+      {
+        "stepId": "R07",
+        "name": "读取 RTC_CNTL_OPTION1 / WDTCONFIG0 / SWD_CONF / UARTDEV_BUF_NO",
+        "requestSummary": "readReg(0x6000812c, 0x60008098, 0x600080b4, 0x3fcef14c)",
+        "responseSummary": "OPTION1=0x00000001 (FORCE_DL=true) | WDT0=0x3807fe00 (EN=false) | SWD=0x84b00000 | BUF_NO=USB-Serial/JTAG(4)",
+        "responseData": {
+          "rtcCntlOption1": {
+            "address": "0x6000812c",
+            "rawHex": "0x00000001",
+            "rawUint32": 1,
+            "forceDownloadBootBit0": true
+          },
+          "rtcCntlWdtConfig0": {
+            "address": "0x60008098",
+            "rawHex": "0x3807fe00",
+            "rawUint32": 940047872,
+            "wdtEnBit31": false
+          },
+          "rtcCntlSwdConf": {
+            "address": "0x600080b4",
+            "rawHex": "0x84b00000",
+            "rawUint32": 2226126848,
+            "autoFeedBit31": true,
+            "disableBit30": false
+          },
+          "uartdevBufNo": {
+            "address": "0x3fcef14c",
+            "rawHex": "0x4",
+            "rawUint32": 4,
+            "lowByte": 4,
+            "mode": "USB-Serial/JTAG(4)"
+          }
+        },
+        "durationMs": 23,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "纯 ROM 只读（零寄存器写入、未清除 FORCE_DOWNLOAD_BOOT、未修改看门狗）",
+        "error": null
+      },
+      {
+        "stepId": "R08",
+        "name": "正常关闭串口（不发复位、不退出 ROM）",
+        "requestSummary": "transport.disconnect() -> reader.cancel() + port.close()",
+        "responseSummary": "串口已关闭 (readable=null, writable=null)，未执行任何复位",
+        "responseData": {
+          "closed": true
+        },
+        "durationMs": 12.1,
+        "ok": true,
+        "status": "PASS",
+        "retried": false,
+        "usbDisconnected": false,
+        "usesRamStub": false,
+        "sideEffect": "仅释放主机串口句柄；设备继续停留在当前 1200 bps ROM 状态",
+        "error": null
+      }
+    ],
+    "logs": [
+      "[2026-12-28T18:21:30.544Z] 页面初始化完成，已只读加载 B-02a 基线 B02a-20261229-014516。",
+      "[2026-12-28T18:21:45.853Z] 步骤 1 未完成: NotFoundError: Failed to execute 'requestPort' on 'Serial': No port selected by the user.",
+      "[2026-12-28T18:21:53.796Z] 用户已选择 Web Serial 端口 (0x303a:0x1001)，尚未打开串口。正在执行只读 Windows PnP 单板核验…",
+      "[2026-12-28T18:22:00.500Z] 只读 PnP 核验通过：唯一在位乐鑫串口 COM7 (44:B1:76:A3:2C:08, mode=usb_serial_jtag, ContainerId={D64A54F5-242C-5BCA-8A59-DC40B0334D20})。",
+      "[2026-12-28T18:22:15.433Z] [esptool-js] esptool.js",
+      "[2026-12-28T18:22:15.434Z] [esptool-js] Serial port WebSerial VendorID 0x303a ProductID 0x1001",
+      "[2026-12-28T18:22:15.435Z] >>> [R01] ROM SYNC (no_reset) — open({baudRate:115200}) + openAndSync('no_reset', 7)，零 DTR/RTS 复位",
+      "[2026-12-28T18:22:15.444Z] [esptool-js] Connecting...",
+      "[2026-12-28T18:22:15.463Z] <<< [R01] PASS (19.2 ms): SYNC 成功 (syncStubDetected=false)",
+      "[2026-12-28T18:22:15.465Z] >>> [R02] 读取 Chip ID — identifyChip() -> GET_SECURITY_INFO (0x14)",
+      "[2026-12-28T18:22:15.476Z] <<< [R02] PASS (5.3 ms): Chip ID=9 (ESP32-S3), SDM=false",
+      "[2026-12-28T18:22:15.477Z] >>> [R03] 读取 Base MAC 并核验黑白屏身份 — readMac() -> ESP_READ_REG(0x60007044, 0x60007048)",
+      "[2026-12-28T18:22:15.487Z] <<< [R03] PASS (4.8 ms): MAC=44:b1:76:a3:2c:08（与黑白屏目标一致）",
+      "[2026-12-28T18:22:15.490Z] >>> [R04] 读取 Chip Revision 与特性 — getChipDescription() + getMajorChipVersion() + getMinorChipVersion() + getChipFeatures() + getCrystalFreq()",
+      "[2026-12-28T18:22:15.591Z] <<< [R04] PASS (95.4 ms): ESP32-S3 (QFN56) (revision v0.2) | Wi-Fi, BLE, Embedded PSRAM 8MB (AP_3v3) | XTAL 40 MHz",
+      "[2026-12-28T18:22:15.595Z] >>> [R05] 读取 Security Info — getSecurityInfo(false) -> GET_SECURITY_INFO (0x14)",
+      "[2026-12-28T18:22:15.604Z] <<< [R05] PASS (5.8 ms): flags=0x0, flashCryptCnt=0, chipId=9, apiVer=0, SDM=false",
+      "[2026-12-28T18:22:15.606Z] >>> [R06] 读取 GPIO_STRAP_REG — readReg(0x60004038)",
+      "[2026-12-28T18:22:15.614Z] <<< [R06] PASS (4.9 ms): GPIO_STRAP=0x00000023 (bit3 GPIO0=0/DOWNLOAD_BOOT)",
+      "[2026-12-28T18:22:15.616Z] >>> [R07] 读取 RTC_CNTL_OPTION1 / WDTCONFIG0 / SWD_CONF / UARTDEV_BUF_NO — readReg(0x6000812c, 0x60008098, 0x600080b4, 0x3fcef14c)",
+      "[2026-12-28T18:22:15.645Z] <<< [R07] PASS (23 ms): OPTION1=0x00000001 (FORCE_DL=true) | WDT0=0x3807fe00 (EN=false) | SWD=0x84b00000 | BUF_NO=USB-Serial/JTAG(4)",
+      "[2026-12-28T18:22:15.647Z] >>> [R08] 正常关闭串口（不发复位、不退出 ROM） — transport.disconnect() -> reader.cancel() + port.close()",
+      "[2026-12-28T18:22:15.670Z] <<< [R08] PASS (12.1 ms): 串口已关闭 (readable=null, writable=null)，未执行任何复位",
+      "[2026-12-28T18:22:24.610Z] 采集后 Windows PnP 复核：在位乐鑫串口 = COM7(44:B1:76:A3:2C:08,usb_serial_jtag)"
+    ],
+    "commLogs": [
+      "[2026-12-28T18:22:15.433Z] [esptool-js] esptool.js",
+      "[2026-12-28T18:22:15.434Z] [esptool-js] Serial port WebSerial VendorID 0x303a ProductID 0x1001",
+      "[2026-12-28T18:22:15.444Z] [esptool-js] Connecting..."
+    ]
+  }
+}

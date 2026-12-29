@@ -7,3 +7,4 @@
 *.pdf binary
 /build/*.bin binary
 /build/README.md text eol=lf
+/website/vendor/esptool-js/* binary

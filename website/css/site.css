@@ -220,6 +220,98 @@ main {
   max-width: 72ch;
 }
 
+/* Board selector */
+.board-picker {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.board-picker legend {
+  padding: 0 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.board-options {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+@media (min-width: 640px) {
+  .board-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.board-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.board-option input {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+
+.board-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.93rem;
+}
+
+.board-option small {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+/* Guided ROM re-auth panel */
+.reauth-panel {
+  margin: 16px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ink);
+  border-left: 4px solid var(--ink);
+  background: var(--warn-bg);
+}
+
+.reauth-panel h3 {
+  margin: 0 0 6px;
+  font-size: 1.02rem;
+}
+
+.reauth-lead {
+  margin: 0 0 12px;
+  font-size: 0.93rem;
+  color: var(--muted);
+}
+
+.reauth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.recovery-hint {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
 /* Notices */
 .notice {
   margin: 16px 0;

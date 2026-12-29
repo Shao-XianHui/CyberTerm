@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CyberTerm 阶段 B-02b-3b — 独立复位路径实测（RTS HardReset / RTC WDT Reset）</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #161d26;
+      --border: #2a3646;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --ok: #3fb950;
+      --warn: #d29922;
+      --err: #f85149;
+      --accent: #58a6ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.5;
+    }
+    main { max-width: 1220px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--accent); }
+    .banner {
+      border-left: 4px solid var(--accent);
+      background: rgba(88, 166, 255, 0.08);
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+    }
+    .mode-badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      background: #1f6feb;
+      color: #fff;
+      margin-left: 8px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
+    label.chk { display: flex; gap: 8px; align-items: flex-start; font-size: 0.9rem; margin-top: 10px; cursor: pointer; }
+    button {
+      padding: 9px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1f6feb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.warn-btn { background: #9e6a03; }
+    button.secondary { background: #21262d; color: var(--fg); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .status { margin-top: 10px; font-weight: 600; }
+    .ok { color: var(--ok); }
+    .warn { color: var(--warn); }
+    .err { color: var(--err); }
+    .muted { color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: rgba(255, 255, 255, 0.04); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em; }
+    pre {
+      margin: 0;
+      background: #0b0f14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 340px;
+      overflow: auto;
+      font-size: 0.82rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="card">
+      <h1>CyberTerm 阶段 B-02b-3b 独立复位实测 <span id="mode-badge" class="mode-badge">加载中…</span></h1>
+      <div id="mode-banner" class="banner">正在读取实验模式…</div>
+      <div id="env-info" class="muted" style="margin-top: 8px; font-size: 0.88rem;"></div>
+
+      <label class="chk">
+        <input id="chk-auth-mode" type="checkbox" />
+        <span id="chk-auth-label">我已确认当前仅连接目标黑白屏（44:B1:76:A3:2C:08，COM11，屏幕正常显示 CyberTerm），三色屏已物理隔离，并授权执行当前单一复位路径。</span>
+      </label>
+
+      <div class="controls">
+        <button id="btn-step1" type="button">步骤 1：授权运行态 COM11（仅授权）</button>
+        <button id="btn-step2" type="button" class="warn-btn" disabled>步骤 2：1200 bps 进 ROM 并观测重枚举</button>
+        <button id="btn-step3" type="button" disabled>步骤 3：授权 ROM 态 COM7（若未自动获权）</button>
+        <button id="btn-step4" type="button" class="warn-btn" disabled>步骤 4：清 OPTION1[0] → 保持串口打开 → 执行单一复位 → 观测恢复 COM11</button>
+        <button id="btn-copy-json" type="button" class="secondary" disabled>复制完整 JSON</button>
+      </div>
+      <div id="status-line" class="status muted">请先勾选确认框，并点击“步骤 1”选择运行态 COM11。</div>
+    </section>
+
+    <section class="card">
+      <h2>寄存器写入审计表（记录地址、原值、新值、mask、次数与原因）</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>序号</th>
+            <th>寄存器</th>
+            <th>地址</th>
+            <th>写前原值</th>
+            <th>写入值</th>
+            <th>掩码 (mask)</th>
+            <th>操作原因</th>
+          </tr>
+        </thead>
+        <tbody id="write-audit-tbody">
+          <tr><td colspan="7" class="muted">尚无寄存器写入</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>分阶段执行明细与耗时</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>阶段</th>
+            <th>项目</th>
+            <th>结果</th>
+            <th>相对时刻</th>
+            <th>耗时</th>
+            <th>详情</th>
+          </tr>
+        </thead>
+        <tbody id="stages-tbody">
+          <tr><td colspan="6" class="muted">尚未开始</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>实时事件与通信日志</h2>
+      <pre id="log-out"></pre>
+    </section>
+  </main>
+
+  <script type="module" src="./b02b3b-runner.js"></script>
+</body>
+</html>

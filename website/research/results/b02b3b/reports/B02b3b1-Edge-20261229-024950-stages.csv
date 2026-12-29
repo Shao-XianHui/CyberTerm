@@ -1,0 +1,10 @@
+run_id,phase,stage_id,name,ok,at_rel_ms,duration_ms,detail
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST1,授权运行态串口并核验单板身份,true,17368.2,6803,"COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D}, 0000.0014.0000.003.000.000.000.000.000)"
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST1,授权运行态串口并核验单板身份,false,49926.9,5014.6,Failed to execute 'requestPort' on 'Serial': No port selected by the user.
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST2,1200 bps touch 进入 ROM 与重枚举观测,true,124999.5,7659.7,"open1200=NetworkError: Failed to execute 'open' on 'SerialPort': Failed to open serial port. | disconnect=observed | ROM=COM7 (44:B1:76:A3:2C:08, {D64A54F5-242C-5BCA-8A59-DC40B0334D20})"
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST3,人工重新授权 ROM 串口,true,136691.9,2061.3,已授权 P2(0x303a:0x1001) (sameAsAppPort=false)
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST4a,ROM SYNC 与 Base MAC 核验,true,140812.5,17.5,"Chip ID=9 (ESP32-S3), MAC=44:b1:76:a3:2c:08"
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST4b,读取清除前寄存器快照,true,140841.4,28.8,OPTION1=0x00000001 | STRAP=0x00000023 | WDT0=0x3807fe00 | SWD=0x84b00000 | BUF_NO=0x4
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST4c,清除 OPTION1[0] 并立即回读验证,true,140886.8,45.2,OPTION1=0x00000000 (FORCE_DL=false) | STRAP=0x0000002b (bit3=1)
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST4d,执行 USB-Serial/JTAG RTS HardReset,true,141000.8,113.7,"RTS HardReset: setSignals(DTR=0,RTS=1) -> 100ms -> setSignals(DTR=0,RTS=0)（未提前关闭串口）"
+B02b3b1-Edge-20261229-024950,B-02b-3b-1,ST4e,观测 USB 断开与 TinyUSB CDC 恢复重枚举,true,147470.4,6469.4,"disconnectedWhileOpen=true (561.2 ms) | appReconnectEvent=未自动触发 | PnP恢复=COM11 (44B176A32C08, tinyusb_cdc, {3F646645-30D5-51B2-A50E-E1720B71B73D}, 0000.0014.0000.003.000.000.000.000.000) | pnpPollElapsed=5978.1 ms"
