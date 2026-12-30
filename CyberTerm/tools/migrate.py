@@ -164,11 +164,14 @@ def _open_rom_session(board, requested, log_prefix):
     time.sleep(2)
     loader = match()
 
-    def tool(label, *args, first=False, last=False, timeout=240, baud=921600):
+    def tool(label, *args, first=False, last=False, timeout=240, baud=921600, no_stub=False):
         match(loader)
         cmd = [str(esp), "--chip", "esp32s3", "--port", loader, "--baud", str(baud),
-               "--before", "usb-reset" if first else "no-reset",
-               "--after", "hard-reset" if last else "no-reset-stub", *args]
+               "--before", "usb-reset" if (first or no_stub) else "no-reset",
+               "--after", "hard-reset" if last else ("no-reset" if no_stub else "no-reset-stub")]
+        if no_stub:
+            cmd.append("--no-stub")
+        cmd.extend(args)
         result = subprocess.run(cmd, cwd=logs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         (logs / (label + ".log")).write_bytes(result.stdout)
         check(result.returncode == 0,
@@ -220,35 +223,41 @@ def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_c
         plan = migration_plan(board, status, artifacts["meta"], ctbak_confirmed=confirm_ctbak)
 
         # Full 16 MiB private backup BEFORE any erase or write (never committed to Git).
-        # Read in 256 KiB chunks with retries to avoid Windows usbser.sys packet drops on ESP32-S3 USB-Serial/JTAG.
+        # Read in 256 KiB chunks; fall back to ROM --no-stub if esptool stub stalls on a USB-JTAG block.
         backup_dir = fw.LOCAL / "CyberTerm/backups" / datetime.now().strftime(f"migrate-{board}-%Y%m%d-%H%M%S")
         backup_dir.mkdir(parents=True)
         full_path = backup_dir / "full-flash-16MB.bin"
         print("Backing up full 16 MiB Flash to", full_path, flush=True)
         chunk_size = 256 * 1024
         part_path = Path(work) / "backup-chunk.bin"
+        need_reenter_stub = False
         with full_path.open("wb") as out_f:
             for pos in range(0, fw.FLASH_SIZE, chunk_size):
                 size = min(chunk_size, fw.FLASH_SIZE - pos)
-                for attempt in range(4):
+                if part_path.exists():
+                    part_path.unlink()
+                try:
+                    tool(f"backup-{pos:06x}", "read-flash", hex(pos), hex(size), str(part_path),
+                         first=need_reenter_stub, timeout=120, baud=921600)
+                    need_reenter_stub = False
+                    chunk = part_path.read_bytes()
+                    check(len(chunk) == size, "Short backup chunk read")
+                except SystemExit:
                     if part_path.exists():
                         part_path.unlink()
-                    try:
-                        tool(f"backup-{pos:06x}", "read-flash", hex(pos), hex(size), str(part_path),
-                             timeout=120, baud=460800)
-                        chunk = part_path.read_bytes()
-                        if len(chunk) == size:
-                            out_f.write(chunk)
-                            break
-                    except SystemExit:
-                        if attempt == 3:
-                            raise
-                        time.sleep(0.5)
+                    tool(f"backup-{pos:06x}-nostub", "read-flash", hex(pos), hex(size), str(part_path),
+                         timeout=240, baud=921600, no_stub=True)
+                    need_reenter_stub = True
+                    chunk = part_path.read_bytes()
+                    check(len(chunk) == size, "Short backup chunk read (no-stub)")
+                out_f.write(chunk)
                 if (pos // chunk_size) % 8 == 7 or pos + size == fw.FLASH_SIZE:
                     pct = (pos + size) * 100 // fw.FLASH_SIZE
                     print(f"  backup {pct}% ({(pos + size) // (1024 * 1024)}/16 MiB)", flush=True)
         if part_path.exists():
             part_path.unlink()
+        if need_reenter_stub:
+            tool("reenter-stub", "chip-id", first=True)
         full_bytes = full_path.read_bytes()
         check(len(full_bytes) == fw.FLASH_SIZE, "Full Flash backup size mismatch")
         (backup_dir / "bootloader-0x0.bin").write_bytes(boot0)
