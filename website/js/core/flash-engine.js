@@ -283,11 +283,12 @@ export class FlashEngine {
    * Write validated application firmware strictly to boardProfile.appOffset (0x10000),
    * never erasing whole chip or touching bootloader/partition/NVS regions.
    */
-  async writeAppImage({ bytes, boardProfile, onProgress = () => {} }) {
+  async writeAppImage({ bytes, boardProfile, maxAppSize = null, onProgress = () => {} }) {
     if (!this.loader) {
       throw new FlashEngineError("NO_SESSION", "尚未建立 ROM 会话");
     }
-    if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > boardProfile.appMaxSize) {
+    const cap = maxAppSize || boardProfile.unifiedAppMaxSize || boardProfile.appMaxSize;
+    if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > cap) {
       throw new FlashEngineError("INVALID_IMAGE", "固件大小超出应用分区范围，已拒绝写入。");
     }
     if (boardProfile.appOffset !== 0x10000) {

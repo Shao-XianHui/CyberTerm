@@ -176,7 +176,7 @@ try {
         }
         $gitHash=$revision.Substring(0,7)
         $flags="-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_REV=$revision -DCT_GIT_DIRTY=$gitDirty -D$($target.flag)=1"
-        $options += @('--library',$ssh,'--build-property',"compiler.cpp.extra_flags=$flags")
+        $options += @('--library',$ssh,'--build-property',"upload.maximum_size=$($target.capacity)",'--build-property',"compiler.cpp.extra_flags=$flags")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
     $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })

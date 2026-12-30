@@ -15,14 +15,16 @@ esac
 printf '%s\n' "$tty" | grep -Eq '^ttyACM[0-9]+$'
 test "$(readlink -e "$port")" = "/dev/$tty"
 printf '%s  CyberTerm.bin\n' "$expected" | sha256sum -c -
-# Verify the transferred application with the same parser as the host.
-python3 -I -B - <<'PY'
+# Verify the transferred application with the same parser as the host and derive expected partition layout.
+expected_part=$(python3 -I -B - <<'PY'
 import runpy
 from pathlib import Path
 fw = runpy.run_path("firmware.py")
 meta = fw["identity"](Path("CyberTerm.bin").read_bytes(), "Mono")
 fw["check"](not meta["dirty"] and meta["commit"] != "unknown", "Unverified build")
+print(fw["expected_partition"]("Mono", meta["version"]))
 PY
+)
 command -v fuser >/dev/null
 exec 9>/run/lock/cyberterm-flash.lock
 flock -n 9 || { echo "CyberTerm update in progress"; exit 1; }
@@ -60,7 +62,7 @@ idle(){
 }
 idle
 "$tool" --chip esp32s3 --port "$port" --baud 921600 read-flash 0x8000 3072 partitions.bin >layout.log 2>&1 || { tail -c 450 layout.log; exit 1; }
-echo 'ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9  partitions.bin' | sha256sum -c -
+printf '%s  partitions.bin\n' "$expected_part" | sha256sum -c - || { echo "Partition layout mismatch (run USB Migrate for V2.6+)"; exit 1; }
 sleep 3
 idle
 printf '%s  CyberTerm.bin\n' "$expected" | sha256sum -c -

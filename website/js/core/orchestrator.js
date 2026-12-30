@@ -480,13 +480,16 @@ export class WebFlashOrchestrator {
       this.flashMeta = {
         flashSize: meta.flashSize,
         partitionSha256: partCheck.sha256,
+        layout: partCheck.layout || "legacy",
+        slotSize: partCheck.slotSize || profile.slotSize || profile.appMaxSize,
       };
-      this.deviceMeta = `${romInfo.chipName} · MAC ${idCheck.colonMac} · ${meta.flashSize} · ${romInfo.usbChannel} · 分区已核验`;
+      const layoutLabel = this.flashMeta.layout === "unified_v26" ? "统一 4 MiB 分区" : "历史分区";
+      this.deviceMeta = `${romInfo.chipName} · MAC ${idCheck.colonMac} · ${meta.flashSize} · ${romInfo.usbChannel} · ${layoutLabel}已核验`;
       this.state = OrchestratorState.ReadyToFlash;
       this.notice = {
         level: "ok",
         title: "设备已就绪（身份与分区核验通过）",
-        detail: `已锁定 ${profile.displayName}（MAC ${idCheck.colonMac}）。请选择固件并点击“开始烧写”。`,
+        detail: `已锁定 ${profile.displayName}（MAC ${idCheck.colonMac}，${layoutLabel}）。请选择匹配固件并点击“开始烧写”。`,
       };
       this._setProgress("设备已就绪", { percent: 0, indeterminate: false, note: "等待开始烧写。" });
       return true;
@@ -503,6 +506,21 @@ export class WebFlashOrchestrator {
 
   requestFlashConfirmation() {
     if (!this.canFlash()) return false;
+    const layoutCompat = this.firmwareVerifier.verifyFirmwareLayoutCompatibility(
+      this.firmware,
+      this.flashMeta
+    );
+    if (!layoutCompat.ok) {
+      this.error = {
+        code: layoutCompat.code,
+        severity: "error",
+        title: layoutCompat.reason,
+        detail: layoutCompat.detail,
+      };
+      this.appendLog(`分区布局不匹配 [${layoutCompat.code}]：${layoutCompat.reason}`);
+      this._emit();
+      return false;
+    }
     const profile = this.deviceManager.getBoardProfile();
     this.confirmBinding = {
       deviceSeq: this.deviceSeq,

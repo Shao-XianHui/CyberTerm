@@ -90,7 +90,8 @@ export class FirmwareVerifier {
   }
 
   /**
-   * Layer A (Device-side): Verify device 0x8000 partition table matches boardProfile independently.
+   * Layer A (Device-side): Verify device 0x8000 partition table matches either the
+   * board's verified legacy baseline (<= V2.5) or the unified V2.6+ 4 MiB OTA layout.
    */
   async verifyDevicePartitionTable(partitionBytes, boardProfile) {
     if (!boardProfile.expectedPartitionSha256) {
@@ -100,6 +101,16 @@ export class FirmwareVerifier {
         reason: `${boardProfile.displayName} 尚未完成实机分区表基线建档，已拒绝写入。`,
         detail: "需完成独立只读核验并登记分区表 SHA-256 后启用烧写。",
       };
+    }
+    if (boardProfile.unifiedPartitionSha256) {
+      const unifiedCheck = await validatePartitionTable(partitionBytes, {
+        expectedSha256: boardProfile.unifiedPartitionSha256,
+        expectedSlotSize: boardProfile.unifiedSlotSize || 4 * 1024 * 1024,
+        boardDisplayName: `${boardProfile.displayName}（V2.6+ 统一 4 MiB 分区）`,
+      });
+      if (unifiedCheck.ok) {
+        return unifiedCheck;
+      }
     }
     const check = await validatePartitionTable(partitionBytes, {
       expectedSha256: boardProfile.expectedPartitionSha256,
@@ -117,6 +128,35 @@ export class FirmwareVerifier {
       };
     }
     return check;
+  }
+
+  /**
+   * Enforce strict version-to-layout matching:
+   * - V2.6+ firmware requires unified ct_16m_ota4m_v1 layout (browser never migrates partitions).
+   * - <= V2.5 firmware requires legacy board layout (no downgrade onto unified layout).
+   */
+  verifyFirmwareLayoutCompatibility(localFirmware, flashMeta) {
+    if (!localFirmware || !flashMeta?.layout) return { ok: true };
+    const fwUnified = Boolean(localFirmware.requiresUnifiedLayout);
+    const devUnified = flashMeta.layout === "unified_v26";
+    if (fwUnified && !devUnified) {
+      return {
+        ok: false,
+        code: "LAYOUT_MIGRATION_REQUIRED",
+        reason: "当前设备仍为历史分区布局，无法直接写入 V2.6+ 固件。",
+        detail:
+          "网站烧录工具不执行分区表迁移。请先在 PC 端使用 .\\cyberterm.ps1 Migrate 完成一次性备份与分区迁移，再升级 V2.6+。",
+      };
+    }
+    if (!fwUnified && devUnified) {
+      return {
+        ok: false,
+        code: "LAYOUT_DOWNGRADE_BLOCKED",
+        reason: "当前设备已迁移至 V2.6 统一分区布局，已拒绝写入 V2.5 及以下历史固件。",
+        detail: "请选择 V2.6+ 统一分区固件；如需回退旧布局，请使用本地命令行 RestoreFlash 恢复完整备份。",
+      };
+    }
+    return { ok: true };
   }
 
   /**

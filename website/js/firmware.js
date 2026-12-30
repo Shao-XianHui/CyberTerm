@@ -5,7 +5,8 @@
 
 export const BOARD_NAME = "Waveshare ESP32-S3-RLCD-4.2 (黑白非触摸屏)";
 export const APP_OFFSET = 0x10000;
-export const APP_MAX_SIZE = 3 * 1024 * 1024; // 3,145,728 B (app3M_fat9M_16MB)
+export const APP_MAX_SIZE = 3 * 1024 * 1024; // 3,145,728 B (legacy <= V2.5 app3M_fat9M_16MB)
+export const UNIFIED_APP_MAX_SIZE = 4 * 1024 * 1024; // 4,194,304 B (V2.6+ ct_16m_ota4m_v1)
 export const PARTITION_OFFSET = 0x8000;
 export const PARTITION_SIZE = 0xC00; // 3,072 B
 export const EXPECTED_PARTITION_SHA256 =
@@ -14,6 +15,18 @@ export const EXPECTED_42C_PARTITION_SHA256 =
   "4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9";
 export const EXPECTED_42C_BOOTLOADER_SHA256 =
   "8d43366a78d2b1dda31a27dd18c7b59af95e40520006ff3a12460bcdd031100c";
+export const EXPECTED_UNIFIED_PARTITION_SHA256 =
+  "fa6af7e15a821c0a02e7652837367638dce3574475e03b625c08ab6014457600";
+export const UNIFIED_LAYOUT_ID = "ct_16m_ota4m_v1";
+
+export function isUnifiedVersion(version) {
+  if (typeof version !== "string") return false;
+  const m = version.match(/^V(\d+)\.(\d+)(?:\.(\d+))?/);
+  if (!m) return false;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > 2 || (major === 2 && minor >= 6);
+}
 
 export const ESP_IMAGE_MAGIC = 0xE9;
 export const ESP32S3_CHIP_ID = 9;
@@ -28,7 +41,7 @@ const CTFW1_BOARD_TO_ID = Object.freeze({
 });
 
 /**
- * Conservative local allowlist of reviewed CyberTerm monochrome release images
+ * Conservative local allowlist of reviewed CyberTerm release images
  * sourced from build/README.md. Used strictly for local safety verification,
  * never for online firmware selection or remote download.
  */
@@ -103,7 +116,7 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2138304,
     board: "rlcd42-mono",
   },
-  // V2.1 dual-board paired releases archived in origin/main:build/ (commit 9931ec69)
+  // V2.1 dual-board paired releases archived in build/ (commit 9931ec69)
   ccf757ca49f83aae359eb6c4039e1e20717c370dda2f66696f45905ad3df3d4b: {
     version: "V2.1-Mono",
     size: 2158704,
@@ -114,9 +127,39 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2157840,
     board: "rlcd42-tricolor",
   },
-  // Note: V2.2-Mono and V2.2-4.2C official .bin artifacts have NOT yet been compiled/archived
-  // into build/ as of origin/main 96b0c7c (tag V2.2 = 8d886107). Register exact SHA-256 pairs
-  // here only after clean-commit dual-board builds are archived and audited.
+  // V2.3 dual-board paired releases archived in build/ (commit d410acbb)
+  "1a33166cb92b7942aa714ec9066634e25b255129d7c076d20d05edad295182c6": {
+    version: "V2.3-Mono",
+    size: 2202800,
+    board: "rlcd42-mono",
+  },
+  de6c26e78fabf54679d2092425af66640de0e95be5471d4fa72cd82ec8828461: {
+    version: "V2.3-4.2C",
+    size: 2201952,
+    board: "rlcd42-tricolor",
+  },
+  // V2.4 dual-board paired releases archived in build/ (commit 8dd31830)
+  "02361bc9c959fa828f42483e52279215877c593ab18bc8557239f3ba4b8855b4": {
+    version: "V2.4-Mono",
+    size: 2222768,
+    board: "rlcd42-mono",
+  },
+  "39ddf3e153883b4024bbf4e63375af9cc6e9ca1df4abfb80b1f81e2ffd173939": {
+    version: "V2.4-4.2C",
+    size: 2221872,
+    board: "rlcd42-tricolor",
+  },
+  // V2.5 dual-board paired releases archived in build/ (commit b3c0269c)
+  f822fd874b6c7dc95a0071815445fa8f277cac251d712ba234c19114b27b1b62: {
+    version: "V2.5-Mono",
+    size: 2222480,
+    board: "rlcd42-mono",
+  },
+  "903a5495a8df51a4bf550c091faaf5cc9294ac333f7766924b518b841de42a80": {
+    version: "V2.5-4.2C",
+    size: 2221584,
+    board: "rlcd42-tricolor",
+  },
 });
 
 /**
@@ -293,10 +336,10 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
   if (!(bytes instanceof Uint8Array) || bytes.length === 0) {
     return fail("EMPTY_FILE", "所选固件文件为空。", "请选择有效的 CyberTerm .bin 应用镜像。");
   }
-  if (bytes.length > APP_MAX_SIZE) {
+  if (bytes.length > UNIFIED_APP_MAX_SIZE) {
     return fail(
       "OVERSIZED",
-      `固件大小超过 3 MiB 应用分区上限（${formatBytes(bytes.length)}）。`,
+      `固件大小超过 4 MiB 应用分区上限（${formatBytes(bytes.length)}）。`,
       "请确认选择的是应用分区镜像（build/CyberTerm-V*.bin），而不是完整合并镜像。"
     );
   }
@@ -414,6 +457,17 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
     return fail("ALLOWLIST_SIZE_MISMATCH", "镜像大小与审核记录不一致。");
   }
 
+  const versionForLayout = ctfw1?.version || release?.version || "";
+  const requiresUnifiedLayout = isUnifiedVersion(versionForLayout);
+  const maxAppSize = requiresUnifiedLayout ? UNIFIED_APP_MAX_SIZE : APP_MAX_SIZE;
+  if (bytes.length > maxAppSize) {
+    return fail(
+      "OVERSIZED",
+      `固件大小超过 ${formatBytes(maxAppSize)} 应用分区上限（${formatBytes(bytes.length)}）。`,
+      "请确认选择的是匹配目标分区布局的应用镜像。"
+    );
+  }
+
   if (!release && !allowUnlisted) {
     const embeddedLabel = ctfw1 ? `${ctfw1.version}-${ctfw1.board}` : null;
     return {
@@ -446,6 +500,8 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
     hashAppended: hashAppended === 1,
     release,
     ctfw1,
+    requiresUnifiedLayout,
+    maxAppSize,
     versionLabel: release
       ? release.version
       : ctfw1
@@ -456,9 +512,8 @@ export async function validateFirmwareImage(bytes, fileName = "", options = {}) 
 
 /**
  * Parse and verify the 3072-byte ESP-IDF partition table read from 0x8000.
- * Supports both Mono (app3M_fat9M_16MB: app0 @ 0x10000, 3 MiB) and 4.2C tricolor
- * (Waveshare factory layout: factory @ 0x10000, 8 MiB) via explicit options,
- * defaulting to Mono for backwards compatibility.
+ * Supports legacy Mono (3 MiB app0), legacy 4.2C (8 MiB factory), and V2.6+ unified
+ * dual-board layout (ct_16m_ota4m_v1: 4 MiB app0 + 4 MiB app1).
  */
 export async function validatePartitionTable(bytes, options = {}) {
   const expectedSha256 = options.expectedSha256 || EXPECTED_PARTITION_SHA256;
@@ -521,7 +576,7 @@ export async function validatePartitionTable(bytes, options = {}) {
     };
   }
 
-  const appEnd = APP_OFFSET + APP_MAX_SIZE;
+  const appEnd = APP_OFFSET + expectedSlotSize;
   const overlap = entries.find(
     (e) => e !== app0 && e.offset < appEnd && e.offset + e.size > APP_OFFSET
   );
@@ -536,9 +591,12 @@ export async function validatePartitionTable(bytes, options = {}) {
   }
 
   const nvs = entries.find((e) => e.type === 0x01 && e.subtype === 0x02);
+  const layout = actualSha256 === EXPECTED_UNIFIED_PARTITION_SHA256 ? "unified_v26" : "legacy";
   return {
     ok: true,
     code: "OK",
+    layout,
+    slotSize: app0.size,
     sha256: actualSha256,
     app0,
     nvs: nvs || null,

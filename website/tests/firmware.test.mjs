@@ -13,8 +13,11 @@ import {
   ESP_IMAGE_MAGIC,
   EXPECTED_42C_PARTITION_SHA256,
   EXPECTED_PARTITION_SHA256,
+  EXPECTED_UNIFIED_PARTITION_SHA256,
   KNOWN_RELEASE_IMAGES,
   PARTITION_SIZE,
+  UNIFIED_APP_MAX_SIZE,
+  isUnifiedVersion,
   md5Hex,
   padTo4,
   parseCtfw1Identity,
@@ -210,7 +213,7 @@ test("CTFW1 embedded identity parser & dual-board cross-protection distinguish V
 test("validateFirmwareImage rejects empty, tiny, oversized, merged, bad magic, wrong chip, bootloader, corrupted, and unlisted images", async () => {
   assert.equal((await validateFirmwareImage(new Uint8Array(0), "empty.bin")).code, "EMPTY_FILE");
   assert.equal((await validateFirmwareImage(new Uint8Array(128), "tiny.bin")).code, "TOO_SMALL");
-  assert.equal((await validateFirmwareImage(new Uint8Array(APP_MAX_SIZE + 1), "huge.bin")).code, "OVERSIZED");
+  assert.equal((await validateFirmwareImage(new Uint8Array(UNIFIED_APP_MAX_SIZE + 1), "huge.bin")).code, "OVERSIZED");
 
   // Merged full-flash image containing 0xAA 0x50 partition table at 0x8000
   const merged = new Uint8Array(0x12000);
@@ -288,4 +291,42 @@ test("validatePartitionTable rejects wrong size, corrupt entries, and mismatched
   const res = await validatePartitionTable(otherBoard);
   assert.equal(res.ok, false);
   assert.equal(res.code, "PARTITION_MISMATCH");
+});
+
+test("V2.6 unified 4 MiB dual-OTA partition table & strict version-to-layout matching", async () => {
+  assert.equal(isUnifiedVersion("V2.5"), false);
+  assert.equal(isUnifiedVersion("V2.6"), true);
+  assert.equal(isUnifiedVersion("V2.6-dev"), true);
+  assert.equal(isUnifiedVersion("V3.0"), true);
+
+  const unifiedEntries = [
+    { type: 0x01, subtype: 0x02, offset: 0x9000, size: 0x5000, label: "nvs" },
+    { type: 0x01, subtype: 0x00, offset: 0xe000, size: 0x2000, label: "otadata" },
+    { type: 0x00, subtype: 0x10, offset: 0x10000, size: 0x400000, label: "app0" },
+    { type: 0x00, subtype: 0x11, offset: 0x410000, size: 0x400000, label: "app1" },
+    { type: 0x01, subtype: 0x81, offset: 0x810000, size: 0x7e0000, label: "ffat" },
+    { type: 0x01, subtype: 0x03, offset: 0xff0000, size: 0x10000, label: "coredump" },
+  ];
+  const unifiedTable = buildPartitionTable(unifiedEntries);
+  assert.equal(await sha256Hex(unifiedTable), EXPECTED_UNIFIED_PARTITION_SHA256);
+
+  const verifier = new FirmwareVerifier();
+  for (const boardId of ["rlcd42-mono", "rlcd42-tricolor"]) {
+    const check = await verifier.verifyDevicePartitionTable(unifiedTable, BOARD_PROFILES[boardId]);
+    assert.equal(check.ok, true, `${boardId} must accept unified V2.6 table`);
+    assert.equal(check.layout, "unified_v26");
+    assert.equal(check.slotSize, UNIFIED_APP_MAX_SIZE);
+  }
+
+  const v26Img = buildSyntheticAppImage({ payloadSize: 512, ctfw1Tag: `CTFW1|V2.6|Mono|${"a".repeat(40)}|0|11` });
+  const v25Img = buildSyntheticAppImage({ payloadSize: 512, ctfw1Tag: `CTFW1|V2.5|Mono|${"a".repeat(40)}|0|11` });
+  const v26Res = await verifier.validateLocalImage(v26Img, "v26.bin", BOARD_PROFILES["rlcd42-mono"], { allowUnlisted: true });
+  const v25Res = await verifier.validateLocalImage(v25Img, "v25.bin", BOARD_PROFILES["rlcd42-mono"], { allowUnlisted: true });
+  assert.equal(v26Res.requiresUnifiedLayout, true);
+  assert.equal(v25Res.requiresUnifiedLayout, false);
+
+  assert.equal(verifier.verifyFirmwareLayoutCompatibility(v26Res, { layout: "unified_v26" }).ok, true);
+  assert.equal(verifier.verifyFirmwareLayoutCompatibility(v26Res, { layout: "legacy" }).code, "LAYOUT_MIGRATION_REQUIRED");
+  assert.equal(verifier.verifyFirmwareLayoutCompatibility(v25Res, { layout: "legacy" }).ok, true);
+  assert.equal(verifier.verifyFirmwareLayoutCompatibility(v25Res, { layout: "unified_v26" }).code, "LAYOUT_DOWNGRADE_BLOCKED");
 });
