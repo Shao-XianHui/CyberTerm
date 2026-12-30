@@ -226,9 +226,12 @@ def main(action, board=None):
     if action in ("plan","plan-4.2c","flash"):
         color = action == "plan-4.2c"
         app = application(BUILD_42C, tricolor=True) if color else application(current=action=="flash")
+        meta = firmware.identity(app, "4.2C" if color else "Mono")
         board = "RLCD-4.2C ST7306 (no touch)" if color else "RLCD-4.2 mono"
         target = f" {ID} | X5 {HOST}" if action == "flash" else ""
-        print(f"{board}{target} | app only 0x10000 | {len(app)} bytes")
+        cap_mb = firmware.expected_capacity(meta["version"]) // (1024 * 1024)
+        layout_tag = firmware.LAYOUT_VERSION if firmware.is_unified_version(meta["version"]) else "legacy"
+        print(f"{board}{target} | app only 0x10000 | {len(app)} bytes ({cap_mb} MiB {layout_tag})")
         print("SHA256",digest(app))
         if action != "flash":
             print("Offline plan only. On-device layout and session not checked")

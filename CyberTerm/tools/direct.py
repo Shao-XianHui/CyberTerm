@@ -12,10 +12,10 @@ import firmware as fw
 from firmware import check, digest
 import release
 
-# Actual on-device tables. The compile-time 3 MiB budget still applies to both.
-FACTORY_TABLE = "4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9"
-FACTORY_BOOT = "8d43366a78d2b1dda31a27dd18c7b59af95e40520006ff3a12460bcdd031100c"
-REGISTRATION = {"Mono":"mono-usb.txt", "4.2C":"4.2c-usb.txt"}
+# Historical <= V2.5 on-device tables (preserved for strict version/layout matching).
+FACTORY_TABLE = fw.LEGACY_42C_PARTITION
+FACTORY_BOOT = fw.LEGACY_42C_BOOTLOADER
+REGISTRATION = {"Mono": "mono-usb.txt", "4.2C": "4.2c-usb.txt"}
 
 
 def normalized(value):
@@ -55,15 +55,33 @@ def source(board, candidate):
     return app
 
 
-def layout(board, table, boot):
-    expected = {"Mono":fw.PARTITION, "4.2C":FACTORY_TABLE}[board]
-    check(len(table)==3072 and digest(table)==expected, "Device partition table does not match target")
-    if board=="4.2C":
+def _check_otadata_app0(boot):
+    # Verified boot_app0 initializes ota_0 with sequence 1 and no valid ota_1.
+    check(len(boot)==8192 and boot[:4]==b"\x01\0\0\0" and boot[24:32]==bytes.fromhex("ffffffff9a984347")
+          and boot[4096:4100]==bytes(4) and boot[4120:4128]==b"\xff"*8, "Unknown OTA selection")
+
+
+def layout(board, table, boot, version="V2.6"):
+    """Strict version-to-layout verification: V2.6+ requires unified 4 MiB layout; <=V2.5 requires legacy layout."""
+    check(len(table)==3072, "Device partition table length mismatch")
+    actual = digest(table)
+    unified = fw.is_unified_version(version)
+    if unified:
+        if actual in (fw.LEGACY_MONO_PARTITION, fw.LEGACY_42C_PARTITION):
+            raise RuntimeError(
+                f"Device still uses legacy {board} partition layout; run Migrate before flashing {version}")
+        check(actual == fw.PARTITION, "Device partition table does not match unified V2.6 layout")
+        _check_otadata_app0(boot)
+        return "app0"
+    if actual == fw.PARTITION:
+        raise RuntimeError(
+            f"Device already uses unified V2.6 layout; refusing legacy {version} firmware")
+    expected = {"Mono": fw.LEGACY_MONO_PARTITION, "4.2C": FACTORY_TABLE}[board]
+    check(actual == expected, "Device partition table does not match target")
+    if board == "4.2C":
         check(len(boot)==0x8000 and digest(boot)==FACTORY_BOOT, "Unrecognized factory bootloader")
         return "factory"
-    # The verified Mono boot_app0 initializes ota_0 with sequence 1, no valid ota_1.
-    check(len(boot)==8192 and boot[:4]==b"\x01\0\0\0" and boot[24:32]==bytes.fromhex("ffffffff9a984347")
-          and boot[4096:4100]==bytes(4) and boot[4120:4128]==b"\xff"*8, "Unknown Mono OTA selection")
+    _check_otadata_app0(boot)
     return "app0"
 
 
@@ -112,7 +130,7 @@ def deploy(board, requested, candidate=None):
         check(result.returncode==0, f"esptool failed at {label}. Inspect local evidence, do not retry automatically")
         return result.stdout.decode(errors="replace")
 
-    # Use one loader version throughout. Never write a partition or a merged image.
+    # Use one loader version throughout. Never write a partition, bootloader or merged image.
     security(tool("security","get-security-info",first=True),wanted)
     check("Detected flash size: 16MB" in tool("capacity","flash-id"),"Expected 16 MiB device")
     with tempfile.TemporaryDirectory(dir=logs) as work:
@@ -131,8 +149,9 @@ def deploy(board, requested, candidate=None):
             return bytes(data)
 
         table = read(0x8000,3072)
-        boot = read(0,0x8000) if board=="4.2C" else read(0xe000,8192)
-        slot = layout(board,table,boot)
+        unified = fw.is_unified_version(info["version"])
+        boot = read(0xe000,8192) if (unified or board=="Mono") else read(0,0x8000)
+        slot = layout(board,table,boot,info["version"])
         check(registration(board)==wanted and source(board,candidate)==app,"Device or source changed")
         image = Path(work)/"application.bin"
         image.write_bytes(app)

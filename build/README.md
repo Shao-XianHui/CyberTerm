@@ -1,6 +1,6 @@
 # CyberTerm 固件与资源对照表
 
-**当前正式版为 [V2.4](../docs/governance/idea11/研究与性能测试报告.md)。** 每个版本同时提供 [Mono 黑白板](CyberTerm-V2.4-Mono.bin)和 [4.2C 三色板](CyberTerm-V2.4-4.2C.bin)两份键盘版应用。请按[板型和实际分区](../docs/hardware/README.md)选用，禁止混刷。两板均只写 `0x10000` 处的应用。
+**当前正式版为 [V2.5](../docs/CHANGELOG.md)。** 每个版本同时提供 [Mono 黑白板](CyberTerm-V2.5-Mono.bin)和 [4.2C 三色板](CyberTerm-V2.5-4.2C.bin)两份键盘版应用。请按[板型和实际分区](../docs/hardware/README.md)选用，禁止混刷。两板均只写 `0x10000` 处的应用。
 
 自 V2.1 起，同一版本的两行记录同一源码提交和默认 Feature。[发布流程](../skills/cyberterm/references/releases.md)要求两板分别验收。每行独立统计，增量只与同板上一正式版比较。三色板首次发布无增量。
 

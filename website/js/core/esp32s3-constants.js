@@ -68,12 +68,16 @@ export const BOARD_PROFILES = Object.freeze({
     chipId: ESP32S3_CHIP_ID,
     appOffset: 0x10000,
     appMaxSize: 3 * 1024 * 1024,
+    unifiedAppMaxSize: 4 * 1024 * 1024,
     slotLabel: "app0",
     slotSize: 3 * 1024 * 1024,
+    unifiedSlotSize: 4 * 1024 * 1024,
     partitionOffset: 0x8000,
     partitionSize: 0xc00,
     expectedPartitionSha256:
       "ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9",
+    unifiedPartitionSha256:
+      "fa6af7e15a821c0a02e7652837367638dce3574475e03b625c08ab6014457600",
     flashSize: "16MB",
     verifiedOnHardware: true,
   }),
@@ -83,17 +87,20 @@ export const BOARD_PROFILES = Object.freeze({
     displayName: "Waveshare ESP32-S3-Touch-RLCD-4.2C (三色屏)",
     chipId: ESP32S3_CHIP_ID,
     appOffset: 0x10000,
-    appMaxSize: 3 * 1024 * 1024, // 3 MiB compile-time cap enforced even on 8 MiB factory slot
+    appMaxSize: 3 * 1024 * 1024, // 3 MiB compile-time cap enforced on legacy <= V2.5
+    unifiedAppMaxSize: 4 * 1024 * 1024,
     slotLabel: "factory",
-    slotSize: 8 * 1024 * 1024, // Verified 8 MiB factory partition on Waveshare 4.2C (origin/main direct.py)
+    slotSize: 8 * 1024 * 1024, // Verified 8 MiB factory partition on legacy Waveshare 4.2C
+    unifiedSlotSize: 4 * 1024 * 1024,
     partitionOffset: 0x8000,
     partitionSize: 0xc00,
     expectedPartitionSha256:
       "4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9",
+    unifiedPartitionSha256:
+      "fa6af7e15a821c0a02e7652837367638dce3574475e03b625c08ab6014457600",
     expectedBootloaderSha256:
       "8d43366a78d2b1dda31a27dd18c7b59af95e40520006ff3a12460bcdd031100c",
     flashSize: "16MB",
-    // Desktop USB layout verified in origin/main V2.1; Web Serial E4 acceptance still pending.
     verifiedOnHardware: false,
   }),
 });

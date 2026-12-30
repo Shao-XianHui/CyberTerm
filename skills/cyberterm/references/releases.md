@@ -54,9 +54,9 @@ git diff -- build/
 |---|---|
 | 固件、日期、SHA-256 | 链接指向相同版本的 .bin，候选取归档日期，正式版取发布日期和完整应用文件的 SHA-256 |
 | 镜像 B、较上版 B | 应用 .bin 实际长度 N，含头部、对齐与校验。增量为 N 减同板上一正式版镜像长度，保留正负号，首版写 — |
-| 占 APP、APP 剩余 B | 两板均按 3,145,728 B 编译上限计算，Mono 的 app0 同此值。4.2C 正式行斜线后另按已核验的 8,388,608 B factory 计算。占比为 N ÷ 容量，剩余为容量 − N。不能合计多个槽 |
+| 占 APP、APP 剩余 B | V2.5 及以前两板按 3,145,728 B（3 MiB）编译上限计算（4.2C 正式行斜线后另列 8 MiB factory）；**自 V2.6 起双板统一按 4,194,304 B（4 MiB，`ct_16m_ota4m_v1`）计算，不再分列 factory 槽位**。严禁使用新容量重算覆盖历史版本行 |
 | 占 Flash | N ÷ 16,777,216。只计算本镜像对板载 Flash 的占用 |
 | 程序 B、静态 RAM B | 用 xtensa-esp-elf-size -A 读取相配的 ELF，按 ESP32 Arduino 3.3.12 的 platform.txt 中 recipe.size.regex 和 recipe.size.regex.data 分别求和，与同次构建摘要核对 |
 | 占 RAM 预算、占片内 SRAM | 静态 RAM 字节数 R 分别除以 boards.txt 的 esp32s3.upload.maximum_data_size（327,680）和物理 SRAM（524,288）。均不能表示运行时剩余堆 |
 
-[微雪规格](https://docs.waveshare.net/ESP32-S3-RLCD-4.2/)为 16 MiB Flash、512 KiB SRAM、8 MiB PSRAM。程序统计值与实际写入长度不同。不能把运行时 PSRAM、任务栈或堆的未测值填成零。CheckReleases 复算文件长度、增量、占比、校验和及版本顺序，历史 ELF 不随固件发布，故不能独立还原历史程序和静态 RAM 数值。
+[微雪规格](https://docs.waveshare.net/ESP32-S3-RLCD-4.2/)为 16 MiB Flash、512 KiB SRAM、8 MiB PSRAM。程序统计值与实际写入长度不同。不能把运行时 PSRAM、任务栈或堆的未测值填成零。`CheckReleases` 复算文件长度、增量、占比、校验和、版本顺序、`build/README.md` 当前正式版标题，以及 `build/README.md` 与 `website/js/firmware.js` 审核清单的一致性；历史 ELF 不随固件发布，故不能独立还原历史程序和静态 RAM 数值。

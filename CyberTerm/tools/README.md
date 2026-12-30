@@ -22,8 +22,11 @@
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
 | `.\cyberterm.ps1 Flash -Board Mono` | 重新构建，通过 X5 更新应用区并做双向光标应答测试 | 写板端，临时暂停空闲的项目 getty |
-| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx` | 黑白板，当前干净提交的本机应用，核验 app0 | 获授权后才可写板 |
-| `.\cyberterm.ps1 FlashDirect -Board 4.2C -Port COMy -Candidate -Version V2.1` | 三色板，指定原始归档应用，核验 factory | 获授权后才可写板 |
+| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx` | 黑白板，当前干净提交的本机应用，按版本强匹配 `app0`（V2.6+ 统一布局或 <=V2.5 历史布局） | 获授权后才可写板，仅写 `0x10000` |
+| `.\cyberterm.ps1 FlashDirect -Board 4.2C -Port COMy -Candidate -Version V2.6` | 三色板，指定原始归档应用，按版本强匹配布局（V2.6+ `app0` 或 <=V2.5 `factory`） | 获授权后才可写板，仅写 `0x10000` |
+| `.\cyberterm.ps1 MigrateCheck -Board <Mono\|4.2C> -Port COMx` | 只读预检设备身份、安全状态、16 MiB Flash 与当前分区布局（`legacy_*` / `unified_v26`） | 仅只读核验，不写入任何字节 |
+| `.\cyberterm.ps1 Migrate -Board <Mono\|4.2C> -Port COMx -ConfirmMigrate [-ConfirmCtbakBackup]` | 一次性分区迁移至统一 4 MiB 双 OTA 布局（`ct_16m_ota4m_v1`），前置完整 16 MiB 私有备份校验 | 高风险写板，须维护者单独授权；4.2C 须先完成 `.ctbak` 备份 |
+| `.\cyberterm.ps1 RestoreFlash -Board <Mono\|4.2C> -Port COMx -BackupDir <私有备份目录> -ConfirmRestore` | 校验完整 16 MiB 备份清单与 SHA-256 后回写恢复全盘 Flash | 仅用于迁移失败恢复，须维护者单独授权 |
 | `.\cyberterm.ps1 Install` | 安装 udev 规则和 systemd 登录模板 | 修改 X5 系统配置，拒绝覆盖不同版本 |
 | `.\cyberterm.ps1 Capture` | 已确认画面适合拍摄时抓取一帧，允许 top、htop、vi、vim、vim.basic、nano、less | 摄像头及本地、X5 文件 |
 | `.\cyberterm.ps1 PairShots` | 要求前台运行 top，间隔至少四秒抓两张，分别核验 | 同上 |

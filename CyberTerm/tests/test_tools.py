@@ -43,20 +43,24 @@ class Tools(unittest.TestCase):
             release.check_v14_budget(1_935_360, 93_837)
 
     def test_offline_plan_has_no_lab_identifiers(self):
-        with patch.object(ct, "application", return_value=b"test"), patch("sys.stdout", new_callable=io.StringIO) as output:
+        app = sample("Mono", version="V2.6")
+        with patch.object(ct, "application", return_value=app), patch("sys.stdout", new_callable=io.StringIO) as output:
             ct.main("plan")
         plan = output.getvalue()
         self.assertIn("0x10000", plan)
-        self.assertIn(ct.digest(b"test"), plan)
+        self.assertIn("4 MiB ct_16m_ota4m_v1", plan)
+        self.assertIn(ct.digest(app), plan)
         self.assertNotIn(ct.ID, plan)
         self.assertNotIn(ct.HOST, plan)
 
     def test_tricolor_plan_is_offline(self):
-        with patch.object(ct, "application", return_value=b"test") as read, patch("sys.stdout", new_callable=io.StringIO) as output:
+        app = sample("4.2C", version="V2.6")
+        with patch.object(ct, "application", return_value=app) as read, patch("sys.stdout", new_callable=io.StringIO) as output:
             ct.main("plan-4.2c")
         read.assert_called_once_with(ct.BUILD_42C, tricolor=True)
         self.assertNotEqual(ct.BUILD_42C,ct.BUILD)
         self.assertIn("ST7306",output.getvalue())
+        self.assertIn("4 MiB ct_16m_ota4m_v1",output.getvalue())
         self.assertNotIn(ct.ID,output.getvalue())
 
     def test_checkout_without_private_files(self):
@@ -100,9 +104,12 @@ class Tools(unittest.TestCase):
             (root/"CyberTerm.ino.map").write_bytes(b"map")
             (root/"build.options.json").write_text(json.dumps({
                 "fqbn": firmware.config("Mono")["fqbn"],
-                "customBuildProperties":"flags=-DCT_RLCD_MONO=1 -DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_DIRTY=0 -DCT_GIT_REV="+"a"*40}))
-            with patch.object(firmware,"PARTITION",ct.digest(bytes(3072))):
+                "customBuildProperties":f"upload.maximum_size={firmware.APP},compiler.cpp.extra_flags=-DCT_RLCD_MONO=1 -DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_DIRTY=0 -DCT_GIT_REV="+"a"*40}))
+            with patch.object(firmware,"PARTITION",ct.digest(bytes(3072))), \
+                 patch.object(firmware,"PARTITIONS_CSV",root/"missing.csv"):
                 _, meta=firmware.inspect(root,"Mono")
+                self.assertEqual(meta["partition_layout"], firmware.LAYOUT_VERSION)
+                self.assertEqual(meta["capacity"], firmware.APP)
                 self.assertRaises(OSError,ct.application,root)
                 (root/"manifest.json").write_text(json.dumps(dict(meta,cli="cli",core="3.3.12",platform="platform")))
                 self.assertEqual(ct.application(root),img.read_bytes())
@@ -140,19 +147,30 @@ class Tools(unittest.TestCase):
             self.assertRaises(RuntimeError,direct.usb_port,ports,expected,requested)
 
     def test_usb_layouts(self):
-        mono, color = b"M"*3072, b"C"*3072
+        mono, color, unified = b"M"*3072, b"C"*3072, b"U"*3072
         factory = b"F"*32768
         ota = bytearray(8192)
         ota[0]=1
         ota[24:32]=bytes.fromhex("ffffffff9a984347")
         ota[4120:4128]=b"\xff"*8
-        with patch.object(firmware,"PARTITION",ct.digest(mono)), \
+        with patch.object(firmware,"PARTITION",ct.digest(unified)), \
+             patch.object(firmware,"LEGACY_MONO_PARTITION",ct.digest(mono)), \
+             patch.object(firmware,"LEGACY_42C_PARTITION",ct.digest(color)), \
              patch.object(direct,"FACTORY_TABLE",ct.digest(color)), \
              patch.object(direct,"FACTORY_BOOT",ct.digest(factory)):
-            self.assertEqual(direct.layout("Mono",mono,ota),"app0")
-            self.assertEqual(direct.layout("4.2C",color,factory),"factory")
-            for args in (("Mono",color,ota),("4.2C",mono,factory),("4.2C",color,factory[:-1]),
-                         ("Mono",mono,bytes(8192)),("4.2C",color[:-1],factory)):
+            # V2.6+ unified layout accepted for both Mono and 4.2C; legacy rejected with Migrate hint
+            self.assertEqual(direct.layout("Mono",unified,ota,"V2.6"),"app0")
+            self.assertEqual(direct.layout("4.2C",unified,ota,"V2.6"),"app0")
+            self.assertRaisesRegex(RuntimeError,"Migrate",direct.layout,"Mono",mono,ota,"V2.6")
+            self.assertRaisesRegex(RuntimeError,"Migrate",direct.layout,"4.2C",color,ota,"V2.6")
+            self.assertRaises(RuntimeError,direct.layout,"Mono",unified,bytes(8192),"V2.6")
+            # Historical <= V2.5 accepted only on legacy layouts; unified layout refuses downgrade
+            self.assertEqual(direct.layout("Mono",mono,ota,"V2.5"),"app0")
+            self.assertEqual(direct.layout("4.2C",color,factory,"V2.5"),"factory")
+            self.assertRaisesRegex(RuntimeError,"refusing legacy",direct.layout,"Mono",unified,ota,"V2.5")
+            self.assertRaisesRegex(RuntimeError,"refusing legacy",direct.layout,"4.2C",unified,factory,"V2.5")
+            for args in (("Mono",color,ota,"V2.5"),("4.2C",mono,factory,"V2.5"),("4.2C",color,factory[:-1],"V2.5"),
+                         ("Mono",mono,bytes(8192),"V2.5"),("4.2C",color[:-1],factory,"V2.5")):
                 self.assertRaises(RuntimeError,direct.layout,*args)
 
     def test_usb_security(self):
@@ -447,3 +465,107 @@ class Tools(unittest.TestCase):
                 loc.write_text(bad, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     features.resolve(ex, loc, res)
+
+    def test_unified_partitions_csv_canonical(self):
+        entries = firmware.parse_partitions_csv(firmware.PARTITIONS_CSV)
+        self.assertEqual([e["name"] for e in entries], ["nvs", "otadata", "app0", "app1", "ffat", "coredump"])
+        self.assertEqual(entries[2]["offset"], 0x10000)
+        self.assertEqual(entries[2]["size"], 4 * 1024**2)
+        self.assertEqual(entries[3]["offset"], 0x410000)
+        self.assertEqual(entries[3]["size"], 4 * 1024**2)
+        self.assertEqual(entries[-1]["offset"] + entries[-1]["size"], 16 * 1024**2)
+        compiled = firmware.compile_partitions_csv(firmware.PARTITIONS_CSV)
+        self.assertEqual(len(compiled), 3072)
+        self.assertEqual(firmware.digest(compiled), firmware.PARTITION)
+
+    def test_v26_release_4mb_budget_and_header_sync(self):
+        day = date(2026, 12, 30)
+        def pair(board, version, padding=0):
+            app = sample(board, version=version, padding=padding)
+            return app, firmware.identity(app, board)
+        builds = {"Mono": pair("Mono", "V2.6"), "4.2C": pair("4.2C", "V2.6", 16)}
+        metrics = {"Mono": (400, 50), "4.2C": (410, 60)}
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(firmware, "verified", side_effect=lambda directory, board, **kw: builds[board]), \
+             patch.object(release, "build_metrics", side_effect=lambda app, board: metrics[board]), \
+             patch.object(release.features, "parse_file", return_value={"CT_FEATURE_PING": 1, "CT_FEATURE_SCP": 0}), \
+             patch.object(release, "check_source"):
+            root = Path(tmp) / "build"
+            root.mkdir()
+            table = root / "README.md"
+            table.write_text(
+                "**当前正式版为 [V2.5](../docs/CHANGELOG.md)。** 每个版本同时提供 "
+                "[Mono 黑白板](CyberTerm-V2.5-Mono.bin)和 [4.2C 三色板](CyberTerm-V2.5-4.2C.bin)两份键盘版应用。\n"
+                "|---|\n" + release.END + "\n", encoding="utf-8")
+            release.stage_pair(root, "V2.6", day)
+            release.publish_pair(root, "V2.6", day)
+            doc, _, _ = release.check_table(root, require_published=True)
+            # Unified 4 MiB budget: 4,194,304 - 544 = 4,193,760; 4.2C has NO / 8 MiB factory column
+            self.assertIn("4,193,760", doc)
+            self.assertNotIn("8,388,", doc)
+            self.assertIn("CyberTerm-V2.6-Mono.bin", doc.splitlines()[0])
+            self.assertIn("CyberTerm-V2.6-4.2C.bin", doc.splitlines()[0])
+
+    def test_migrate_classify_plan_and_backup_verify(self):
+        import migrate
+        mono_tbl = b"M" * 3072
+        c42_tbl = b"C" * 3072
+        uni_tbl = b"U" * 3072
+        c42_boot = b"F" * 32768
+        ota = bytearray(8192)
+        ota[0] = 1
+        ota[24:32] = bytes.fromhex("ffffffff9a984347")
+        ota[4120:4128] = b"\xff" * 8
+        with patch.object(firmware, "PARTITION", ct.digest(uni_tbl)), \
+             patch.object(firmware, "LEGACY_MONO_PARTITION", ct.digest(mono_tbl)), \
+             patch.object(firmware, "LEGACY_42C_PARTITION", ct.digest(c42_tbl)), \
+             patch.object(firmware, "LEGACY_42C_BOOTLOADER", ct.digest(c42_boot)):
+            st_mono = migrate.classify_layout("Mono", mono_tbl, None, ota)
+            self.assertEqual(st_mono["state"], "legacy_mono")
+            self.assertTrue(st_mono["preserve_nvs"])
+            st_42c = migrate.classify_layout("4.2C", c42_tbl, c42_boot, bytes(8192))
+            self.assertEqual(st_42c["state"], "legacy_42c")
+            self.assertTrue(st_42c["factory_boot_verified"])
+            self.assertFalse(st_42c["preserve_nvs"])
+            st_uni = migrate.classify_layout("4.2C", uni_tbl, None, ota)
+            self.assertEqual(st_uni["state"], "unified_v26")
+            self.assertFalse(st_uni["needs_migration"])
+            st_unk = migrate.classify_layout("Mono", b"?" * 3072, None, ota)
+            self.assertEqual(st_unk["state"], "unknown")
+
+            v26_mono = firmware.identity(sample("Mono", version="V2.6"), "Mono")
+            v26_42c = firmware.identity(sample("4.2C", version="V2.6"), "4.2C")
+            v25_mono = firmware.identity(sample("Mono", version="V2.5"), "Mono")
+
+            # Mono plan preserves NVS in-place
+            plan_m = migrate.migration_plan("Mono", st_mono, v26_mono)
+            self.assertEqual(plan_m["erase_regions"], [])
+            # 4.2C plan requires explicit ctbak confirmation and erases 0x9000..0xFFFF
+            self.assertRaisesRegex(RuntimeError, "confirm-ctbak-backup", migrate.migration_plan, "4.2C", st_42c, v26_42c)
+            plan_c = migrate.migration_plan("4.2C", st_42c, v26_42c, ctbak_confirmed=True)
+            self.assertEqual(plan_c["erase_regions"], [(0x9000, 0x7000)])
+            # Refusals: already unified, unknown layout, non-V2.6 target, unrecognized 4.2C bootloader
+            self.assertRaisesRegex(RuntimeError, "FlashDirect", migrate.migration_plan, "4.2C", st_uni, v26_42c, ctbak_confirmed=True)
+            self.assertRaisesRegex(RuntimeError, "Unrecognized", migrate.migration_plan, "Mono", st_unk, v26_mono)
+            self.assertRaisesRegex(RuntimeError, "V2.6", migrate.migration_plan, "Mono", st_mono, v25_mono)
+            st_42c_bad_boot = migrate.classify_layout("4.2C", c42_tbl, b"X" * 32768, bytes(8192))
+            self.assertRaisesRegex(RuntimeError, "bootloader", migrate.migration_plan, "4.2C", st_42c_bad_boot, v26_42c, ctbak_confirmed=True)
+
+        # Backup manifest verification (valid, wrong board, wrong serial, corrupt SHA256)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(firmware, "FLASH_SIZE", 4096):
+            bdir = Path(tmp)
+            img = b"\x55" * 4096
+            (bdir / "full-flash-16MB.bin").write_bytes(img)
+            manifest = {
+                "board": "4.2C",
+                "usb_serial": "AABBCCDDEEFF",
+                "flash_size": 4096,
+                "full_flash": {"file": "full-flash-16MB.bin", "size": 4096, "sha256": firmware.digest(img)},
+            }
+            (bdir / "backup-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            m, p = migrate.verify_backup_manifest(bdir, "4.2C", "AA:BB:CC:DD:EE:FF")
+            self.assertEqual(p.name, "full-flash-16MB.bin")
+            self.assertRaisesRegex(RuntimeError, "board", migrate.verify_backup_manifest, bdir, "Mono", "AABBCCDDEEFF")
+            self.assertRaisesRegex(RuntimeError, "serial", migrate.verify_backup_manifest, bdir, "4.2C", "001122334455")
+            (bdir / "full-flash-16MB.bin").write_bytes(b"\x00" * 4096)
+            self.assertRaisesRegex(RuntimeError, "SHA256", migrate.verify_backup_manifest, bdir, "4.2C", "AABBCCDDEEFF")

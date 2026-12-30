@@ -1,7 +1,7 @@
 # PowerShell 7. With no arguments this command only checks the PC.
 [CmdletBinding()]
 param(
-    [ValidateSet('Init','Doctor','Build','Test','SshTest','Replay','Plan','Status','Flash','FlashDirect','Install','Capture','PairShots','Release','CheckReleases')]
+    [ValidateSet('Init','Doctor','Build','Test','SshTest','Replay','Plan','Status','Flash','FlashDirect','MigrateCheck','Migrate','RestoreFlash','Install','Capture','PairShots','Release','CheckReleases')]
     [string]$Action='Doctor',
     [string]$Python,
     [switch]$WithX5,
@@ -12,6 +12,10 @@ param(
     [switch]$DefaultFeatures,
     [string[]]$FeatureOverride,
     [switch]$Candidate,
+    [switch]$ConfirmMigrate,
+    [switch]$ConfirmCtbakBackup,
+    [switch]$ConfirmRestore,
+    [string]$BackupDir,
     [ValidateSet('Mono','4.2C')][string[]]$Board=@('Mono')
 )
 $ErrorActionPreference='Stop'
@@ -19,25 +23,25 @@ $oldPath=$env:Path
 $savedTemp=@{}
 Push-Location $PSScriptRoot
 try {
-    if ($Action -in 'Flash','FlashDirect','Release' -and !$PSBoundParameters.ContainsKey('Board')) {
-        throw 'Explicit -Board required for writing or release'
+    if ($Action -in 'Flash','FlashDirect','MigrateCheck','Migrate','RestoreFlash','Release' -and !$PSBoundParameters.ContainsKey('Board')) {
+        throw 'Explicit -Board required for writing, migration or release'
     }
     if ($Action -eq 'Release') {
         if (!$Version -or ($Board -join ',') -ne 'Mono,4.2C' -or $DefaultFeatures -or $FeatureOverride) {
-            throw 'Use Release [-Candidate] -Board Mono,4.2C -Version V2.1 with the verified default builds'
+            throw 'Use Release [-Candidate] -Board Mono,4.2C -Version V2.6 with the verified default builds'
         }
-    } elseif ($Board.Count -ne 1 -or ($Candidate -and $Action -ne 'FlashDirect')) {
-        throw 'Expected one board. -Candidate requires Release or FlashDirect'
+    } elseif ($Board.Count -ne 1 -or ($Candidate -and $Action -notin 'FlashDirect','Migrate')) {
+        throw 'Expected one board. -Candidate requires Release, FlashDirect or Migrate'
     }
     $targetBoard=if ($Board[0] -eq '4.2C') { '4.2C' } else { 'Mono' }
-    if ($targetBoard -eq '4.2C' -and $Action -notin 'Build','Plan','FlashDirect') {
-        throw '4.2C supports Build, Plan and registered USB FlashDirect only'
+    if ($targetBoard -eq '4.2C' -and $Action -notin 'Build','Plan','FlashDirect','MigrateCheck','Migrate','RestoreFlash') {
+        throw '4.2C supports Build, Plan, registered USB FlashDirect and Migrate/RestoreFlash only'
     }
     if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
     if ($Action -ne 'Release' -and [bool]$Candidate -ne [bool]$Version) { throw 'Use -Version with -Candidate' }
-    if ($Action -eq 'FlashDirect' -and ($DefaultFeatures -or $FeatureOverride)) { throw 'Choose features when building, before FlashDirect' }
-    if (($Action -eq 'FlashDirect') -ne [bool]$Port) { throw 'Use -Port only with FlashDirect, e.g. FlashDirect -Port COM11' }
+    if ($Action -in 'FlashDirect','MigrateCheck','Migrate','RestoreFlash' -and ($DefaultFeatures -or $FeatureOverride)) { throw 'Choose features when building, before flashing or migrating' }
+    if (($Action -in 'FlashDirect','MigrateCheck','Migrate','RestoreFlash') -ne [bool]$Port) { throw 'Use -Port with FlashDirect, MigrateCheck, Migrate or RestoreFlash, e.g. -Port COM11' }
     if ($Action -notin 'Doctor','Plan','Status','CheckReleases') {
         $tempDir=(New-Item -ItemType Directory -Force -Path "$PSScriptRoot\.cyberterm\tmp").FullName
         foreach ($key in 'TEMP','TMP','TMPDIR') {
@@ -100,6 +104,29 @@ try {
     if ($Action -eq 'FlashDirect') {
         Invoke-CyberTermTool plan
         & .\CyberTerm\tools\direct-flash.ps1 -Board $targetBoard -Port $Port -Python $Python -Candidate:$Candidate -Version $Version
+        return
+    }
+    if ($Action -eq 'MigrateCheck') {
+        & $Python -B -X utf8 .\CyberTerm\tools\migrate.py check $targetBoard $Port
+        if ($LASTEXITCODE) { throw "Migration preflight failed ($LASTEXITCODE)" }
+        return
+    }
+    if ($Action -eq 'Migrate') {
+        Invoke-CyberTermTool plan
+        $migArgs = @('migrate', $targetBoard, $Port)
+        if ($Candidate) { $migArgs += @('--candidate', $Version) }
+        if ($ConfirmMigrate) { $migArgs += '--confirm-migrate' }
+        if ($ConfirmCtbakBackup) { $migArgs += '--confirm-ctbak-backup' }
+        & $Python -B -X utf8 .\CyberTerm\tools\migrate.py @migArgs
+        if ($LASTEXITCODE) { throw "Partition migration stopped ($LASTEXITCODE)" }
+        return
+    }
+    if ($Action -eq 'RestoreFlash') {
+        if (!$BackupDir) { throw 'RestoreFlash requires -BackupDir pointing to a verified private backup folder' }
+        $rstArgs = @('restore', $targetBoard, $Port, '--backup-dir', $BackupDir)
+        if ($ConfirmRestore) { $rstArgs += '--confirm-restore' }
+        & $Python -B -X utf8 .\CyberTerm\tools\migrate.py @rstArgs
+        if ($LASTEXITCODE) { throw "Full Flash restore stopped ($LASTEXITCODE)" }
         return
     }
     if ($Action -in 'Build','Flash') {
