@@ -242,7 +242,7 @@ def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_c
                     need_reenter_stub = False
                     chunk = part_path.read_bytes()
                     check(len(chunk) == size, "Short backup chunk read")
-                except SystemExit:
+                except (RuntimeError, SystemExit):
                     if part_path.exists():
                         part_path.unlink()
                     tool(f"backup-{pos:06x}-nostub", "read-flash", hex(pos), hex(size), str(part_path),
