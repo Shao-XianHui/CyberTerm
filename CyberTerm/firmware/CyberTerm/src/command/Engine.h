@@ -24,7 +24,7 @@ enum class Action : uint8_t {
   Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
-  CtBrowse, List, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
+  CtBrowse, List, ListLong, ChangeDir, Pwd, Remove, SdBrowse, SdView, SdSource, Mkdir, Touch, SdRemove, Move,
   Cat, Copy, Ed,
   SshPs, SshFg, SshBg, SshKill, SshBuf, SshNext, SshPrev, SshAlt,
   BackupSave, BackupLoad, Hostname, History, Reboot, Man,

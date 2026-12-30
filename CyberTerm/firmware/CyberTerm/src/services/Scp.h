@@ -33,6 +33,7 @@ struct Spec {
   uint32_t revision=0, generation=0;
   uint64_t localStamp=0, localSize=0;
   bool localExists=false;
+  bool remoteTrailingSlash=false;
   Direction dir = Direction::Upload;
   int accountIndex = -1;
   char localPath[Storage::MaxPath]{};
@@ -53,6 +54,7 @@ struct Summary {
   uint64_t bytes = 0;
   uint32_t elapsedMs = 0;
   const char *message = nullptr;
+  char resolvedRemotePath[MaxRemotePath]{};
   char cleanupNote[Storage::MaxPath*2+48]{};
 };
 

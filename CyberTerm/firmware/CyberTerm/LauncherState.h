@@ -102,6 +102,7 @@ inline Page shellReturn=Home;
 inline bool shellActive=false,shellStarted=false;
 inline CommandField shellField;
 inline int shellHistPos=-1;
+inline uint8_t shellVisRows=1,shellCursorRow=0;
 struct ShellPager {
   const CT::CommandSpec *spec=nullptr;
   void *lessDoc=nullptr;

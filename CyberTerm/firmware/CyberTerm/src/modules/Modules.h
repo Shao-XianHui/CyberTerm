@@ -36,6 +36,8 @@
 {"ct","",CT::I18n::TextId::Count,LegacyBlocked,nullptr},
 {"ls","",CT::I18n::TextId::UsageLs,ShellEntry|Redirectable,intent<Action::List>,
  "ls /connections\0List directory or item. Supports -l, -a, -la, and > or >>. See also: tree.\0列出目录或对象。支持 -l、-a、-la 及 > / >>。相关: tree。"},
+{"ll","",CT::I18n::TextId::UsageLl,ShellEntry|Redirectable,intent<Action::ListLong>,
+ "ll /mnt/sd\0Long directory listing (equivalent to ls -l). Supports -a and > or >>. See also: ls, tree.\0长格式列出目录或对象（等价于 ls -l）。支持 -a 及 > / >>。相关: ls、tree。"},
 {"cd","",CT::I18n::TextId::UsageCd,ShellEntry,intent<Action::ChangeDir>,
  "cd /connections\0Change directory. Bare cd and ~ go to /connections, - returns to previous directory, .. to parent, / to root.\0切换目录。空参数 cd 和 ~ 到 /connections，- 返回上一次目录，.. 到上级，/ 到根目录。"},
 {"pwd","",CT::I18n::TextId::UsagePwd,NoArgs|ShellEntry|Redirectable,intent<Action::Pwd>,
@@ -142,7 +144,7 @@
 #endif
 #if CT_FEATURE_SCP
 {"scp","",CT::I18n::TextId::UsageScp,ShellEntry,intent<Action::Scp>,
- "scp /mnt/sd/note lab:/tmp/note\0Transfer one file via SFTP. Use a trusted profile and review overwrite prompts.\0通过 SFTP 传输一个文件。使用可信连接，核对覆盖提示。"},
+ "scp /mnt/sd/note lab:/tmp/note\0Transfer one file via SFTP (up to 100 MiB). Supports directory targets (. or trailing /); review overwrite prompts.\0通过 SFTP 传输单个文件（最大 100 MiB）。支持目录目标（. 或末尾 /），请核对覆盖提示。"},
 #else
 {"scp","",CT::I18n::TextId::Count,NotBuilt|ShellEntry,nullptr},
 #endif

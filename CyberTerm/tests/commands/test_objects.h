@@ -11,7 +11,7 @@ static bool testObjects(const string &name){
   if(name=="cd" || name=="pwd"){
     run("shell");
     CHECK(!strcmp(sh("pwd").message,"/"));CHECK(sh("cd /connections").ok());
-    CHECK(sh("mkdir work").ok() && sh("cd WORK").ok());
+    CHECK(sh("mkdir work").ok() && sh("cd WORK").status==Status::Failed && sh("cd work").ok());
     CHECK(!strcmp(sh("pwd").message,"/connections/work"));
     CHECK(sh("cd missing").status==Status::Failed && ctDir==1);
     CHECK(sh("cd /").ok() && !ctDir);
@@ -136,7 +136,7 @@ static bool testObjects(const string &name){
   }else if(name=="objects.pc"){
     CHECK(setPcMode(true));SerialKeys sk;
     feedPc(sk,":shell\rcd /connections\rmkdir team\rcd team\rpwd\r");
-    CHECK(page==LocalShellPage && ctDir==1 && drainPc().find("ct:/connections/team> ")!=string::npos);
+    CHECK(page==LocalShellPage && ctDir==1 && drainPc().find("~/team> ")!=string::npos);
     feedPc(sk,"exit\r:accounts\r10dd");
     CHECK(page==Accounts && T::groups()==1);
     feedPc(sk,"dd");CHECK(page==Forget);

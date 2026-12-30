@@ -34,14 +34,14 @@ static bool conflict(const Layout &l,int parent,const char *s,int skip=-1){
   if(!*s)return false;
   for(int i=0;i<Limit;i++){
     const auto &g=l.groups[i];
-    if(i!=skip && g.parent==parent && !strcasecmp(s,g.name))return true;
+    if(i!=skip && g.parent==parent && !strcmp(s,g.name))return true;
   }
   return false;
 }
 static bool allowed(const Layout &l,const Catalog &c,int slot,int dir,const char *s){
   if(!directory(l,dir) || !Profiles::validAlias(s) || conflict(l,dir,s))return false;
   if(*s)for(int j=0;j<Limit;j++)
-    if(j!=slot && c.orders[j] && !strcasecmp(s,c.aliases[j]))return false;
+    if(j!=slot && c.orders[j] && !strcmp(s,c.aliases[j]))return false;
   return true;
 }
 bool valid(const Layout &l,const Catalog &c){
@@ -169,7 +169,7 @@ bool restore(const Layout &ordered){
 
 static int child(int dir,const char *s){
   for(int id=1;id<Up;id++)
-    if(present(id) && parent(id)==dir && *s && !strcasecmp(name(id),s))return id;
+    if(present(id) && parent(id)==dir && *s && !strcmp(name(id),s))return id;
   return Missing;
 }
 int resolve(int cwd,const char *s){
@@ -213,8 +213,9 @@ int list(int cwd,uint8_t (&ids)[Up]){
   for(int id=1;id<Up;id++){
     if(!present(id) || parent(id)!=cwd)continue;
     int j=n++;
-    while(j>int(cwd!=0) && group(ids[j-1])==group(id) &&
-          strcasecmp(name(ids[j-1]),name(id))>0){
+    while(j>int(cwd!=0) && group(ids[j-1])==group(id)){
+      int cmp=strcasecmp(name(ids[j-1]),name(id));
+      if(cmp<0 || (cmp==0 && strcmp(name(ids[j-1]),name(id))<=0))break;
       ids[j]=ids[j-1];--j;
     }
     ids[j]=id;
@@ -302,11 +303,11 @@ Error mkdirP(int cwd,const char *s){
   bool changed=false;
   auto findChild=[&](int parentId,const char *comp)->int{
     for(int i=0;i<Limit;i++){
-      if(next.groups[i].name[0] && next.groups[i].parent==parentId && !strcasecmp(next.groups[i].name,comp))
+      if(next.groups[i].name[0] && next.groups[i].parent==parentId && !strcmp(next.groups[i].name,comp))
         return i+1;
     }
     for(int i=0;i<Limit;i++){
-      if(catalog.orders[i] && next.parents[i]==parentId && !strcasecmp(catalog.aliases[i],comp))
+      if(catalog.orders[i] && next.parents[i]==parentId && !strcmp(catalog.aliases[i],comp))
         return leaf(i);
     }
     return Missing;

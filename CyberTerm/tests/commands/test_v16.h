@@ -29,7 +29,7 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage && view() == LocalShell && shellTerm != nullptr);
     std::string scr = shellScreenText();
     CHECK(scr.find("CyberTerm " CT_VERSION " Local Shell") != std::string::npos);
-    CHECK(scr.find("ct:/>") != std::string::npos);
+    CHECK(scr.find("/>") != std::string::npos);
     // Home menu 3 -> Local Shell, 4 -> Settings.
     page = Home;
     U8G2 homeScr;
@@ -143,11 +143,11 @@ static bool testV16(const std::string &name) {
     CHECK(page == LocalShellPage);
     std::string intro = drainPc();
     CHECK(intro.find("CyberTerm " CT_VERSION " Local Shell") != std::string::npos);
-    CHECK(intro.find("ct:/> ") != std::string::npos);
+    CHECK(intro.find("/> ") != std::string::npos);
     feedPc(sk, "version\r");
     std::string out = drainPc();
     CHECK(out.find(CT_VERSION " ") != std::string::npos);
-    CHECK(out.find("ct:/> ") != std::string::npos);
+    CHECK(out.find("/> ") != std::string::npos);
     feedPc(sk, "exit\r");
     CHECK(page == Home);
     CHECK(drainPc().find("OK\r\n") != std::string::npos);

@@ -398,6 +398,7 @@ static void emitPcPinPrompt(){
   }
 }
 static void startPinLock(Page target){
+  CT::History::clearVolatile();
   if(redirSink)release(redirSink);
   pcFeedback.clear();
   if(target==Forget)target=deleteReturn;
@@ -1099,12 +1100,79 @@ static void shellDataWriteLn(const char *s){
   if(s && *s)shellDataWrite(s,strlen(s));
   shellWrite("\r\n");
 }
+static int displayWidth(const char *s){
+  int n=0;
+  while(*s)n+=CT::Text::next(s)>=128?2:1;
+  return n;
+}
+static const char *shellPromptPath(int maxCells){
+  const char *full=cwd();
+  static char mapped[V::Capacity+4];
+  if(!strcmp(full,"/connections"))strlcpy(mapped,"~",sizeof mapped);
+  else if(!strncmp(full,"/connections/",13))snprintf(mapped,sizeof mapped,"~/%s",full+13);
+  else strlcpy(mapped,full,sizeof mapped);
+  if(displayWidth(mapped)<=maxCells)return mapped;
+  const char *slash=strrchr(mapped,'/');
+  const char *base=slash?slash+1:mapped;
+  int baseW=displayWidth(base);
+  static char clipped[64];
+  if(4+baseW<=maxCells){
+    snprintf(clipped,sizeof clipped,".../%s",base);
+    return clipped;
+  }
+  const char *tail=base;
+  int w=baseW;
+  while(*tail && w>maxCells-4)w-=CT::Text::next(tail)>=128?2:1;
+  snprintf(clipped,sizeof clipped,".../%s",tail);
+  return clipped;
+}
 static const char *prompt(){
   static char text[64];
-  snprintf(text,sizeof text,"ct:%s> ",shortPath(21));
+  snprintf(text,sizeof text,"%s> ",shellPromptPath(14));
   return text;
 }
-static void shellPrompt(){shellWrite(prompt());}
+static void shellPrompt(){
+  shellVisRows=1;
+  shellCursorRow=0;
+  shellWrite(prompt());
+}
+static void shellFinishInput(){
+  if(shellTerm && shellVisRows>1 && shellCursorRow+1<shellVisRows){
+    char seq[16];
+    int n=snprintf(seq,sizeof seq,"\x1b[%uB",unsigned(shellVisRows-1-shellCursorRow));
+    if(n>0)shellTerm->receive(seq,n);
+  }
+  shellVisRows=1;
+  shellCursorRow=0;
+}
+static void shellMeasure(const char *pfx,const char *text,unsigned bytePos,int cols,
+                         int &curRow,int &curCol,int &endRow,int &endCol){
+  int row=0,col=0;
+  auto step=[&](uint32_t cp){
+    int w=cp>=128?2:1;
+    if(col>=cols){++row;col=0;}
+    if(w==2 && col+2>cols){++row;col=0;}
+    col+=w;
+  };
+  const char *p=pfx?pfx:"";
+  while(*p)step(CT::Text::next(p));
+  const char *t=text?text:"";
+  const char *q=t;
+  bool found=false;
+  while(*q){
+    if(!found && size_t(q-t)>=bytePos){
+      curRow=row;curCol=col;
+      if(curCol>=cols){++curRow;curCol=0;}
+      found=true;
+    }
+    step(CT::Text::next(q));
+  }
+  if(!found){
+    curRow=row;curCol=col;
+    if(curCol>=cols){++curRow;curCol=0;}
+  }
+  endRow=row;endCol=col;
+}
 static void maskSensitiveLine(const char *src,char *dst,size_t cap,bool shell){
   strlcpy(dst,src?src:"",cap);
   const char *p=dst;
@@ -1125,21 +1193,37 @@ static void maskSensitiveLine(const char *src,char *dst,size_t cap,bool shell){
 static void shellRedrawInput(){
   char masked[CT::CommandLimit+1];
   maskSensitiveLine(shellField.text,masked,sizeof masked,true);
+  const char *pfx=prompt();
   if(shellTerm){
-    char line[120];
-    unsigned offset=shellField.pos>23?shellField.pos-23:0;
-    unsigned n=strlen(masked+offset);
-    if(n>24)n=24;
-    while(offset<shellField.pos && (masked[offset]&0xc0)==0x80){++offset;--n;}
-    while(n && (masked[offset+n]&0xc0)==0x80)--n;
-    int len=snprintf(line,sizeof line,"\r\x1b[K%s%.*s",prompt(),int(n),masked+offset);
-    shellTerm->receive(line,len);
-    if(shellField.pos<offset+n){
-      int m=snprintf(line,sizeof line,"\x1b[%uD",offset+n-shellField.pos);
-      shellTerm->receive(line,m);
+    char seq[32];
+    if(shellCursorRow>0){
+      int n=snprintf(seq,sizeof seq,"\x1b[%uA",unsigned(shellCursorRow));
+      if(n>0)shellTerm->receive(seq,n);
     }
+    shellTerm->receive("\r\x1b[J",4);
+    shellTerm->receive(pfx,strlen(pfx));
+    if(*masked)shellTerm->receive(masked,strlen(masked));
+    int curRow=0,curCol=0,endRow=0,endCol=0;
+    shellMeasure(pfx,masked,shellField.pos,Terminal::cols,curRow,curCol,endRow,endCol);
+    if(endCol>=Terminal::cols){
+      // Resolve VT100 pending-wrap so cursor and line count are deterministic.
+      shellTerm->receive(" \b\x1b[K",5);
+      ++endRow;
+      endCol=0;
+    }
+    if(endRow>curRow){
+      int n=snprintf(seq,sizeof seq,"\x1b[%dA",endRow-curRow);
+      if(n>0)shellTerm->receive(seq,n);
+    }
+    shellTerm->receive("\r",1);
+    if(curCol>0){
+      int n=snprintf(seq,sizeof seq,"\x1b[%dC",curCol);
+      if(n>0)shellTerm->receive(seq,n);
+    }
+    shellVisRows=uint8_t(endRow+1);
+    shellCursorRow=uint8_t(curRow);
   }
-  if(pc)pcFeedback.echoLine(masked,shellField.pos,prompt());
+  if(pc)pcFeedback.echoLine(masked,shellField.pos,pfx);
   redraw=true;
 }
 static bool ensureShellTerm(){
@@ -1757,6 +1841,7 @@ static void complete(CommandField &field,bool shell){
   matches->apply(field,cwd(),shell?CT::Origin::Shell:CT::Origin::Vi,liveSidMask,sshReadyMask);
   tabPending=matches->count>1 || matches->incomplete;
   if(list && tabPending){
+    if(shell)shellFinishInput();
     auto line=[&](const char *name){
       if(shell)shellWriteLn(name);
       else if(pc){pcFeedback.emitRaw(name);pcFeedback.emitRaw("\r\n");}
@@ -2132,7 +2217,7 @@ static void overwritePrompt(){
 }
 #endif
 static CT_NOINLINE Result parseLsArgsV23(const char *args,bool &longFmt,bool &showAll,V::Path &pathArg){
-  longFmt=false;showAll=false;
+  showAll=false;
   const char *p=args?args:"";
   while(*p==' ')++p;
   while(*p=='-'){
@@ -2186,8 +2271,8 @@ static CT_NOINLINE int32_t lsProcSizeV23(const char *name){
   size_t n=strlen(r.message);
   return int32_t(n+((n==0 || r.message[n-1]!='\n')?1:0));
 }
-static CT_NOINLINE Result runLsV23(const char *args){
-  bool longFmt=false,showAll=false;
+static CT_NOINLINE Result runLsV23(const char *args,bool defaultLong=false){
+  bool longFmt=defaultLong,showAll=false;
   V::Path pathArg{};
   Result pa=parseLsArgsV23(args,longFmt,showAll,pathArg);
   if(!pa.ok())return pa;
@@ -3191,7 +3276,7 @@ static CT_NOINLINE Result performSshCopyId(const char *args){
   int liveSlot=-1;
   for(int i=0;i<Remote::MaxSessions;++i){
     if(sshSlots[i].sess.isLive() && sshSlots[i].term &&
-       !strcasecmp(sshSlots[i].meta.alias,t.alias) &&
+       !strcmp(sshSlots[i].meta.alias,t.alias) &&
        !strcmp(sshSlots[i].meta.host,t.host) &&
        sshSlots[i].meta.port==t.port &&
        !strcmp(sshSlots[i].meta.user,t.user)){
@@ -3485,7 +3570,7 @@ static Result perform(CT::Action action,const char *args){
     case A::Help:
       if(shellActive){
         auto catOf=[](const char *n)->int{
-          if(!strcmp(n,"ls")||!strcmp(n,"cd")||!strcmp(n,"pwd")||!strcmp(n,"tree")||
+          if(!strcmp(n,"ls")||!strcmp(n,"ll")||!strcmp(n,"cd")||!strcmp(n,"pwd")||!strcmp(n,"tree")||
              !strcmp(n,"mkdir")||!strcmp(n,"touch")||!strcmp(n,"cp")||!strcmp(n,"mv")||!strcmp(n,"rm"))return 0;
           if(!strcmp(n,"cat")||!strcmp(n,"less")||!strcmp(n,"head")||!strcmp(n,"tail")||
              !strcmp(n,"ed")||!strcmp(n,"sha256sum"))return 1;
@@ -3686,7 +3771,8 @@ static Result perform(CT::Action action,const char *args){
       if(idx<0)return {Status::Failed,CT_TEXT(AccountNotFound)};
       return confirmCt(T::leaf(Profiles::ssh.slot(idx)));
     }
-    case A::List:return runLsV23(args);
+    case A::List:return runLsV23(args,false);
+    case A::ListLong:return runLsV23(args,true);
     case A::Cat:return runCatV23(args);
     case A::Copy:return runCopyV23(args);
     case A::Mkdir:return runMkdirV23(args);
@@ -3867,7 +3953,7 @@ static CT_NOINLINE Result prepareShellRedirect(const char *line,size_t &cmdLen){
       if(tok[0]=='-' && tok[1])continue;
       V::Target src{};
       if(src.resolve(cwd(),tok) && src.kind==redir.target.kind &&
-         !strcasecmp(src.relative(),redir.target.relative()))
+         (src.kind==K::Sd?!strcasecmp(src.relative(),redir.target.relative()):!strcmp(src.relative(),redir.target.relative())))
         return {Status::Denied,CT_TEXT(RedirectSameTarget)};
     }
   }
@@ -3942,7 +4028,10 @@ Result execShellLine(const char *raw){
   if(line[0]==':')return failLine({Status::Denied,CT_TEXT(ShellNoColon)});
   size_t cmdLen=len;
   Result pr=prepareShellRedirect(line,cmdLen);
-  if(!pr.ok())return failLine(pr);
+  if(!pr.ok()){
+    CT::History::record(CT::History::Mode::Shell,line,pr,millis());
+    return failLine(pr);
+  }
   // parseRedirect extracts an exact trimmed prefix of line before > / >>.
   char saved=line[cmdLen];
   line[cmdLen]=0;
@@ -4291,6 +4380,7 @@ static CT_NOINLINE void submitShellInput(){
   bool overflow=inputOverflow;
   strlcpy(line,shellField.text,sizeof line);
   shellField.clear();shellHistPos=-1;inputOverflow=false;
+  shellFinishInput();
   if(shellTerm)shellTerm->receive("\r\n",2);
   if(pc)pcFeedback.echoSubmit();
   if(overflow)shellWriteLn(CT_TEXT(CommandTooLong));
@@ -4530,6 +4620,7 @@ bool key(uint8_t k,uint8_t m,char c){
     if(k==43 && !m){complete(shellField,true);return true;}
     if((m&0x11) && k==6){ // Ctrl+C
       shellField.clear();shellHistPos=-1;inputOverflow=false;
+      shellFinishInput();
       if(pc)pcFeedback.echoCancel();
       shellWrite("^C\r\n");
       shellPrompt();
@@ -4537,6 +4628,7 @@ bool key(uint8_t k,uint8_t m,char c){
       return true;
     }
     if((m&0x11) && k==7 && !shellField.text[0]){ // Ctrl+D on empty line
+      shellFinishInput();
       if(pc)pcFeedback.echoCancel();
       shellWriteLn(pcFeedback.protocol()?"exit":"");
       execShellLine("exit");
@@ -4545,6 +4637,7 @@ bool key(uint8_t k,uint8_t m,char c){
     }
     if((m&0x11) && k==15){ // Ctrl+L
       shellWrite("\x1b[2J\x1b[H");
+      shellVisRows=1;shellCursorRow=0;
       shellRedrawInput();
       return true;
     }
@@ -5409,13 +5502,32 @@ void poll(){
   {
     CT::Scp::Progress prog{};
     if(CT::Scp::pollProgress(prog) && prog.done && prog.elapsedMs>=500 && page==LocalShellPage){
+      auto fmtSize=[](uint64_t b,char *out,size_t cap){
+        if(b<1024ULL)snprintf(out,cap,"%uB",unsigned(b));
+        else if(b<1048576ULL){
+          uint64_t kb=b/1024ULL,t=((b%1024ULL)*10ULL)/1024ULL;
+          snprintf(out,cap,"%u.%uK",unsigned(kb),unsigned(t));
+        }else{
+          uint64_t mb=b/1048576ULL,t=((b%1048576ULL)*10ULL)/1048576ULL;
+          snprintf(out,cap,"%u.%uM",unsigned(mb),unsigned(t));
+        }
+      };
+      char dStr[16],tStr[16],rStr[16],eStr[16]{};
+      fmtSize(prog.done,dStr,sizeof dStr);
+      uint64_t bps=prog.elapsedMs?(prog.done*1000ULL)/prog.elapsedMs:0;
+      fmtSize(bps,rStr,sizeof rStr);
       char line[80];
       if(prog.hasTotal && prog.total>0){
         unsigned pct=unsigned((prog.done*100u)/prog.total);
-        snprintf(line,sizeof line,"SCP: %u/%u B (%u%%)",
-                 unsigned(prog.done),unsigned(prog.total),pct);
+        fmtSize(prog.total,tStr,sizeof tStr);
+        if(bps>0 && prog.total>prog.done){
+          uint64_t sec=(prog.total-prog.done)/bps;
+          if(sec<60)snprintf(eStr,sizeof eStr," %us",unsigned(sec));
+          else snprintf(eStr,sizeof eStr," %um%02us",unsigned(sec/60),unsigned(sec%60));
+        }
+        snprintf(line,sizeof line,"SCP %s/%s %u%% %s/s%s",dStr,tStr,pct,rStr,eStr);
       }else{
-        snprintf(line,sizeof line,"SCP: %u B",unsigned(prog.done));
+        snprintf(line,sizeof line,"SCP %s %s/s",dStr,rStr);
       }
       shellWrite("\r\x1b[K");shellWrite(line);scpProgress=true;
       redraw=true;
@@ -5425,6 +5537,10 @@ void poll(){
       if(scpProgress){shellWrite("\r\x1b[K");scpProgress=false;}
       if(sum.outcome==CT::Scp::Outcome::NeedOverwrite && page==LocalShellPage &&
          Net::online() && scpPendingSpec.generation==S::generation){
+        if(sum.resolvedRemotePath[0]){
+          strlcpy(scpPendingSpec.remotePath,sum.resolvedRemotePath,sizeof scpPendingSpec.remotePath);
+          scpPendingSpec.remoteTrailingSlash=false;
+        }
         scpAwaitConfirm=true;scpConfirmGen=S::generation;
         overwritePrompt();
         if(pcFeedback.protocol())pcFeedback.emitStatus({Status::Confirm});

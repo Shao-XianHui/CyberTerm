@@ -24,7 +24,7 @@ static bool testV197(const string &name){
       CHECK(!sh(line).ok() && page==LocalShellPage);
     }
     CHECK(S::sim().files.count("file") && !S::sim().files.count("out") && Profiles::ssh.count==1);
-    CHECK(sh("cd ../../connections/WORK").ok() && pwd()=="/connections/work");
+    CHECK(sh("cd ../../connections/WORK").status==Status::Failed && sh("cd ../../connections/work").ok() && pwd()=="/connections/work");
     CHECK(sh("touch /mnt/sd/empty").ok() && S::sim().files.count("empty"));
     CHECK(sh("cd ../../../../proc").ok() && pwd()=="/proc");
     CHECK(sh("cd /mnt/sd").ok());S::unmount();++S::sim().serial;

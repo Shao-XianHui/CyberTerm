@@ -11,6 +11,7 @@ int count(Mode mode);
 const char *at(int newestFirst);
 const char *at(Mode mode,int newestFirst);
 void record(Mode mode,const char *line,Result result,uint32_t now);
+void clearVolatile();
 // Only called from idle, unlocked local UI pages.
 void poll(uint32_t now);
 struct Target { uint32_t serial,generation; };

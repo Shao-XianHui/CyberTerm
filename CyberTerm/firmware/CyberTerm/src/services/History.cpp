@@ -18,6 +18,7 @@ struct Entry {
   uint32_t owner;
   uint8_t mode;
   bool pending;
+  bool persistable;
   char text[MaxLine+1];
 };
 static Entry *ring;
@@ -85,34 +86,49 @@ const char *at(Mode mode,int i){
   return "";
 }
 
+static bool sensitiveVerb(const char *word){
+  static const char *const deny[]={
+    "history","reboot","pin","passwd","password","key","ssh-keygen",
+    "save","load","add","secret","token"
+  };
+  for(auto v:deny)if(!strcasecmp(word,v))return true;
+  return false;
+}
+static bool safeLineChars(Mode mode,const char *line){
+  if(!*line || *line==' ' || strchr(line,'@') || strstr(line,"-----"))return false;
+  if(mode==Mode::Shell && *line==':')return false;
+  for(auto p=line;*p;++p){
+    unsigned char c=static_cast<unsigned char>(*p);
+    if(c<' ' || c==0x7f)return false;
+  }
+  return true;
+}
 // Resolve aliases and mode rules with the same registry as the caller.
 // Only local command submissions reach this filter, never key input or output.
 static bool eligible(Mode mode,const char *line){
-  if(!*line || *line==' ' || strchr(line,'@') || strstr(line,"-----"))return false;
-  if(mode==Mode::Shell && *line==':')return false;
+  if(!safeLineChars(mode,line))return false;
   for(auto p=line;*p;++p)if(*p<' ' || *p>'~')return false;
   size_t n=strcspn(line," >");
   char word[16]{};
   if(!n || n>=sizeof word)return false;
   memcpy(word,line,n);
+  if(sensitiveVerb(word))return false;
   const CommandSpec *spec=nullptr;
   Origin origin=mode==Mode::Shell?Origin::Shell:Origin::Vi;
   if(!commands.resolve({word,"",origin},spec).ok() || (spec->policy&(NotBuilt|LegacyBlocked)))return false;
   const char *name=spec->name;
-  if(!strcmp(name,"history") || !strcmp(name,"reboot") || !strcmp(name,"pin") || !strcmp(name,"passwd") ||
-     !strcmp(name,"key") || !strcmp(name,"ssh-keygen") || !strcmp(name,"save") || !strcmp(name,"load") ||
-     !strcmp(name,"add"))return false;
+  if(sensitiveVerb(name))return false;
   if(!line[n])return true;
   const char *args=line+n;
   while(*args==' ')++args;
   if(strchr(args,'>') && (mode!=Mode::Shell || !(spec->policy&Redirectable)))return false;
   if(mode==Mode::Shell && (spec->policy&Redirectable) && (*args=='>'))return true;
   if(spec->policy&NoArgs)return false;
-  if(!strcmp(name,"set") && !strncmp(args,"pin",3))return false;
+  if(!strcmp(name,"set") && !strncasecmp(args,"pin",3))return false;
   // Opt in argument-bearing commands. Credential forms, unknown extensions
-  // and free-form input do not become recallable by default.
+  // and free-form input do not become persisted by default.
   static const char *const allowed[]={
-    "ls","cd","rm","view","source","mkdir","touch","cat","cp","ed","mv",
+    "ls","ll","cd","rm","view","source","mkdir","touch","cat","cp","ed","mv",
     "alias","ssh","del","ssh-copy-id","fg","kill","b","ping","scp",
     "hostname","language","sound","set","bt","wifi","uname","man",
     "tree","less","head","tail","df","sha256sum"
@@ -120,24 +136,61 @@ static bool eligible(Mode mode,const char *line){
   for(auto verb:allowed)if(!strcmp(name,verb))return true;
   return false;
 }
+// Session-only RAM recall for unknown/typo commands that pass safety filters.
+// Never persisted to SD CTH2 and cleared on PIN lock.
+static bool volatileEligible(Mode mode,const char *line){
+  if(!safeLineChars(mode,line))return false;
+  size_t n=strcspn(line," >\t");
+  if(!n || n>=24)return false;
+  char word[24]{};
+  memcpy(word,line,n);
+  if(sensitiveVerb(word))return false;
+  const char *args=line+n;
+  while(*args==' ' || *args=='\t')++args;
+  if(!strcasecmp(word,"set") && !strncasecmp(args,"pin",3))return false;
+  // If it resolves to a known command that failed eligible() (e.g. sensitive
+  // verb or NoArgs with args or disallowed arg form), do not bypass eligible().
+  if(n<16){
+    const CommandSpec *spec=nullptr;
+    Origin origin=mode==Mode::Shell?Origin::Shell:Origin::Vi;
+    if(commands.resolve({word,"",origin},spec).ok() && !(spec->policy&(NotBuilt|LegacyBlocked)))
+      return false;
+  }
+  return true;
+}
+void clearVolatile(){
+  if(!ring || !used)return;
+  int keep=0;
+  for(int i=0;i<used;++i){
+    auto &e=entry(i);
+    if(!e.persistable)continue;
+    if(i!=keep)entry(keep)=e;
+    ++keep;
+  }
+  for(int i=keep;i<used;++i)wipe(&entry(i),sizeof(Entry));
+  used=keep;
+}
 void record(Mode mode,const char *line,Result result,uint32_t now){
-  if(!capacity || !line || (result.status!=Status::Ok && result.status!=Status::Pending &&
-       result.status!=Status::Confirm && result.status!=Status::Unsaved))return;
+  (void)result;
+  if(!capacity || !line)return;
   while(*line==' ')++line;
   size_t n=strlen(line);
   while(n && line[n-1]==' ')--n;
   if(!n || n>MaxLine)return;
   char text[MaxLine+1]{};
   memcpy(text,line,n);
-  if(!strcmp(at(mode,0),text) || !eligible(mode,text))return;
+  if(!strcmp(at(mode,0),text))return;
+  bool persist=eligible(mode,text);
+  if(!persist && !volatileEligible(mode,text))return;
   head=(head+capacity-1)%capacity;
   auto &e=entry(0);
-  e.owner=loaded && S::isMounted() && epoch==S::generation?attached:0;
+  e.owner=persist && loaded && S::isMounted() && epoch==S::generation?attached:0;
   e.mode=uint8_t(mode);
-  e.pending=true;
+  e.pending=persist;
+  e.persistable=persist;
   memcpy(e.text,text,sizeof text);
   if(used<capacity)++used;
-  dirty=true;saveAt=now+SaveDelay;
+  if(persist){dirty=true;saveAt=now+SaveDelay;}
 }
 
 static bool same(Target t){
@@ -196,9 +249,11 @@ struct Image {
     dirty=false;
     for(int i=0;i<used;++i){
       auto &e=entry(i);
-      if(!e.pending)continue;
-      if(!e.owner)e.owner=card;
-      if(e.owner==card)dirty=true;
+      if(!e.pending && e.persistable)continue;
+      if(e.persistable){
+        if(!e.owner)e.owner=card;
+        if(e.owner==card)dirty=true;
+      }
       if(i!=keep)entry(keep)=e;
       ++keep;
     }
@@ -215,7 +270,7 @@ struct Image {
       if(!eligible(m,line))continue;
       if(lastByMode[uint8_t(m)] && !strcmp(lastByMode[uint8_t(m)],line))continue;
       auto &e=entry(used++);
-      e.owner=card;e.mode=uint8_t(m);e.pending=false;
+      e.owner=card;e.mode=uint8_t(m);e.pending=false;e.persistable=true;
       memcpy(e.text,line,n);
       lastByMode[uint8_t(m)]=e.text;
     }
@@ -226,7 +281,7 @@ struct Image {
     const char *last[2]{nullptr,nullptr};
     for(int i=0;i<used;++i){
       auto &e=entry(i);
-      if(!e.pending || (e.owner && e.owner!=card))continue;
+      if(!e.persistable || !e.pending || (e.owner && e.owner!=card))continue;
       if(last[e.mode] && !strcmp(last[e.mode],e.text))continue;
       last[e.mode]=e.text;
       prefix+=1+strlen(e.text)+1;++added;
@@ -251,7 +306,7 @@ struct Image {
     const char *written[2]{nullptr,nullptr};
     for(int i=0;i<used;++i){
       auto &e=entry(i);
-      if(!e.pending || (e.owner && e.owner!=card))continue;
+      if(!e.persistable || !e.pending || (e.owner && e.owner!=card))continue;
       if(written[e.mode] && !strcmp(written[e.mode],e.text))continue;
       written[e.mode]=e.text;
       size_t n=strlen(e.text)+1;

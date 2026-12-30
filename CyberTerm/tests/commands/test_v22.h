@@ -141,7 +141,7 @@ static bool testV22(const string &name){
       // Exit pager with q -> restores cwd (/proc) and Shell prompt on both ends.
       feedPc(sk,"q");
       string ex=drainPc();
-      CHECK(page==LocalShellPage && !shellPager.active() && ex.find("ct:/proc> ")!=string::npos);
+      CHECK(page==LocalShellPage && !shellPager.active() && ex.find("/proc> ")!=string::npos);
       CHECK(!strcmp(sh("pwd").message,"/proc"));
 
       // man man & man passwd & man cls work and Ctrl+C exits cleanly.
@@ -203,7 +203,7 @@ static bool testV22(const string &name){
     string done=drainPc();
     CHECK(!shellPasswd.active() && page==LocalShellPage);
     CHECK(done.find("4821")==string::npos && done.find("ERR:")==string::npos && done.find("OK")==string::npos);
-    CHECK(done.find("ct:/connections> ")!=string::npos);
+    CHECK(done.find("~> ")!=string::npos);
     CHECK(Profiles::hasPin() && Profiles::verifyPin("4821"));
     // Survives reboot!
     Profiles::begin();
@@ -389,7 +389,7 @@ static bool testV22(const string &name){
     SerialKeys sk;
     feedPc(sk,"4821\r");
     string synced=drainPc();
-    CHECK(page==LocalShellPage && synced.find("ct:/proc> ")!=string::npos);
+    CHECK(page==LocalShellPage && synced.find("/proc> ")!=string::npos);
     // Mid-passwd PC detach cancels passwd and scrubs draft!
     CHECK(sh("passwd").ok() && shellPasswd.active());
     feedPc(sk,"4821");drainPc();
@@ -528,13 +528,13 @@ static bool testV22(const string &name){
       string errOut=drainPc();
       CHECK(errOut.find("ERR: ")!=string::npos && errOut.find(CT_TEXT(NoPreviousDir))!=string::npos);
       feedPc(sk,"cd /proc\r");
-      CHECK(drainPc().find("ct:/proc> ")!=string::npos);
+      CHECK(drainPc().find("/proc> ")!=string::npos);
       feedPc(sk,"cd\r");
       string out=drainPc();
-      CHECK(out.find("ct:/connections> ")!=string::npos && out.find("OK")==string::npos);
+      CHECK(out.find("~> ")!=string::npos && out.find("OK")==string::npos);
       feedPc(sk,"cd -\r");
       string backOut=drainPc();
-      CHECK(backOut.find("ct:/proc> ")!=string::npos && backOut.find("OK")==string::npos);
+      CHECK(backOut.find("/proc> ")!=string::npos && backOut.find("OK")==string::npos);
       CHECK(sh("man cd").ok() && shellPager.active());
       key(20,0,'q');CHECK(!shellPager.active());
       feedPc(sk,"cd /\r");drainPc();

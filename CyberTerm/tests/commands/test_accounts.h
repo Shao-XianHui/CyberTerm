@@ -9,7 +9,7 @@ static bool testAccounts(const string &name){
     run("alias 1 "+string(24,'y'));CHECK(Profiles::accountByAlias(string(24,'y').c_str())==0);
   }else if(name=="alias.conflict"){
     saveAccount("lab");saveAccount("other","ops");
-    run("alias 1 LAB",Status::Invalid);
+    run("alias 1 lab",Status::Invalid);
     CHECK(Profiles::accountByAlias("other")==0);
     Profiles::db.failWrite=true;
     run("alias 1 renamed",Status::Failed);

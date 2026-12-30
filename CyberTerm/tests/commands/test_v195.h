@@ -89,7 +89,7 @@ static bool testV195(const string &name){
     feedPc(keys,":shell\rcd /connections\rcp Vimer Vimer.top\r");
     string out=drainPc();
     CHECK(out.find("ERR:")==string::npos && out.find("\nOK")==string::npos);
-    CHECK(Profiles::accountByAlias("vimer.TOP")>=0);
+    CHECK(Profiles::accountByAlias("Vimer.top")>=0 && Profiles::accountByAlias("vimer.TOP")==-1);
     feedPc(keys,"exit\r");drainPc();
     CHECK(setPcMode(false));
     run("add -a my.lab ops@lab.local:2222");
@@ -99,7 +99,7 @@ static bool testV195(const string &name){
     viText("cp Vimer Vimer_top\rls\r");
     out=shellScreenText();
     CHECK(out.find("Vimer.top")!=string::npos && out.find("Vimer_top")!=string::npos);
-    CHECK(!sh("cp Vimer vimer.TOP").ok() && Profiles::ssh.count==3);
+    CHECK(!sh("cp Vimer Vimer.top").ok() && Profiles::ssh.count==3);
     CHECK(sh("exit").ok());
     CHECK(!execCommand("alias Vimer.top .").ok() && !execCommand("alias Vimer.top ..").ok());
     run("shell");
@@ -411,15 +411,16 @@ static bool testV195(const string &name){
     run("lock");CHECK(page==PinUnlock);
     CHECK(execCommand("history -c").status==Status::Denied);
     viText("4821\r");CHECK(page==Home);
-    // Record commands, save to SD, cancel clear preserves everything, confirm clears RAM + SD.
+    // Record commands (including failed known commands per V2.7 UX-02), save to SD, cancel clear preserves everything, confirm clears RAM + SD.
     run("info");page=Home;run("version");page=Home;
-    CHECK(H::count()==3 && !strcmp(H::at(0),"version") && !strcmp(H::at(1),"info") && !strcmp(H::at(2),"lock"));
+    CHECK(H::count()==4 && !strcmp(H::at(0),"version") && !strcmp(H::at(1),"info") && !strcmp(H::at(2),"lock") &&
+          !strcmp(H::at(3),"source /mnt/sd/cyberterm/clear.ct"));
     fakeTime+=H::SaveDelay+H::ProbeDelay+100;poll();
     CHECK(S::sim().files.count("cyberterm/.history"));
     CHECK(execCommand("history -c").status==Status::Confirm && page==HistoryConfirm);
     U8G2 screen;draw(&screen);
     CHECK(screen.text.find("/cyberterm/.history")!=string::npos);
-    viText("n");CHECK(page==Home && H::count()==3 && S::sim().files.count("cyberterm/.history"));
+    viText("n");CHECK(page==Home && H::count()==4 && S::sim().files.count("cyberterm/.history"));
     // PC Human & Protocol modes (PIN is active, so entering PC mode prompts for PIN).
     SerialKeys keys;
     CHECK(setPcMode(true,PcOutput::Human));
@@ -429,7 +430,7 @@ static bool testV195(const string &name){
     CHECK(page==HistoryConfirm && out.find(CT_TEXT(ConfirmOnDevice))!=string::npos && out.find("CONFIRM")==string::npos);
     feedPc(keys,"y");out=drainPc();
     // Shell history cleared while Vi history remains intact!
-    CHECK(page==LocalShellPage && out=="ct:/> " && H::count(H::Mode::Shell)==0 && H::count(H::Mode::Vi)==4);
+    CHECK(page==LocalShellPage && out=="/> " && H::count(H::Mode::Shell)==0 && H::count(H::Mode::Vi)==5);
     feedPc(keys,"exit\r");drainPc();
     // Now clear Vi history too -> SD file removed!
     feedPc(keys,":history -c\r");drainPc();
@@ -623,11 +624,11 @@ static bool testV195(const string &name){
     viText("y");
     for(int i=0;i<H::count();++i){
       const char *e=H::at(i);
-      CHECK(!strstr(e,"top-secret-pw") && !strstr(e,"boguspass123") && !strchr(e,'@') &&
+      CHECK(!strstr(e,"top-secret-pw") && !strchr(e,'@') &&
             !strstr(e,"pin") && !strstr(e,"passwd") && !strstr(e,"key") && !strstr(e,"save") &&
             !strstr(e,"load") && !strstr(e,"add") && !strstr(e,"sound on") && !strstr(e,"-----"));
     }
-    // Flush to SD and verify file contents contain zero secrets.
+    // Flush to SD and verify file contents contain zero secrets and zero unknown commands.
     fakeTime+=H::SaveDelay+H::ProbeDelay;poll();
     const string &raw=S::sim().files["cyberterm/.history"];
     CHECK(!raw.empty() && raw.find("top-secret-pw")==string::npos && raw.find("boguspass123")==string::npos &&

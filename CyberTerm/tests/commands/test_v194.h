@@ -284,7 +284,7 @@ static bool testV194(const string &name) {
     CHECK(execShellLine("scp -r hello.txt prod:/tmp/h").status == Status::Invalid);
     CHECK(execShellLine("scp *.txt prod:/tmp/h").status == Status::Invalid);
     CHECK(execShellLine("scp hello.txt sftp://prod/tmp/h").status == Status::Invalid);
-    CHECK(execShellLine("scp hello.txt prod:/tmp/").status == Status::Invalid);
+    CHECK(execShellLine("scp prod:/tmp/ hello.txt").status == Status::Invalid);
     CHECK(execShellLine("scp hello.txt demo@prod:/tmp/h").status == Status::Invalid);
 
     // Upload multi-chunk file (> 4 KiB).
