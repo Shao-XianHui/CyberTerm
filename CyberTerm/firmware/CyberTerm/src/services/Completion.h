@@ -19,11 +19,11 @@ struct Matches {
   Vfs::Path token{};
   char replacement[Vfs::Capacity+4]{};
   uint32_t generation=Storage::generation,revision=Tree::revision;
-  void add(const char *name,bool dir){
-    if(!*name || (dirs && !dir) || strpbrk(name,"\"\\:") || strlen(name)>=Storage::MaxName)return;
+  void add(const char *name,bool dir,bool allowColon=false){
+    if(!*name || (dirs && !dir) || strpbrk(name,allowColon?"\"\\":"\"\\:") || strlen(name)>=Storage::MaxName)return;
     for(auto p=name;*p;++p)if((unsigned char)*p<32 || *p==127)return;
     size_t len=strlen(prefix);
-    if(insensitive?strncasecmp(name,prefix,len):strncmp(name,prefix,len))return;
+    if(strncmp(name,prefix,len))return;
     char item[Storage::MaxName+2];
     snprintf(item,sizeof item,"%s%s",name,dir?"/":"");
     if(count<Limit)strcpy(list[count],item);
@@ -47,7 +47,6 @@ struct Matches {
   }
   void paths(const char *cwd,const char *command,uint8_t liveSidMask=0,uint16_t sshReadyMask=0xFFFF,bool redirectDst=false){
     if(!redirectDst && !strcmp(command,"kill")){
-      insensitive=true;
       for(int i=0;i<4;++i){
         if(liveSidMask&(1u<<i)){
           char sid[2]={char('1'+i),0};
@@ -57,11 +56,13 @@ struct Matches {
       if(liveSidMask)add("all",false);
       return;
     }
+    bool scp=!redirectDst && !strcmp(command,"scp");
+    if(scp && strchr(token,':'))return; // Never trigger implicit remote SFTP lookup on Tab.
     bool ssh=!redirectDst && (!strcmp(command,"ssh") || !strcmp(command,"ssh-copy-id"));
-    bool sdOnly=!redirectDst && (!strcmp(command,"source") || !strcmp(command,"view") || !strcmp(command,"scp") || !strcmp(command,"df"));
+    bool sdOnly=!redirectDst && (!strcmp(command,"source") || !strcmp(command,"view") || scp || !strcmp(command,"df"));
     bool readAll=!redirectDst && (!strcmp(command,"cat") || !strcmp(command,"cd") || !strcmp(command,"ls") ||
-                                  !strcmp(command,"tree") || !strcmp(command,"less") || !strcmp(command,"head") ||
-                                  !strcmp(command,"tail") || !strcmp(command,"sha256sum"));
+                                  !strcmp(command,"ll") || !strcmp(command,"tree") || !strcmp(command,"less") ||
+                                  !strcmp(command,"head") || !strcmp(command,"tail") || !strcmp(command,"sha256sum"));
     dirs=!redirectDst && (!strcmp(command,"cd") || !strcmp(command,"mkdir") || !strcmp(command,"tree") || !strcmp(command,"df"));
     char *slash=strrchr(token,'/');
     prefix=slash?slash+1:token;
@@ -70,13 +71,23 @@ struct Matches {
         add("-k",false);add("-p",false);
         return;
       }
-      insensitive=true;
       for(int i=0;i<Tree::Limit;++i){
         if(!(sshReadyMask&(1u<<i)))continue;
         const char *name=Tree::name(Tree::leaf(i));
         if(name && *name)add(name,false);
       }
       return;
+    }
+    if(scp && !slash){
+      for(int i=0;i<Tree::Limit;++i){
+        if(!(sshReadyMask&(1u<<i)))continue;
+        const char *name=Tree::name(Tree::leaf(i));
+        if(name && *name && strlen(name)+1<Storage::MaxName){
+          char aliasColon[Storage::MaxName];
+          snprintf(aliasColon,sizeof aliasColon,"%s:",name);
+          add(aliasColon,false,true);
+        }
+      }
     }
     Vfs::Target parent;
     char dir[Vfs::Capacity]=".";
@@ -93,7 +104,6 @@ struct Matches {
         Vfs::fixed(K::Root,[&](auto n,bool d){add(n,d);});
       else{add("connections",true);add("mnt",true);}
     }else if(parent.kind==K::Connections && !sdOnly){
-      insensitive=true;
       int id=*relative?Tree::resolve(0,relative):0;
       if(id && !Tree::group(id))return;
       uint8_t ids[Tree::Up];
@@ -106,7 +116,6 @@ struct Matches {
       }
     }else if(parent.kind==K::Sd && !ssh){
       size_t n=0;
-      insensitive=true;
       if(Storage::listDir(relative,entries,Storage::MaxEntries,n,incomplete,true)!=Storage::Error::Ok ||
          generation!=Storage::generation)return;
       for(size_t i=0;i<n;++i)add(entries[i].name,entries[i].isDir);
@@ -152,7 +161,7 @@ struct Matches {
       }
       if(!redirectDst){
         bool pair=!strcmp(cmd,"cp") || !strcmp(cmd,"mv") || !strcmp(cmd,"scp");
-        bool multi=!strcmp(cmd,"cat") || !strcmp(cmd,"ls") || !strcmp(cmd,"mkdir") ||
+        bool multi=!strcmp(cmd,"cat") || !strcmp(cmd,"ls") || !strcmp(cmd,"ll") || !strcmp(cmd,"mkdir") ||
                    !strcmp(cmd,"tree") || !strcmp(cmd,"head") || !strcmp(cmd,"tail") ||
                    !strcmp(cmd,"ssh");
         if(!pair && !multi && strcmp(cmd,"man") && strcmp(cmd,"ssh-copy-id") &&
@@ -206,7 +215,9 @@ struct Matches {
         if(!memcmp(common+n-overlap,line+end,overlap)){common[n-overlap]=0;break;}
       }
     }
-    bool finish=count==1 && !dir && !tail;
+    size_t clen=strlen(common);
+    bool colonPrefix=clen && common[clen-1]==':';
+    bool finish=count==1 && !dir && !tail && !colonPrefix;
     bool closing=end<len && line[end]=='"';
     int n=snprintf(replacement,sizeof replacement,"%s%.*s%s%s%s",quote?"\"":"",
        int(head),token,common,quote && !closing && (closed || finish)?"\"":"",

@@ -203,7 +203,7 @@ def main():
                     (root / name).write_bytes(b"Z" * 1048577)
                 cases = ("shell", "temporary", "denied", "cancel", "disconnect", "changed",
                          "tempkey", "keyauth", "keydenied", "nonssh")
-                for case in cases + ("sftp",) * (3 + 4 + 5 + 6 + 1 + 2):
+                for case in cases + ("sftp",) * (4 + 4 + 5 + 6 + 1 + 2):
                     exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key, sftp_root=sftp_root)
                 for n in (0, 1, 1048575, 1048576, 1048577):
                     data = (root / f"boundary{n}").read_bytes()

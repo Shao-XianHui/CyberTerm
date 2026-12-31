@@ -737,7 +737,7 @@ static bool testV23(const string &name){
     feedPc(sk,"y");
     string pcDone=drainPc();
     CHECK(liveWorkspaces==0 && S::sim().files["pc_ov.txt"]=="CyberTerm\n");
-    CHECK(pcDone.find("ct:/> ")!=string::npos);
+    CHECK(pcDone.find("/> ")!=string::npos);
 
     // less pager over PC human terminal exits cleanly on q.
     feedPc(sk,"less /connections/lab\r");

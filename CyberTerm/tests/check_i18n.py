@@ -51,7 +51,7 @@ def main():
         verb, _, args = example.partition(" ")
         assert verb in names and verb == name, name
         assert "NoArgs" not in policy or not args, name
-        if verb in {"ls", "cat", "cd", "cp", "mv", "ed", "mkdir", "rm", "touch", "source", "view", "ssh"}:
+        if verb in {"ls", "ll", "cat", "cd", "cp", "mv", "ed", "mkdir", "rm", "touch", "source", "view", "ssh"}:
             paths = args.split()
             assert len(paths) == (2 if verb in {"cp", "mv"} else 1), name
             assert all(path.split("/")[1] in {"connections", "dev", "proc", "mnt"} for path in paths)
@@ -68,6 +68,20 @@ def main():
         assert not any(secret in example for secret in ("@", "-----", "passwd ", "pin ")), name
         chars.update(c for c in zh if ord(c) > 127)
     print(f"PASS {len(manuals)} bilingual manuals")
+    # UX-05: verify SCP limit strings match Scp.h CT_SCP_LIMIT (single source of truth).
+    scp_h = (MESSAGES.parent / "Scp.h").read_text(encoding="utf8")
+    m_lim = re.search(r"#define\s+CT_SCP_LIMIT\s+(\d+)ULL", scp_h)
+    assert m_lim, "CT_SCP_LIMIT not found in Scp.h"
+    scp_mib = int(m_lim.group(1)) // (1024 * 1024)
+    msgs_raw = MESSAGES.read_text(encoding="utf8")
+    for key in ("ScpLimit", "UsageScp"):
+        m_msg = re.search(rf'CT_STRING\({key},\s*"([^"]+)",\s*"([^"]+)"\)', msgs_raw)
+        assert m_msg, f"Missing {key} in Messages.h"
+        assert f"{scp_mib} MiB" in m_msg.group(1) and f"{scp_mib} MiB" in m_msg.group(2), (
+            f"{key} out of sync with CT_SCP_LIMIT ({scp_mib} MiB): {m_msg.groups()}"
+        )
+    scp_man = [entry for name, _, _, entry in manuals if name == "scp"]
+    assert scp_man and f"{scp_mib} MiB" in scp_man[0], "scp manual out of sync with CT_SCP_LIMIT"
     if not FONTS.exists():
         print("SKIP font check: board libraries not installed")
         return

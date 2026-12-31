@@ -291,6 +291,52 @@ Error statFs(SpaceInfo &out) {
   return Error::Ok;
 }
 
+// Verify every path component matches exact on-disk casing on FAT32.
+static Error verifyExactCase(const char *normPath) {
+  if (!normPath || !*normPath) return Error::Ok;
+  char parent[MaxPath + 32];
+  int plen = snprintf(parent, sizeof parent, "%s", MountPoint);
+  if (plen <= 0 || size_t(plen) >= sizeof parent) return Error::InvalidPath;
+  const char *p = normPath;
+  while (*p) {
+    const char *slash = strchr(p, '/');
+    size_t segLen = slash ? size_t(slash - p) : strlen(p);
+    if (!segLen || segLen >= MaxName) return Error::InvalidPath;
+    char seg[MaxName];
+    memcpy(seg, p, segLen);
+    seg[segLen] = 0;
+    DIR *dir = opendir(parent);
+    if (!dir) {
+      if (sdmmc_get_status(sCard) != ESP_OK) {
+        unmount();
+        return Error::NoCard;
+      }
+      return Error::NotFound;
+    }
+    bool found = false;
+    while (struct dirent *de = readdir(dir)) {
+      if (!strcmp(de->d_name, seg)) {
+        found = true;
+        break;
+      }
+    }
+    closedir(dir);
+    if (sdmmc_get_status(sCard) != ESP_OK) {
+      unmount();
+      return Error::NoCard;
+    }
+    if (!found) return Error::NotFound;
+    if (size_t(plen) + 1 + segLen >= sizeof parent) return Error::InvalidPath;
+    parent[plen++] = '/';
+    memcpy(parent + plen, seg, segLen);
+    plen += int(segLen);
+    parent[plen] = 0;
+    if (!slash) break;
+    p = slash + 1;
+  }
+  return Error::Ok;
+}
+
 Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
               size_t &outCount, bool &truncated, bool preview, bool includeHidden) {
   outCount = 0;
@@ -302,6 +348,10 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
   if (!buildFullPath(normDir, full, sizeof full)) return Error::InvalidPath;
   Error m = mountCard(preview);
   if (m != Error::Ok) return m;
+  if (normDir[0]) {
+    Error exact = verifyExactCase(normDir);
+    if (exact != Error::Ok) return exact;
+  }
 
   DIR *dir = opendir(full);
   if (!dir) {
@@ -355,10 +405,16 @@ Error listDir(const char *relDir, Entry *entries, size_t maxEntries,
 Error statPath(const char *relPath, bool &isDir, size_t &fileSize,uint64_t *stamp) {
   isDir = false;
   fileSize = 0;
+  char norm[MaxPath];
+  if (!normalizePath(relPath ? relPath : "", norm, sizeof norm)) return Error::InvalidPath;
   char full[MaxPath + 32];
-  if (!buildFullPath(relPath ? relPath : "", full, sizeof full)) return Error::InvalidPath;
+  if (!buildFullPath(norm, full, sizeof full)) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  if (norm[0]) {
+    Error exact = verifyExactCase(norm);
+    if (exact != Error::Ok) return exact;
+  }
   struct stat st {};
   if (stat(full, &st) != 0) {
     const int cause=errno;
@@ -380,10 +436,14 @@ Error readChunk(const char *relPath, size_t offset, char *buf, size_t maxLen,
   outRead = 0;
   fileSize = 0;
   if (!relPath || !*relPath || !buf || !maxLen) return Error::InvalidPath;
+  char norm[MaxPath];
+  if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
   char full[MaxPath + 32];
-  if (!buildFullPath(relPath, full, sizeof full)) return Error::InvalidPath;
+  if (!buildFullPath(norm, full, sizeof full)) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  Error exact = verifyExactCase(norm);
+  if (exact != Error::Ok) return exact;
 
   struct stat st {};
   if (stat(full, &st) != 0) {
@@ -576,6 +636,9 @@ Error touchFile(const char *relPath) {
   if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
   struct stat st {};
   if (stat(full, &st) == 0) {
+    Error exact = verifyExactCase(norm);
+    if (exact == Error::NotFound) return Error::AlreadyExists;
+    if (exact != Error::Ok) return exact;
     if (S_ISDIR(st.st_mode)) return Error::NotFile;
     time_t now = time(nullptr);
     if (now >= 1700000000) {
@@ -662,6 +725,8 @@ Error openRead(const char *relPath, ReadStream &out) {
   if (!buildFullPath(out.path, full, sizeof full)) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  Error exact = verifyExactCase(out.path);
+  if (exact != Error::Ok) return exact;
   struct stat st {};
   if (stat(full, &st) != 0) {
     if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
@@ -766,6 +831,8 @@ Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if(expected!=generation)return Error::NoCard;
+  Error exact = verifyExactCase(norm);
+  if (exact != Error::Ok) return exact;
   static char full[MaxPath + 32];
   int n = snprintf(full, sizeof full, "%s/%s", MountPoint, norm);
   if (n <= 0 || size_t(n) >= sizeof full) return Error::InvalidPath;
@@ -821,6 +888,8 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
   if (!strncmp(newNorm, oldNorm, oldLen) && newNorm[oldLen] == '/') return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  Error exact = verifyExactCase(oldNorm);
+  if (exact != Error::Ok) return exact;
   static char oldFull[MaxPath + 32], newFull[MaxPath + 32];
   int n1 = snprintf(oldFull, sizeof oldFull, "%s/%s", MountPoint, oldNorm);
   int n2 = snprintf(newFull, sizeof newFull, "%s/%s", MountPoint, newNorm);
@@ -833,6 +902,31 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
       return Error::NoCard;
     }
     return Error::NotFound;
+  }
+  // Safe two-step rename for case-only rename on FAT32 (e.g. Test.txt -> test.txt).
+  if (!strcasecmp(oldNorm, newNorm)) {
+    char tmpRel[MaxPath]{}, tmpFull[MaxPath + 32]{};
+    bool okTmp = false;
+    static const char *const suffixes[] = { ".ct0", ".ct1", ".ct2", ".ct3" };
+    for (const char *sfx : suffixes) {
+      if (!tempName(oldNorm, sfx, tmpRel)) break;
+      int nt = snprintf(tmpFull, sizeof tmpFull, "%s/%s", MountPoint, tmpRel);
+      if (nt > 0 && size_t(nt) < sizeof tmpFull && stat(tmpFull, &st) != 0) {
+        okTmp = true;
+        break;
+      }
+    }
+    if (!okTmp) return Error::IoError;
+    if (rename(oldFull, tmpFull) != 0) {
+      if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+      return Error::IoError;
+    }
+    if (rename(tmpFull, newFull) != 0) {
+      rename(tmpFull, oldFull);
+      if (sdmmc_get_status(sCard) != ESP_OK) { unmount(); return Error::NoCard; }
+      return Error::IoError;
+    }
+    return Error::Ok;
   }
   if (stat(newFull, &st) == 0) return Error::AlreadyExists;
   Error pe = ensureParentDirs(newNorm);
@@ -1045,13 +1139,26 @@ Error readAll(const char *relPath, char *buf, size_t maxLen, size_t &outRead) {
   return Error::Ok;
 }
 
+static bool simCaseConflict(const char *norm, const char *exclude = nullptr) {
+  if (!norm || !*norm) return false;
+  for (const auto &kv : sSim.files) {
+    if (exclude && kv.first == exclude) continue;
+    if (!strcasecmp(kv.first.c_str(), norm)) return true;
+  }
+  for (const auto &d : sSim.dirs) {
+    if (exclude && d == exclude) continue;
+    if (!strcasecmp(d.c_str(), norm)) return true;
+  }
+  return false;
+}
+
 Error makeDir(const char *relPath) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if (sSim.files.count(norm)) return Error::NotDir;
-  if (sSim.dirs.count(norm)) return Error::AlreadyExists;
+  if (sSim.dirs.count(norm) || simCaseConflict(norm)) return Error::AlreadyExists;
   // Check parent segments aren't files.
   std::string cur;
   const char *p = norm;
@@ -1060,6 +1167,7 @@ Error makeDir(const char *relPath) {
     if (!cur.empty()) cur += '/';
     cur.append(p, slash ? size_t(slash - p) : strlen(p));
     if (sSim.files.count(cur)) return Error::NotDir;
+    if (!sSim.dirs.count(cur) && simCaseConflict(cur.c_str())) return Error::AlreadyExists;
     sSim.dirs.insert(cur);
     if (!slash) break;
     p = slash + 1;
@@ -1083,6 +1191,7 @@ Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
     if (!cur.empty()) cur += '/';
     cur.append(p, slash ? size_t(slash - p) : strlen(p));
     if (sSim.files.count(cur)) return Error::NotDir;
+    if (!sSim.dirs.count(cur) && simCaseConflict(cur.c_str())) return Error::AlreadyExists;
     if (!slash) break;
     p = slash + 1;
   }
@@ -1114,6 +1223,7 @@ Error touchFile(const char *relPath) {
   if (m != Error::Ok) return m;
   if (sSim.dirs.count(norm)) return Error::NotFile;
   if (sSim.files.count(norm)) return Error::Ok;
+  if (simCaseConflict(norm)) return Error::AlreadyExists;
   char parent[MaxPath]{};
   if (parentPath(norm, parent, sizeof parent) && parent[0]) {
     if (sSim.files.count(parent)) return Error::NotDir;
@@ -1154,7 +1264,7 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
     if (sSim.files.count(parent)) return Error::NotDir;
     simMkdir(parent);
   }
-  if (sSim.files.count(norm)) return Error::AlreadyExists;
+  if (sSim.files.count(norm) || simCaseConflict(norm)) return Error::AlreadyExists;
   sSim.files[norm] = len ? std::string(reinterpret_cast<const char *>(data), len) : std::string();
   return Error::Ok;
 }
@@ -1205,7 +1315,7 @@ Error openWrite(const char *relPath, WriteStream &out) {
     if (sSim.files.count(parent)) return Error::NotDir;
     simMkdir(parent);
   }
-  if (sSim.files.count(out.path)) return Error::AlreadyExists;
+  if (sSim.files.count(out.path) || simCaseConflict(out.path)) return Error::AlreadyExists;
   sSim.files[out.path] = std::string();
   out.impl = reinterpret_cast<void *>(1);
   out.expectedGen = generation;
@@ -1274,7 +1384,10 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
   if (!strncmp(newNorm, oldNorm, oldLen) && newNorm[oldLen] == '/') return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
+  if (!sSim.files.count(oldNorm) && !sSim.dirs.count(oldNorm)) return Error::NotFound;
+  bool caseOnly = !strcasecmp(oldNorm, newNorm);
   if (sSim.files.count(newNorm) || sSim.dirs.count(newNorm)) return Error::AlreadyExists;
+  if (!caseOnly && simCaseConflict(newNorm, oldNorm)) return Error::AlreadyExists;
   char parent[MaxPath]{};
   if (parentPath(newNorm, parent, sizeof parent) && parent[0]) {
     if (sSim.files.count(parent)) return Error::NotDir;

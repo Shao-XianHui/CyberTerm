@@ -259,7 +259,7 @@ int main(int argc,char **argv){
   assert(Profiles::ssh.count==16);
   assert(Profiles::account(record.host,record.port,"account-0")==15);
   assert(Profiles::account(record.host,record.port,"account-15")==0);
-  assert(Profiles::accountByAlias("SRV-0")==15);
+  assert(Profiles::accountByAlias("srv-0")==15 && Profiles::accountByAlias("SRV-0")==-1);
   assert(Profiles::accountByAlias("srv-15")==0);
   assert(Profiles::account(record.host,record.port+1,"account-15")==-1);
   assert(Profiles::ssh.read(3,record));
@@ -382,7 +382,7 @@ int main(int argc,char **argv){
   tap(20);assert(page==Home); // q -> back to Home
   key(0,0,':');typeText("bogus");tap(40);
   assert(strstr(hint,"Unknown command"));
-  key(0,0,':');tap(82);assert(strcmp(cmdField.text,"bogus")!=0); // Unknown command not recorded
+  key(0,0,':');tap(82);assert(!strcmp(cmdField.text,"bogus")); // V2.7 UX-02: unknown command recallable in session RAM
   tap(41);assert(!cmdMode);
   key(0,0,':');typeText("info");tap(40);assert(page==Info);
   tap(11);assert(page==Settings); // h -> back
@@ -443,7 +443,7 @@ int main(int argc,char **argv){
   }
   Launcher::page=Launcher::Home;
   key(0,0,':');typeText("alias 1 prod-box");tap(40);
-  assert(Profiles::accountByAlias("PROD-BOX")==0);
+  assert(Profiles::accountByAlias("prod-box")==0 && Profiles::accountByAlias("PROD-BOX")==-1);
   key(0,0,':');typeText("add -k -a lab-x5 dev@10.1.2.3:2222");tap(40);
   assert(page==Address && !strcmp(alias.text,"lab-x5") && !strcmp(user.text,"dev") && useKeyAuth);
   tap(41);assert(page==Accounts);
@@ -572,6 +572,13 @@ int main(int argc,char **argv){
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
     assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
     assert(CT::Storage::sim().files["down_big.bin"] == big);
+
+    // V2.7 UX-04: Real SFTP download to current directory '.' -> /mnt/sd/up_big.bin
+    assert(CT::Scp::parseArgs("loop:/up_big.bin .", "/mnt/sd", spec).ok());
+    assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
+    for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
+    assert(sum.outcome == CT::Scp::Outcome::Ok && sum.bytes == 9000);
+    assert(CT::Storage::sim().files["up_big.bin"] == big);
     namespace X=CT::Scp;
     auto &files=CT::Storage::sim().files;
     auto transfer=[&](std::string args,bool confirmed=false){

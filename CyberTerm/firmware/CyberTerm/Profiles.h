@@ -551,7 +551,7 @@ inline int accountByAlias(const char *alias){
   if(!alias || !*alias)return -1;
   for(int i=0;i<ssh.count;i++){
     Login t{};
-    if(ssh.read(i,t) && t.alias[0] && !strcasecmp(alias,t.alias))return i;
+    if(ssh.read(i,t) && t.alias[0] && !strcmp(alias,t.alias))return i;
   }
   return -1;
 }

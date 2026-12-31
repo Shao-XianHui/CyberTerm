@@ -20,7 +20,7 @@ static bool testFeedback(const string &name){
     CHECK(start!=string::npos);
     return out.substr(start+2);
   };
-  const string ct="ct:/> ",sd="ct:/mnt/sd> ",connections="ct:/connections> ";
+  const string ct="/> ",sd="/mnt/sd> ",connections="~> ";
   if(name=="feedback.machine" || name=="feedback.human"){
     bool api=name=="feedback.machine";
     CHECK(setPcMode(true,api?PcOutput::Protocol:PcOutput::Human));
@@ -50,13 +50,13 @@ static bool testFeedback(const string &name){
     check(":shell",ct+ok);
     check("cd /connections",ok+connections);
     check("mkdir work",ok+connections);
-    check("cd work",ok+"ct:/connections/work> ");
-    check("touch draft",ok+"ct:/connections/work> ");
-    check("cp draft clone",ok+"ct:/connections/work> ");
-    check("mv clone spare",ok+"ct:/connections/work> ");
+    check("cd work",ok+"~/work> ");
+    check("touch draft",ok+"~/work> ");
+    check("cp draft clone",ok+"~/work> ");
+    check("mv clone spare",ok+"~/work> ");
     check("rm spare",api?"Check item on device. y deletes, Esc cancels.\r\n":
                          string(CT_TEXT(ConfirmDeleteOnDevice))+"\r\n");
-    CHECK(send("y")==ok+"ct:/connections/work> ");
+    CHECK(send("y")==ok+"~/work> ");
     check("cd /",ok+ct);
     check("cd /mnt/sd",ok+sd);
     check("touch text",ok+sd);
@@ -94,7 +94,7 @@ static bool testFeedback(const string &name){
       CHECK(result("ls").find(CT_TEXT(SdTruncated))!=string::npos);
       S::sim().inserted=false;
       string error=result("ls");
-      CHECK(error.find("ERR: ")==0 && error.find("ct:/mnt> ")!=string::npos);
+      CHECK(error.find("ERR: ")==0 && error.find("/mnt> ")!=string::npos);
       S::sim().inserted=true;
       check("cd /",ct);
       check("clear","\x1b[2J\x1b[H"+ct);
@@ -134,7 +134,7 @@ static bool testFeedback(const string &name){
     viText("mkdir work\rcd work\rtouch demo\rcp demo next\rmv next copy\r");
     string text=shellScreenText();
     CHECK(text.find("OK")==string::npos && text.find("ERR:")==string::npos);
-    CHECK(text.find("ct:/connections/work> ct:/connections/work>")==string::npos);
+    CHECK(text.find("~/work> ~/work>")==string::npos);
     viText("exit\r");CHECK(page==Home && !pcMode());
     return true;
   }
@@ -160,7 +160,7 @@ static bool testFeedback(const string &name){
     string args,expected=ct,part;
     Page target=LocalShellPage;
     if(cmd=="mkdir" || cmd=="touch")args=" /connections/work";
-    else if(cmd=="cd"){CHECK(result("mkdir /connections/work")==ct);args=" /connections/work";expected="ct:/connections/work> ";}
+    else if(cmd=="cd"){CHECK(result("mkdir /connections/work")==ct);args=" /connections/work";expected="~/work> ";}
     else if(cmd=="mv" || cmd=="cp")args=" /connections/prod /connections/lab";
     else if(cmd=="hostname")args=" Lab";
     else if(cmd=="pwd")expected="/\r\n"+ct;
@@ -169,7 +169,7 @@ static bool testFeedback(const string &name){
     else if(cmd=="uname")expected="CyberTerm\r\n"+ct;
     else if(cmd=="help")part=CT_TEXT(ClearExitCtrlCShiftPgup);
     else if(cmd=="info")part="ESP32-S3";
-    else if(cmd=="ls")part="connections/";
+    else if(cmd=="ls" || cmd=="ll")part="connections/";
     else if(cmd=="cat"){args=" /connections/prod";part="CT-CONNECTION 1";}
     else if(cmd=="tree"){args=" /connections";part="prod";}
     else if(cmd=="less"){args=" /connections/prod";part="CT-CONNECTION 1";}
@@ -244,9 +244,15 @@ static bool testFeedback(const string &name){
         fakeTime+=ms;CT::Scp::simProgress(bytes,8192,last);poll();return drainPc();
       };
       CHECK(progress(499,100).empty() && progress(1,0).empty());
-      CHECK(progress(0,4096)=="\r\x1b[KSCP: 4096/8192 B (50%)");
+      {
+        string p50=progress(0,4096);
+        CHECK(p50.find("\r\x1b[KSCP 4.0K/8.0K 50%")==0 && p50.find("/s")!=string::npos);
+      }
       CHECK(progress(349,5000).empty());
-      CHECK(progress(1,6144)=="\r\x1b[KSCP: 6144/8192 B (75%)");
+      {
+        string p75=progress(1,6144);
+        CHECK(p75.find("\r\x1b[KSCP 6.0K/8.0K 75%")==0 && p75.find("/s")!=string::npos);
+      }
       CHECK(send("\x03").empty());
       CT::Scp::simStep();poll();out=drainPc();human(out);
       CHECK(out.find(CT_TEXT(ScpCancelled))!=string::npos && out.find(sd)==out.rfind(sd) && out.find(sd)!=string::npos);

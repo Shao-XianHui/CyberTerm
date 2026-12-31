@@ -44,6 +44,29 @@ static bool hasUrlScheme(const char *s) {
   return s && strstr(s, "://") != nullptr;
 }
 
+static const char *remoteBaseName(const char *rpath) {
+  if (!rpath || !*rpath) return nullptr;
+  size_t len = strlen(rpath);
+  if (rpath[len - 1] == '/') return nullptr;
+  const char *slash = strrchr(rpath, '/');
+  const char *base = slash ? slash + 1 : rpath;
+  if (!*base || !strcmp(base, ".") || !strcmp(base, "..")) return nullptr;
+  return base;
+}
+
+static bool joinRemotePath(const char *dir, const char *base, char *out, size_t cap) {
+  if (!dir || !*dir || !base || !*base) return false;
+  char clean[MaxRemotePath]{};
+  size_t len = strlcpy(clean, dir, sizeof clean);
+  if (len >= sizeof clean) return false;
+  while (len > 1 && clean[len - 1] == '/') clean[--len] = 0;
+  int n = 0;
+  if (!strcmp(clean, ".")) n = snprintf(out, cap, "%s", base);
+  else if (!strcmp(clean, "/")) n = snprintf(out, cap, "/%s", base);
+  else n = snprintf(out, cap, "%s/%s", clean, base);
+  return n > 0 && size_t(n) < cap;
+}
+
 Result parseArgs(const char *args, const char *cwd, Spec &out) {
   out = Spec{};
   if (!args || !*args) return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
@@ -76,30 +99,59 @@ Result parseArgs(const char *args, const char *cwd, Spec &out) {
     return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
 
   size_t rlen = strlen(rpath);
-  if (!rlen || rlen >= sizeof(out.remotePath) || rpath[rlen - 1] == '/' ||
-      hasUnsafeChars(rpath, true))
+  if (!rlen || rlen >= sizeof(out.remotePath) || hasUnsafeChars(rpath, true))
     return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
+  bool rTrail = rpath[rlen - 1] == '/';
+  if (out.dir == Direction::Download && !remoteBaseName(rpath))
+    return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
+  out.remoteTrailingSlash = rTrail;
   memcpy(out.remotePath, rpath, rlen + 1);
 
-  if (hasUnsafeChars(localArg, true) || Objects::trailing(localArg))
+  bool lTrail = Objects::trailing(localArg);
+  if (hasUnsafeChars(localArg, true) || (out.dir == Direction::Upload && lTrail))
     return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
   Vfs::Target local;
-  if (!local.resolve(cwd,localArg) || local.kind!=Vfs::Kind::Sd || !*local.relative())
+  if (!local.resolve(cwd, localArg) || local.kind != Vfs::Kind::Sd)
     return {Status::Invalid, CT_TEXT(VfsPath)};
-  strcpy(out.localPath,local.relative());
+  if (out.dir == Direction::Upload && !*local.relative())
+    return {Status::Invalid, CT_TEXT(VfsPath)};
 
   int idx = strchr(out.remoteLabel, '/')
-                ? Vfs::connection(cwd,out.remoteLabel)
+                ? Vfs::connection(cwd, out.remoteLabel)
                 : Profiles::accountByAlias(out.remoteLabel);
   if (idx < 0) return {Status::Failed, CT_TEXT(UnknownAlias)};
   out.accountIndex = idx;
-  out.revision=Tree::revision;
-  bool dir=false;size_t size=0;
-  auto e=Storage::statPath(out.localPath,dir,size,&out.localStamp);
-  if(e!=Storage::Error::Ok && e!=Storage::Error::NotFound)return Objects::result(e);
-  out.generation=Storage::generation;
-  out.localExists=e==Storage::Error::Ok;
-  out.localSize=size;
+  out.revision = Tree::revision;
+
+  bool isDir = false;
+  size_t size = 0;
+  auto e = Storage::statPath(local.relative(), isDir, size, &out.localStamp);
+  if (e != Storage::Error::Ok && e != Storage::Error::NotFound) return Objects::result(e);
+  if (out.dir == Direction::Download) {
+    if (e == Storage::Error::Ok && isDir) {
+      const char *rbase = remoteBaseName(out.remotePath);
+      if (!rbase) return {Status::Invalid, CT_TEXT(ScpInvalidArgs)};
+      char joined[Storage::MaxPath]{};
+      if (!Storage::joinPath(local.relative(), rbase, joined, sizeof joined))
+        return {Status::Invalid, CT_TEXT(VfsPath)};
+      if (Storage::isProtectedPath(joined)) return {Status::Denied, CT_TEXT(ProtectedFile)};
+      strcpy(out.localPath, joined);
+      e = Storage::statPath(out.localPath, isDir, size, &out.localStamp);
+      if (e != Storage::Error::Ok && e != Storage::Error::NotFound) return Objects::result(e);
+    } else if (lTrail) {
+      return Objects::result(e == Storage::Error::Ok ? Storage::Error::NotDir : Storage::Error::NotFound);
+    } else {
+      if (!*local.relative()) return {Status::Invalid, CT_TEXT(VfsPath)};
+      if (Storage::isProtectedPath(local.relative())) return {Status::Denied, CT_TEXT(ProtectedFile)};
+      strcpy(out.localPath, local.relative());
+    }
+  } else {
+    if (Storage::isProtectedPath(local.relative())) return {Status::Denied, CT_TEXT(ProtectedFile)};
+    strcpy(out.localPath, local.relative());
+  }
+  out.generation = Storage::generation;
+  out.localExists = e == Storage::Error::Ok;
+  out.localSize = size;
   return {Status::Ok};
 }
 
@@ -583,7 +635,28 @@ static void runWorker(void *) {
       if (!sftpStat(ch, buf, BufCap, reqId++, w.spec.remotePath, remoteExists, remoteIsDir, rsize, hasSize,stamp))
         break;
       if (remoteExists && remoteIsDir) {
-        res.message = CT_TEXT(NotAReadableFile);
+        const char *lslash = strrchr(w.spec.localPath, '/');
+        const char *lbase = lslash ? lslash + 1 : w.spec.localPath;
+        char resolved[MaxRemotePath]{};
+        if (!joinRemotePath(w.spec.remotePath, lbase, resolved, sizeof resolved)) {
+          res.message = CT_TEXT(ScpInvalidArgs);
+          break;
+        }
+        strlcpy(w.spec.remotePath, resolved, sizeof w.spec.remotePath);
+        w.spec.remoteTrailingSlash = false;
+        remoteExists = false; remoteIsDir = false; hasSize = false; rsize = 0;
+        memset(stamp, 0, sizeof stamp);
+        if (!sftpStat(ch, buf, BufCap, reqId++, w.spec.remotePath, remoteExists, remoteIsDir, rsize, hasSize, stamp))
+          break;
+        if (remoteExists && remoteIsDir) {
+          res.message = CT_TEXT(NotAReadableFile);
+          break;
+        }
+      } else if (!remoteExists && w.spec.remoteTrailingSlash) {
+        res.message = CT_TEXT(FileOrFolderNotFound);
+        break;
+      } else if (remoteExists && !remoteIsDir && w.spec.remoteTrailingSlash) {
+        res.message = CT_TEXT(NotADirectory);
         break;
       }
       if(w.overwriteConfirmed && (!remoteExists || memcmp(w.remoteStamp,stamp,32))){
@@ -592,6 +665,7 @@ static void runWorker(void *) {
       if(remoteExists && !hasSize){res.message=CT_TEXT(EdStale);break;}
       if (remoteExists && !w.overwriteConfirmed) {
         memcpy(w.remoteStamp,stamp,32);
+        strlcpy(res.resolvedRemotePath, w.spec.remotePath, sizeof res.resolvedRemotePath);
         res.outcome = Outcome::NeedOverwrite;
         res.message = CT_TEXT(ScpOverwritePrompt);
         break;
@@ -717,7 +791,7 @@ static void runWorker(void *) {
       if (hasSize && remoteSize > 0) {
         Storage::SpaceInfo sp{};
         if (Storage::statFs(sp) == Storage::Error::Ok && sp.free < remoteSize + 65536ULL) {
-          res.message = CT_TEXT(SdCardIOError);
+          res.message = CT_TEXT(ScpNoSpace);
           break;
         }
       }
@@ -917,15 +991,34 @@ void simStep() {
   } else if (w.spec.dir == Direction::Upload) {
     uint8_t stamp[32];
     Profiles::sha256(reinterpret_cast<const uint8_t*>(gSim.remoteContent.data()),gSim.remoteContent.size(),stamp);
-    if(w.overwriteConfirmed && (!gSim.remoteExists || memcmp(stamp,w.remoteStamp,32))){
+    bool targetExists = gSim.remoteExists;
+    if (gSim.remoteExists && gSim.remoteIsDir) {
+      const char *lslash = strrchr(w.spec.localPath, '/');
+      const char *lbase = lslash ? lslash + 1 : w.spec.localPath;
+      char resolved[MaxRemotePath]{};
+      if (!joinRemotePath(w.spec.remotePath, lbase, resolved, sizeof resolved)) {
+        res.message = CT_TEXT(ScpInvalidArgs);
+        targetExists = false;
+        goto simDone;
+      }
+      strlcpy(w.spec.remotePath, resolved, sizeof w.spec.remotePath);
+      w.spec.remoteTrailingSlash = false;
+      targetExists = false;
+    } else if (!gSim.remoteExists && w.spec.remoteTrailingSlash) {
+      res.message = CT_TEXT(FileOrFolderNotFound);
+      goto simDone;
+    } else if (gSim.remoteExists && !gSim.remoteIsDir && w.spec.remoteTrailingSlash) {
+      res.message = CT_TEXT(NotADirectory);
+      goto simDone;
+    }
+    if(w.overwriteConfirmed && (!targetExists || memcmp(stamp,w.remoteStamp,32))){
       res.message=CT_TEXT(EdStale);
-    }else if (gSim.remoteExists && gSim.remoteIsDir) {
-      res.message = CT_TEXT(NotAReadableFile);
-    } else if (gSim.remoteExists && !w.overwriteConfirmed) {
+    } else if (targetExists && !w.overwriteConfirmed) {
       memcpy(w.remoteStamp,stamp,32);
+      strlcpy(res.resolvedRemotePath, w.spec.remotePath, sizeof res.resolvedRemotePath);
       res.outcome = Outcome::NeedOverwrite;
       res.message = CT_TEXT(ScpOverwritePrompt);
-    } else if (gSim.remoteExists && !gSim.supportPosixRename) {
+    } else if (targetExists && !gSim.supportPosixRename) {
       res.outcome = Outcome::Failed;
       res.message = CT_TEXT(ScpFailed);
     } else {
@@ -991,6 +1084,7 @@ void simStep() {
       }
     }
   }
+simDone:
 
   if (gSim.activeWorkers > 0) --gSim.activeWorkers;
   {

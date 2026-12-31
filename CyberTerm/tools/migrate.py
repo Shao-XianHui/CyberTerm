@@ -164,11 +164,14 @@ def _open_rom_session(board, requested, log_prefix):
     time.sleep(2)
     loader = match()
 
-    def tool(label, *args, first=False, last=False, timeout=240):
+    def tool(label, *args, first=False, last=False, timeout=240, baud=921600, no_stub=False):
         match(loader)
-        cmd = [str(esp), "--chip", "esp32s3", "--port", loader, "--baud", "921600",
-               "--before", "usb-reset" if first else "no-reset",
-               "--after", "hard-reset" if last else "no-reset-stub", *args]
+        cmd = [str(esp), "--chip", "esp32s3", "--port", loader, "--baud", str(baud),
+               "--before", "usb-reset" if (first or no_stub) else "no-reset",
+               "--after", "hard-reset" if last else ("no-reset" if no_stub else "no-reset-stub")]
+        if no_stub:
+            cmd.append("--no-stub")
+        cmd.extend(args)
         result = subprocess.run(cmd, cwd=logs, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         (logs / (label + ".log")).write_bytes(result.stdout)
         check(result.returncode == 0,
@@ -207,7 +210,7 @@ def run_check(board, port):
     return status
 
 
-def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_ctbak=False):
+def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_ctbak=False, skip_full_backup=False):
     """Backup full 16 MiB Flash, migrate to ct_16m_ota4m_v1, and verify all written regions."""
     check(confirm_migrate, "Refusing migration without explicit --confirm-migrate")
     artifacts = _load_migration_artifacts(board, candidate)
@@ -219,36 +222,70 @@ def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_c
         status = classify_layout(board, table, boot0, otadata)
         plan = migration_plan(board, status, artifacts["meta"], ctbak_confirmed=confirm_ctbak)
 
-        # Full 16 MiB private backup BEFORE any erase or write (never committed to Git).
-        backup_dir = fw.LOCAL / "CyberTerm/backups" / datetime.now().strftime(f"migrate-{board}-%Y%m%d-%H%M%S")
-        backup_dir.mkdir(parents=True)
-        full_path = backup_dir / "full-flash-16MB.bin"
-        print("Backing up full 16 MiB Flash to", full_path, flush=True)
-        tool("backup-full", "read-flash", "0x0", hex(fw.FLASH_SIZE), str(full_path), timeout=600)
-        full_bytes = full_path.read_bytes()
-        check(len(full_bytes) == fw.FLASH_SIZE, "Full Flash backup size mismatch")
-        (backup_dir / "bootloader-0x0.bin").write_bytes(boot0)
-        (backup_dir / "partitions-0x8000.bin").write_bytes(table)
-        nvs_off, nvs_sz = status["nvs_offset"], status["nvs_size"]
-        (backup_dir / "nvs-raw.bin").write_bytes(full_bytes[nvs_off:nvs_off + nvs_sz])
-        manifest = dict(
-            board=board,
-            usb_serial=wanted,
-            created_at=datetime.now().isoformat(),
-            flash_size=fw.FLASH_SIZE,
-            from_state=status["state"],
-            to_layout=fw.LAYOUT_VERSION,
-            target_version=artifacts["meta"]["version"],
-            full_flash=dict(file="full-flash-16MB.bin", size=len(full_bytes), sha256=digest(full_bytes)),
-            bootloader=dict(file="bootloader-0x0.bin", sha256=digest(boot0)),
-            partitions=dict(file="partitions-0x8000.bin", sha256=digest(table)),
-            nvs_raw=dict(file="nvs-raw.bin", offset=nvs_off, size=nvs_sz,
-                         sha256=digest(full_bytes[nvs_off:nvs_off + nvs_sz])),
-        )
-        (backup_dir / "backup-manifest.json").write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        verify_backup_manifest(backup_dir, board, wanted)
-        print("Verified full Flash backup SHA256:", manifest["full_flash"]["sha256"], flush=True)
+        # Full 16 MiB private backup BEFORE any erase or write (never committed to Git),
+        # unless explicitly skipped by maintainer authorization (--skip-full-backup).
+        backup_dir = None
+        if not skip_full_backup:
+            backup_dir = fw.LOCAL / "CyberTerm/backups" / datetime.now().strftime(f"migrate-{board}-%Y%m%d-%H%M%S")
+            backup_dir.mkdir(parents=True)
+            full_path = backup_dir / "full-flash-16MB.bin"
+            print("Backing up full 16 MiB Flash to", full_path, flush=True)
+            chunk_size = 256 * 1024
+            part_path = Path(work) / "backup-chunk.bin"
+            need_reenter_stub = False
+            with full_path.open("wb") as out_f:
+                for pos in range(0, fw.FLASH_SIZE, chunk_size):
+                    size = min(chunk_size, fw.FLASH_SIZE - pos)
+                    if part_path.exists():
+                        part_path.unlink()
+                    try:
+                        tool(f"backup-{pos:06x}", "read-flash", hex(pos), hex(size), str(part_path),
+                             first=need_reenter_stub, timeout=120, baud=921600)
+                        need_reenter_stub = False
+                        chunk = part_path.read_bytes()
+                        check(len(chunk) == size, "Short backup chunk read")
+                    except (RuntimeError, SystemExit):
+                        if part_path.exists():
+                            part_path.unlink()
+                        tool(f"backup-{pos:06x}-nostub", "read-flash", hex(pos), hex(size), str(part_path),
+                             timeout=240, baud=921600, no_stub=True)
+                        need_reenter_stub = True
+                        chunk = part_path.read_bytes()
+                        check(len(chunk) == size, "Short backup chunk read (no-stub)")
+                    out_f.write(chunk)
+                    if (pos // chunk_size) % 8 == 7 or pos + size == fw.FLASH_SIZE:
+                        pct = (pos + size) * 100 // fw.FLASH_SIZE
+                        print(f"  backup {pct}% ({(pos + size) // (1024 * 1024)}/16 MiB)", flush=True)
+            if part_path.exists():
+                part_path.unlink()
+            if need_reenter_stub:
+                tool("reenter-stub", "chip-id", first=True)
+            full_bytes = full_path.read_bytes()
+            check(len(full_bytes) == fw.FLASH_SIZE, "Full Flash backup size mismatch")
+            (backup_dir / "bootloader-0x0.bin").write_bytes(boot0)
+            (backup_dir / "partitions-0x8000.bin").write_bytes(table)
+            nvs_off, nvs_sz = status["nvs_offset"], status["nvs_size"]
+            (backup_dir / "nvs-raw.bin").write_bytes(full_bytes[nvs_off:nvs_off + nvs_sz])
+            manifest = dict(
+                board=board,
+                usb_serial=wanted,
+                created_at=datetime.now().isoformat(),
+                flash_size=fw.FLASH_SIZE,
+                from_state=status["state"],
+                to_layout=fw.LAYOUT_VERSION,
+                target_version=artifacts["meta"]["version"],
+                full_flash=dict(file="full-flash-16MB.bin", size=len(full_bytes), sha256=digest(full_bytes)),
+                bootloader=dict(file="bootloader-0x0.bin", sha256=digest(boot0)),
+                partitions=dict(file="partitions-0x8000.bin", sha256=digest(table)),
+                nvs_raw=dict(file="nvs-raw.bin", offset=nvs_off, size=nvs_sz,
+                             sha256=digest(full_bytes[nvs_off:nvs_off + nvs_sz])),
+            )
+            (backup_dir / "backup-manifest.json").write_text(
+                json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            verify_backup_manifest(backup_dir, board, wanted)
+            print("Verified full Flash backup SHA256:", manifest["full_flash"]["sha256"], flush=True)
+        else:
+            print("Skipping 16 MiB full Flash backup per explicit --skip-full-backup authorization.", flush=True)
 
         # Stage images and execute erase/write/verify sequence.
         staged = {}
@@ -275,7 +312,8 @@ def run_migrate(board, port, *, candidate=None, confirm_migrate=False, confirm_c
 
     time.sleep(4)
     print(f"Migration complete for {board} -> {fw.LAYOUT_VERSION}. USB returned on {match()}")
-    print("Full recovery backup kept at:", backup_dir)
+    if backup_dir is not None:
+        print("Full recovery backup kept at:", backup_dir)
     if board == "4.2C":
         print("Next step on 4.2C: restore your logical config via :load from SD (.ctbak) and re-pair BLE keyboard.")
 
@@ -307,6 +345,7 @@ if __name__ == "__main__":
     p_mig.add_argument("--candidate")
     p_mig.add_argument("--confirm-migrate", action="store_true")
     p_mig.add_argument("--confirm-ctbak-backup", action="store_true")
+    p_mig.add_argument("--skip-full-backup", action="store_true")
 
     p_rst = sub.add_parser("restore", help="Restore full 16 MiB Flash from verified backup")
     p_rst.add_argument("board", choices=fw.TARGETS)
@@ -321,7 +360,8 @@ if __name__ == "__main__":
         elif args.action == "migrate":
             run_migrate(args.board, args.port, candidate=args.candidate,
                         confirm_migrate=args.confirm_migrate,
-                        confirm_ctbak=args.confirm_ctbak_backup)
+                        confirm_ctbak=args.confirm_ctbak_backup,
+                        skip_full_backup=args.skip_full_backup)
         elif args.action == "restore":
             run_restore(args.board, args.port, args.backup_dir, confirm_restore=args.confirm_restore)
     except (OSError, RuntimeError, ValueError, KeyError, subprocess.SubprocessError) as exc:

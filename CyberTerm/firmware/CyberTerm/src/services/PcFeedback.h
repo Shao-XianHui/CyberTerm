@@ -15,7 +15,7 @@ namespace CT {
 // accumulate stale edits or block keys, display, or SSH. Results have priority.
 class PcFeedback {
   static constexpr size_t ResultCap = 1024;
-  static constexpr size_t EchoCap = 128;
+  static constexpr size_t EchoCap = 512;
   // A complete help listing or numbered ed buffer can exceed the normal queue.
   // Grow only for human output and free on drain. Keep the legacy wire queue fixed.
   static constexpr size_t BurstCap = 12 * 1024;
@@ -24,6 +24,7 @@ class PcFeedback {
   size_t resLen = 0;
   char echoBuf[EchoCap]{};
   size_t echoLen = 0;
+  size_t echoOff = 0;
   uint32_t trackedOp = 0;
   Status trackedStatus = Status::Ok;
   bool machine = false;
@@ -83,8 +84,22 @@ public:
     releaseBurst();
     resLen = 0;
     echoLen = 0;
+    echoOff = 0;
     trackedOp = 0;
     trackedStatus = Status::Ok;
+  }
+
+  static unsigned displayWidth(const char *s, size_t bytes) {
+    unsigned cols = 0;
+    for (size_t i = 0; i < bytes; ) {
+      uint8_t c = static_cast<uint8_t>(s[i]);
+      if (c < 0x80) { ++cols; ++i; continue; }
+      size_t step = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+      if (i + step > bytes) step = 1;
+      cols += 2;
+      i += step;
+    }
+    return cols;
   }
 
   void echoLine(const char *text, unsigned cursorPos, const char *prefix = ":") {
@@ -92,20 +107,36 @@ public:
     if (!prefix) prefix = ":";
     size_t len = strlen(text);
     if (cursorPos > len) cursorPos = unsigned(len);
-    unsigned start=cursorPos>48?cursorPos-48:0;
-    cursorPos-=start;text+=start;len-=start;
-    if(len>52)len=52;
+    size_t prefLen = strlen(prefix);
+    size_t maxText = EchoCap > prefLen + 24 ? EchoCap - prefLen - 24 : 0;
+    unsigned start = 0;
+    if (len > maxText && maxText > 16) {
+      if (cursorPos > maxText - 8) start = cursorPos - unsigned(maxText - 8);
+      while (start < cursorPos && (static_cast<uint8_t>(text[start]) & 0xC0) == 0x80) ++start;
+    }
+    cursorPos -= start;
+    text += start;
+    len -= start;
+    if (len > maxText) {
+      len = maxText;
+      while (len && (static_cast<uint8_t>(text[len]) & 0xC0) == 0x80) --len;
+    }
+    if (cursorPos > len) cursorPos = unsigned(len);
     int n = snprintf(echoBuf, sizeof echoBuf, "\r%s%.*s\x1b[K", prefix, int(len), text);
     if (n < 0 || size_t(n) >= sizeof echoBuf) {
       echoLen = 0;
+      echoOff = 0;
       return;
     }
     if (cursorPos < len) {
-      int m = snprintf(echoBuf + n, sizeof echoBuf - size_t(n), "\x1b[%uD",
-                       unsigned(len - cursorPos));
-      if (m > 0 && size_t(n + m) < sizeof echoBuf) n += m;
+      unsigned tailCols = displayWidth(text + cursorPos, len - cursorPos);
+      if (tailCols) {
+        int m = snprintf(echoBuf + n, sizeof echoBuf - size_t(n), "\x1b[%uD", tailCols);
+        if (m > 0 && size_t(n + m) < sizeof echoBuf) n += m;
+      }
     }
     echoLen = size_t(n);
+    echoOff = 0;
   }
 
   void echoCancel() {
@@ -113,13 +144,15 @@ public:
     static constexpr char clr[] = "\r\x1b[K";
     memcpy(echoBuf, clr, sizeof(clr) - 1);
     echoLen = sizeof(clr) - 1;
+    echoOff = 0;
   }
 
   void echoSubmit() {
     // Commit current line (if still unsent, keep it before newline if room, else just newline).
-    if (echoLen) {
-      pushResultRaw(echoBuf, echoLen);
+    if (echoLen > echoOff) {
+      pushResultRaw(echoBuf + echoOff, echoLen - echoOff);
       echoLen = 0;
+      echoOff = 0;
     }
     pushResultRaw("\r\n", 2);
   }
@@ -219,10 +252,25 @@ public:
       if (!resLen) releaseBurst();
       return n;
     }
-    if (echoLen && avail >= echoLen) {
-      size_t n = echoLen;
-      memcpy(out, echoBuf, n);
-      echoLen = 0;
+    if (echoLen > echoOff) {
+      size_t rem = echoLen - echoOff;
+      size_t n = rem < avail ? rem : avail;
+      if (n < rem) {
+        // Avoid splitting an ANSI CSI sequence across serial chunks.
+        for (size_t back = 1; back <= 12 && back < n; ++back) {
+          if (echoBuf[echoOff + n - back] == '\x1b') {
+            n -= back;
+            break;
+          }
+        }
+      }
+      if (!n) return 0;
+      memcpy(out, echoBuf + echoOff, n);
+      echoOff += n;
+      if (echoOff >= echoLen) {
+        echoLen = 0;
+        echoOff = 0;
+      }
       return n;
     }
     return 0;
