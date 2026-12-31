@@ -160,6 +160,17 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2221584,
     board: "rlcd42-tricolor",
   },
+  // V2.7 dual-board paired releases archived in build/ (commit 70282fdb, unified 4 MiB ct_16m_ota4m_v1)
+  "8409726c3dc90fdd588f956e50c6d4e9a3ae0011fea0b3c856a08795aebbc07c": {
+    version: "V2.7-Mono",
+    size: 2227232,
+    board: "rlcd42-mono",
+  },
+  "6939f850e561d403b341ac987752fa9d0b067b44671864e54ee9087a7b2f244f": {
+    version: "V2.7-4.2C",
+    size: 2226448,
+    board: "rlcd42-tricolor",
+  },
 });
 
 /**
