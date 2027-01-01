@@ -171,6 +171,17 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2226448,
     board: "rlcd42-tricolor",
   },
+  // V3.0, tested pair from 300c0b7, ct_16m_ota4m_v1.
+  "538187fba866752685017021804eb26937f6fe5a1f7502a950bd79df8d992188": {
+    version: "V3.0-Mono",
+    size: 2237024,
+    board: "rlcd42-mono",
+  },
+  "edf5cb93425f013057bbf85254db09675e79d73ae17704b180ff4818ccc18614": {
+    version: "V3.0-4.2C",
+    size: 2238048,
+    board: "rlcd42-tricolor",
+  },
 });
 
 /**
