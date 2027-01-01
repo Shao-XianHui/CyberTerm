@@ -2,6 +2,17 @@
 
 从 V2.1 起，**每版同时发布 Mono 和 4.2C 两份应用**。在仓库根目录使用 PowerShell 7。至 V1.9.5 的历史版仅限黑白板。先看 `git status -sb` 和[唯一资源表](../../../build/README.md)。只核对已有版本时运行 `.\cyberterm.ps1 CheckReleases`，无需重编。
 
+## 双远端推送
+
+每次获准推送时，同步以下两个仓库，范围限本次授权的分支和标签。发布标签与对应分支一起推送。网站部署和创建平台 Release 需另行授权。
+
+- GitHub（`origin` 拉取地址）为 `https://github.com/Shao-XianHui/CyberTerm.git`。
+- CNB（`cnb`）为 `https://cnb.cool/ant-bear-pig/CyberTerm.git`。
+
+1. 用 `git remote get-url --push --all origin` 核对本地设置。若上述两个地址各出现一次，使用 `git push origin` 并显式传入完整 refspec。新克隆不会继承本地推送设置，若 origin 仅指 GitHub，核实 cnb 地址后分别向两端推送相同 refspec。遇到未知地址先停止排查。
+2. 用 `git ls-remote` 分别读取两端的目标引用，与本地完整引用的对象 ID 比对。注释标签还需核对解引用后的提交。两端均一致才报告同步完成。
+3. 跨平台推送不具备整体原子性。单端失败时报告两端状态，排查后仅补推缺失端。遇到分叉先核对历史，禁止擅自强推、删除引用或覆盖旧标签。令牌只交给凭据管理器，禁止写入 URL、仓库或技能。
+
 ## 归档两份候选
 
 确认版本号与固件源码一致，格式为 `V主.次` 或 `V主.次.修订`，按数字递增，缺省修订号按 0。完成源码提交后保持工作区干净。按[工具说明](../../../CyberTerm/tools/README.md)执行以下步骤。已有实测候选时直接进入下一节，避免覆盖原构建。

@@ -39,6 +39,8 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 
 ## 二、构建、测试、发布与烧录纪律
 
+- **双远端推送**：每次获准推送 CyberTerm 时，将同一组获准的分支和标签同时推送到 GitHub 与 CNB，逐端核验对象 ID。按[双远端操作规则](references/releases.md#双远端推送)检查配置与处理单端失败。仅本地提交不触发推送。
+
 - **平台限制**：仅支持 Windows x64 + PowerShell 7 + Python 3.12 x64。本机依赖与产物统一隔离于 `.cyberterm/`；正式镜像与唯一资源表在根目录 `build/`。清理缓存只清 `.cyberterm/build/`，勿删 `.cyberterm/`。
 - **无设备验证**：仅编译用 `.\cyberterm.ps1 Init -BuildOnly`；一般开发用 `Init`；X5 联调用 `Init -WithX5`。随后执行 `Doctor`、`Test`（涉 SSH/网络/输入分流用 `SshTest`）与两次 `Build -Board Mono -DefaultFeatures`、`Build -Board 4.2C -DefaultFeatures`，逐板 Plan。Test 和 SshTest 自动覆盖两板。板型仅在 Board.h、显示边界及驱动选择，禁止作为 Feature 或在应用中判断。切勿以 `Flash` 或 `Install` 验证新检出。
 - **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，每版用 `Release -Candidate -Board Mono,4.2C -Version $v` 归档同一干净提交的默认配置。保留原构建，双板分别验收后用 `Release -Board Mono,4.2C -Version $v` 正式登记并逐板复核资源，两个阶段均执行 `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
