@@ -33,6 +33,24 @@ inline void accent(int x,int y,int w,int h,bool on=true){
 #else
 inline void accent(int,int,int,int,bool=true){}
 #endif
+inline void splashPrompt(U8G2 *g){
+  g->setDrawColor(0);
+  g->setFont(u8g2_font_10x20_tf);
+#if CT_RLCD_42C
+  // Keep the cursor as solid ink: the red mask cannot recolor white cutouts.
+  g->drawStr(185,100,">");
+  g->setDrawColor(1);
+  g->drawBox(195,102,10,2);
+  accent(195,102,10,2);
+#else
+  g->drawStr(185,100,">_");
+  g->setDrawColor(1);
+#endif
+}
+inline void splashRule(U8G2 *g){
+  g->drawHLine(141,192,118);
+  accent(141,192,118,1);
+}
 inline void listFocus(int y){accent(8,y-15,6,21);}
 inline void homeFocus(int y){accent(12,y,8,38);}
 inline void confirmation(){accent(0,0,400,26);}

@@ -6039,11 +6039,11 @@ static void networkName(U8G2 *g,int y,const char *text){
 }
 static void splash(U8G2 *g){
   g->drawFrame(13,13,374,274);
-  g->drawBox(154,72,92,44);g->setDrawColor(0);
-  g->setFont(u8g2_font_10x20_tf);g->drawStr(185,100,">_");g->setDrawColor(1);
+  g->drawBox(154,72,92,44);
+  CT::Display::splashPrompt(g);
   g->setFont(u8g2_font_logisoso32_tf);
   g->drawStr((400-g->getStrWidth("CyberTerm"))/2,171,"CyberTerm");
-  g->drawHLine(141,192,118);
+  CT::Display::splashRule(g);
   g->setFont(u8g2_font_10x20_tf);
   g->drawStr((400-g->getStrWidth(version))/2,225,version);
   g->sendBuffer();

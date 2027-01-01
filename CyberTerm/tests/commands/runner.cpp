@@ -1,7 +1,7 @@
 // One process per case. Link the same Launcher and registry as the board.
 #include "LauncherState.h"
 #if CT_RLCD_42C
-#include "ST7306.h"
+#include "Display.h"
 #endif
 #include "src/services/Operation.h"
 #include "fake_remote.h"
@@ -110,7 +110,20 @@ int main(int argc,char **argv){
     U8G2 panel;
     page=Splash;splashShown=false;
     if(name=="boot.pin")CHECK(Profiles::savePin("4821"));
-    draw(&panel);fakeTime+=2999;poll();CHECK(page==Splash);
+    draw(&panel);
+#if CT_RLCD_42C
+    CHECK(panel.text.find(">CyberTerm")!=string::npos);
+    for(int x=0;x<400;x++)for(int y=0;y<300;y++){
+      bool red=CT::ST7306::ink->bits[x/8*304+299-y] & (1u<<(x%8));
+      CHECK(red==((x>=195 && x<205 && y>=102 && y<104) ||
+                  (x>=141 && x<259 && y==192)));
+    }
+    CT::Display::clear(&panel);
+    for(auto byte:CT::ST7306::ink->bits)CHECK(byte==0);
+#else
+    CHECK(panel.text.find(">_CyberTerm")!=string::npos);
+#endif
+    fakeTime+=2999;poll();CHECK(page==Splash);
     fakeTime++;poll();
     if(name=="boot.pin"){
       CHECK(page==PinUnlock);
