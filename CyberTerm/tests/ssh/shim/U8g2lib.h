@@ -35,6 +35,11 @@ public:
  void updateDisplayArea(int x,int y,int w,int h){areas.push_back({x,y,w,h});}
  int getStrWidth(const char *s){return charWidth*strlen(s);}
  void drawBox(int,int,int,int){}
+ void drawRBox(int,int,int,int,int){}
+ void drawRFrame(int,int,int,int,int){}
+ void drawLine(int,int,int,int){}
+ void drawCircle(int,int,int){}
+ void drawDisc(int,int,int){}
  void drawFrame(int,int,int,int){}
  void drawStr(int,int,const char *s){text+=s;}
  void drawUTF8(int,int,const char *s){text+=s;}

@@ -1,5 +1,6 @@
 // One process per case. Link the same Launcher and registry as the board.
 #include "LauncherState.h"
+#include "HomeGrid.h"
 #if CT_RLCD_42C
 #include "Display.h"
 #include "MenuTouch.h"
@@ -108,6 +109,43 @@ int main(int argc,char **argv){
   }
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
+  if(name=="home.grid"){
+    namespace Grid=CT::HomeGrid;
+    U8G2 screen;
+    page=Home;selected=0;
+    for(auto lang:{CT::I18n::Language::English,CT::I18n::Language::SimplifiedChinese}){
+      CHECK(CT::I18n::setLanguage(lang,false));
+      for(int i=0;i<Grid::count;i++){
+        selected=i;draw(&screen);
+        CHECK(screen.text.find("KEY:")==string::npos && screen.text.find("j/k")==string::npos);
+        string labels;
+        for(int j=0;j<Grid::count;j++){
+          if(Grid::first(i)==Grid::first(j))labels+=CT::I18n::tr(Grid::tiles[j].title);
+          CHECK(Grid::hit(i,Grid::cx(j),Grid::top(j)+80)==Grid::first(i)+j%8);
+        }
+        CHECK(screen.text.find(labels)!=string::npos);
+      }
+    }
+    CHECK(Grid::hit(0,100,80)==-1 && Grid::hit(0,50,277)==-1);
+    selected=0;key(79,0,0);CHECK(selected==1 && page==Home);
+    key(13,0,'j');CHECK(selected==2);key(14,0,'k');CHECK(selected==1);
+    key(7,1,0);CHECK(selected==5);key(24,1,0);CHECK(selected==1);
+    key(81,0,0);CHECK(selected==5);key(78,0,0);CHECK(selected==5);
+    key(9,1,0);CHECK(selected==13);key(75,0,0);CHECK(selected==13);
+    key(9,1,0);CHECK(selected==13);key(5,1,0);CHECK(selected==5);
+    key(40,0,0);CHECK(page==Wireless);key(41,0,0);CHECK(page==Home);
+    key(10,2,'G');CHECK(selected==15);key(15,0,'l');CHECK(page==VersionPage);
+    key(41,0,0);CHECK(page==Home && selected==15);
+    key(10,0,'g');CHECK(selected==15);key(10,0,'g');CHECK(selected==0);
+    const Page shortcuts[]={Sessions,Wireless,Bluetooth,Info,PowerSettings,LanguagePage,
+                            SavedWifi,KeyInfo,TutorPage,Help,Intro,VersionPage};
+    for(int i=4;i<Grid::count;i++){
+      selected=i;key(40,0,0);CHECK(page==shortcuts[i-4]);
+      key(41,0,0);CHECK(page==Home);
+    }
+    key(33,0,'4');CHECK(page==Settings && selected==3);
+    return 0;
+  }
 #if CT_RLCD_42C
   if(name=="menu.touch"){
     U8G2 panel;
@@ -124,13 +162,15 @@ int main(int argc,char **argv){
     CHECK(CT::MenuTouch::decode(raw).y==262);
     raw[5]=0xf0;CHECK(CT::MenuTouch::decode(raw).count<0);
     page=Home;draw(&panel);
-    tap(95);CHECK(page==Home);
+    tap(149);CHECK(page==Home);
     point(150,200);point(150,200,2);up();CHECK(page==Home);
     point(150,200);tick+=800;up();CHECK(page==Home);
     point(150,200);point(150,110);up();CHECK(page==Home);
     point(150,200);point(401,200);up();CHECK(page==Home);
     point(150,200);key(82,0,0);up();CHECK(page==Home);
-    tap(200);CHECK(page==Settings);draw(&panel);
+    up();point(300,80);point(120,80);up();CHECK(selected==8 && page==Home);
+    draw(&panel);swipe();CHECK(selected==0 && page==Home);draw(&panel);
+    up();point(350,80);up();CHECK(page==Settings);draw(&panel);
     up();point(100,72);point(135,72);up();CHECK(page==Settings);
     tap(160);CHECK(page==MoreSettings);draw(&panel);
     tap(85);CHECK(page==PowerSettings);draw(&panel);

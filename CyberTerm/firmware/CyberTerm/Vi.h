@@ -52,9 +52,7 @@ struct Prefix {
     return Action::Other;
   }
 };
-inline int pageStep(uint8_t k,uint8_t m,int rows){
-  if(k==75)return -rows;
-  if(k==78)return rows;
+inline int viPageStep(uint8_t k,uint8_t m,int rows){
   if(!(m&0x11) || (m&0x44))return 0;
   int half=rows>1?rows/2:1;
   switch(k){
@@ -64,6 +62,11 @@ inline int pageStep(uint8_t k,uint8_t m,int rows){
     case 7:return half;
     default:return 0;
   }
+}
+inline int pageStep(uint8_t k,uint8_t m,int rows){
+  if(k==75)return -rows;
+  if(k==78)return rows;
+  return viPageStep(k,m,rows);
 }
 inline int clamp(int index,int count){
   if(count<=0 || index<0)return 0;

@@ -44,7 +44,7 @@ inline bool read(Sample &sample){
 }
 #endif
 
-enum class Action {None,Tap,Back};
+enum class Action {None,Tap,Back,Next};
 struct Gesture {
   enum State {Blocked,Ready,Tracking} state=Blocked;
   uint32_t start=0,last=0;
@@ -59,6 +59,7 @@ struct Gesture {
       state=Ready;
       if(!tracked)return Action::None;
       if(endX-x>=72)return Action::Back;
+      if(x-endX>=72)return Action::Next;
       if(tap && now-start<=400)return Action::Tap;
       return Action::None;
     }
@@ -70,8 +71,8 @@ struct Gesture {
     if(s.id!=id)cancel();
     endX=s.x;endY=s.y;
     int dx=endX-x,dy=endY-y;
-    if(dx<-12 || dy<-32 || dy>32)cancel();
-    if(dx>12 || dy<-12 || dy>12)tap=false;
+    if(dy<-32 || dy>32)cancel();
+    if(dx<-12 || dx>12 || dy<-12 || dy>12)tap=false;
     return Action::None;
   }
 };
@@ -82,16 +83,14 @@ struct Menu {
   Row rows[12];
   int count=0;
   int *cursor=nullptr;
-  bool home=false;
-  void clear(){count=0;cursor=nullptr;home=false;}
-  void add(int &selection,int index,int top,bool tile=false){
+  void clear(){count=0;cursor=nullptr;}
+  void add(int &selection,int index,int top){
     if(count>=12 || (cursor && cursor!=&selection))return;
-    cursor=&selection;home=tile;
-    rows[count++]={int16_t(top),int16_t(tile?38:21),int16_t(index)};
+    cursor=&selection;
+    rows[count++]={int16_t(top),21,int16_t(index)};
   }
   int hit(int x,int y)const{
-    int margin=home?12:8;
-    if(x<margin || x>=400-margin)return -1;
+    if(x<8 || x>=392)return -1;
     for(int i=0;i<count;i++)
       if(y>=rows[i].top && y<rows[i].top+rows[i].height)return i;
     return -1;

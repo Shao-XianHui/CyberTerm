@@ -33,8 +33,8 @@ static bool testV16(const std::string &name) {
     page = Home;
     U8G2 homeScr;
     draw(&homeScr);
-    CHECK(homeScr.text.find("3   Local Shell") != std::string::npos);
-    CHECK(homeScr.text.find("4   Settings") != std::string::npos);
+    CHECK(homeScr.text.find("Local Shell") != std::string::npos);
+    CHECK(homeScr.text.find("Settings") != std::string::npos);
     key(32, 0, '3');
     CHECK(page == LocalShellPage && selected == 2);
     page = Home;

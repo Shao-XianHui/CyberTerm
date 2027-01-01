@@ -1,5 +1,6 @@
 #include "TextRenderer.h"
 #include "Display.h"
+#include "HomeGrid.h"
 #if CT_RLCD_42C
 #include "MenuTouch.h"
 #endif
@@ -63,6 +64,8 @@ static Touch::Menu visibleMenu;
 static Page paintedPage=Splash;
 static uint32_t paintedTree,paintedCard;
 #endif
+namespace Grid=CT::HomeGrid;
+static Page gridReturn=Home;
 static Vi::Prefix prefix;
 static int wifiOpt,btOpt,diagOpt;
 static int infoScroll;
@@ -545,6 +548,7 @@ static void switchDirectory(bool local){
   listedDir=-1;listingOwner=Home;
 }
 static void go(Page p){
+  if(p==Home || p==Settings || p==MoreSettings)gridReturn=Home;
 #if CT_RLCD_42C
   finger.cancel();paintedPage=Splash;
 #endif
@@ -1556,6 +1560,10 @@ static void confirmScript(){
 }
 static const CT::CommandSpec *manual;
 static void back(bool audible=true){
+  if(page!=Home && page==gridReturn){
+    if(audible)Sound::play(Sound::Back);
+    go(Home);return;
+  }
   switch(page){
     case Cable:case Shell:case Splash:case Closing:case Home:return;
     case SessionConfirm:finishSessionRequest(false);return;
@@ -1991,10 +1999,28 @@ static void openAccounts(){
   switchDirectory(false);selectMount(K::Connections);listedDir=-1;accountSearch={};go(Accounts);
 }
 static void launch(){
-  auto app=CT::Apps::item(selected);
-  if(!app)return;
-  if(app->menuCommand)menu(app->menuCommand);
-  else if(app->type==CT::Apps::Type::Settings)openSettings(false);
+  if(selected<0 || selected>=Grid::count)return;
+  const auto &tile=Grid::tiles[selected];
+  switch(tile.icon){
+    case Grid::Icon::Settings:openSettings(false);return;
+    case Grid::Icon::Power:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
+    case Grid::Icon::Language:
+      languageOpt=int(CT::I18n::language());Sound::play(Sound::Confirm);go(LanguagePage);break;
+    default:menu(tile.command,tile.icon==Grid::Icon::Saved?"saved":"");break;
+  }
+  // Direct dashboard shortcuts return to the launching page. Keep the
+  // normal parent for the same screens reached through Settings.
+  switch(page){
+    case Info:case Bluetooth:case Wireless:case SavedWifi:case KeyInfo:
+    case PowerSettings:case LanguagePage:gridReturn=page;break;
+    default:break;
+  }
+}
+static void turnHome(int delta){
+  int target=Grid::turn(selected,delta);
+  if(target!=selected){
+    selected=target;hint="";redraw=true;touchActivity();Sound::play(Sound::Move);
+  }
 }
 static bool enterScrollOn(Page target){
   Terminal *t=terminalFor(target);
@@ -5086,11 +5112,20 @@ bool key(uint8_t k,uint8_t m,char c){
   if(confirmation(page) && enter && page!=Verify){back();return true;}
   bool open=enter || k==79 || (isPlain(m) && c=='l');
   switch(page){
-    case Home:
-      if(moveRow(k,m,c,selected,CT::Apps::menuCount))break;
+    case Home:{
+      // The dashboard uses Vi page motions only. Keep PgUp/PgDn in
+      // the viewers and scrollback that already support them.
+      int step=Vi::viPageStep(k,m,Grid::perPage);
+      if(step==Grid::perPage || step==-Grid::perPage){turnHome(step>0?1:-1);break;}
       if(c>='1' && c<='4'){selected=c-'1';launch();}
-      else if(enter || (isPlain(m) && k==15) || k==79)launch();
+      else if(enter || (isPlain(m) && k==15))launch();
+      else if(k==79 || k==80 || k==81 || k==82 || step){
+        int delta=step?step:k==79?1:k==80?-1:k==81?Grid::columns:-Grid::columns;
+        int target=selected+delta;
+        if(target>=0 && target<Grid::count){selected=target;Sound::play(Sound::Move);}
+      }else moveRow(k,m,c,selected,Grid::count);
       break;
+    }
     case Settings:
       if(moveRow(k,m,c,option,5))break;
       if(isBackKey(k,m)){back();break;}
@@ -5113,7 +5148,7 @@ bool key(uint8_t k,uint8_t m,char c){
       if(open){
         Result r=menu("language",CT::I18n::locale(CT::I18n::Language(languageOpt)));
         if(pc)pcFeedback.track(r);
-        if(r.ok()){Sound::play(Sound::Confirm);go(MoreSettings);}
+        if(r.ok()){Sound::play(Sound::Confirm);go(gridReturn==LanguagePage?Home:MoreSettings);}
       }
       break;
     case PowerSettings:{
@@ -5765,16 +5800,27 @@ static bool acceptsTouch(){
     case SdBrowser:case BackupListPage:return paintedCard==S::generation;
     case Home:case Settings:case MoreSettings:case LanguagePage:case PowerSettings:
     case Info:case Bluetooth:case Wireless:case SavedWifi:case Networks:case Network:
-    case Sessions:case Details:case Help:case VersionPage:case Leave:case SdViewer:return true;
+    case Sessions:case Details:case Help:case VersionPage:case Leave:case SdViewer:
+    case Intro:case KeyInfo:return true;
     default:return false;
   }
 }
 void touchSample(Touch::Sample sample,uint32_t now){
   if(!acceptsTouch()){finger.cancel();return;}
   auto action=finger.feed(sample,now);
+  if(page==Home){
+    if(action==Touch::Action::Back || action==Touch::Action::Next){
+      turnHome(action==Touch::Action::Next?1:-1);
+    }else if(action==Touch::Action::Tap){
+      int hit=Grid::hit(selected,finger.x,finger.y);
+      if(hit>=0 && hit==Grid::hit(selected,finger.endX,finger.endY)){
+        selected=hit;key(40,0,0);
+      }
+    }
+    return;
+  }
   if(action==Touch::Action::Back){
-    if(page==Home)return;
-    if(page==PowerSettings){
+    if(page==PowerSettings && gridReturn!=PowerSettings){
       touchActivity();Sound::play(Sound::Back);go(MoreSettings);
     }else if((page==Accounts && ctDir) || (page==SdBrowser && *sdDir)){
       key(80,0,0); // Parent directory, as with Left.
@@ -6259,25 +6305,9 @@ void draw(U8G2 *g){
       label(g,54,CT_TEXT(RebootDevicePrompt),true);
       label(g,100,CT_TEXT(RebootDeviceDetail));
       help=CT_TEXT(ConfirmKeys);break;
-    case Home:{
-      label(g,44,CT_TEXT(SelectATerminal));
-      for(int i=0;i<int(CT::Apps::menuCount);i++){
-        const auto &app=*CT::Apps::item(i);
-        int y=54+i*44;
-#if CT_RLCD_42C
-        visibleMenu.add(selected,i,y,true);
-#endif
-        if(selected==i){CT::Display::homeFocus(y);g->drawBox(12,y,376,38);g->setDrawColor(0);}
-        else g->drawFrame(12,y,376,38);
-        g->setFont(u8g2_font_10x20_tf);
-        CT::Text::draw(g,28,y+26,CT::I18n::tr(app.title),254);
-        g->setFont(u8g2_font_8x13_tf);
-        g->drawStr(292,y+24,app.badge);
-        g->setDrawColor(1);
-      }
-      if(!*hint)label(g,244,pc?CT_TEXT(ExitPcKeyboard):CT_TEXT(EnterPcKeyboard));
-      help=CT_TEXT(HomeKeys);break;
-    }
+    case Home:
+      Grid::draw(g,selected);
+      break;
     case Settings:{
       if(editingName){
         field(g,48,CT_TEXT(SettingsDeviceName),cmdField,true);
@@ -6774,10 +6804,14 @@ void draw(U8G2 *g){
     default:break;
   }
   if(*hint && !cmdMode && !searching){
+    if(page==Home){
+      g->setDrawColor(0);g->drawBox(0,258,400,30);g->setDrawColor(1);
+      CT::Display::accent(0,258,400,30,false);
+    }
     if(CT::Text::width(g,hint)>368 && !confirmation(page)){
       g->setDrawColor(0);g->drawBox(0,142,400,112);g->setDrawColor(1);
       CT::Text::wrapped(g,14,158,hint,368,5);
-    }else label(g,248,hint);
+    }else label(g,page==Home?277:248,hint);
   }
   if(cmdMode && candidates){
     g->setDrawColor(0);g->drawBox(0,26,400,230);g->setDrawColor(1);
@@ -6801,7 +6835,7 @@ void draw(U8G2 *g){
     CT::Text::small(g,18,277,cline,368);
     g->drawBox(18+8*col,279,8,2);
     g->setDrawColor(1);
-  }else{
+  }else if(page!=Home){
     if(prefix.count){snprintf(buf,sizeof buf,"%u",prefix.count);help=buf;}
     else if(prefix.pending)help=prefix.pending=='d'?CT_TEXT(DeletePending):CT_TEXT(FirstPending);
     g->drawHLine(10,256,380);label(g,277,help);

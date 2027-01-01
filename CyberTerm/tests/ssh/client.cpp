@@ -375,8 +375,8 @@ int main(int argc,char **argv){
   Launcher::page=Launcher::Home;selected=0;
   tap(13);assert(selected==1); // j -> down
   tap(14);assert(selected==0); // k -> up
-  tap(10,2);assert(selected==3); // G -> bottom
-  tap(10);assert(selected==3);tap(10);assert(selected==0); // gg
+  tap(10,2);assert(selected==15); // G -> last shortcut
+  tap(10);assert(selected==15);tap(10);assert(selected==0); // gg
   key(0,0,'?');assert(page==Home);typeText(":help");tap(40);assert(page==Help);draw(&screen);
   assert(screen.text.find("NORMAL MODE")!=string::npos && screen.text.find("Edit Device Name")!=string::npos);
   tap(13);assert(helpScroll==1); // j scrolls help
