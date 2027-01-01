@@ -128,20 +128,74 @@ test("md5Hex matches Node crypto MD5 across empty, ASCII, binary, and large inpu
   }
 });
 
-test("validateFirmwareImage accepts all reviewed CyberTerm release images currently present in build/", async () => {
+// The archive can end in a single unpublished pair. Do not infer approval
+// from a filename or admit an arbitrary unlisted binary as a candidate.
+function stagedPair() {
+  const table = fs.readFileSync(path.join(buildDir, "README.md"), "utf8");
+  const rows = table.split("<!-- end-releases -->")[0].trimEnd().split(/\r?\n/);
+  const staged = rows.filter((line) => line.startsWith("| [") && line.includes(") 候选 "));
+  if (!staged.length) return new Map();
+  assert.equal(staged.length, 2);
+  assert.deepEqual(staged, rows.slice(-2));
+  const pair = new Map();
+  for (const [i, line] of staged.entries()) {
+    const cells = line.split("|").map((c) => c.trim());
+    const match = cells[1].match(/^\[(V\d+\.\d+(?:\.\d+)?) (Mono|4\.2C)\]\((CyberTerm-[^)]+\.bin)\) 候选 ([0-9a-f]{40}) ([+-])ping ([+-])scp$/);
+    assert.ok(match, cells[1]);
+    const [, version, board, name, commit, ping, scp] = match;
+    assert.equal(board, ["Mono", "4.2C"][i]);
+    assert.equal(name, "CyberTerm-" + version + "-" + board + ".bin");
+    const identity = { version, commit, features: { ping: ping === "+", scp: scp === "+" } };
+    if (i) assert.deepEqual(identity, pair.values().next().value.identity);
+    pair.set(name, { identity, board, size: Number(cells[3].replaceAll(",", "")), hash: cells.at(-2) });
+  }
+  return pair;
+}
+
+test("website accepts formal images and rejects staged candidates by default", async () => {
+  const staged = stagedPair();
+  const verifier = new FirmwareVerifier();
   const files = fs
     .readdirSync(buildDir)
     .filter((f) => /^CyberTerm-V.*\.bin$/.test(f))
     .sort();
   assert.ok(files.length >= 14, "expected at least 14 historical release images in build/");
   assert.ok(
-    Object.keys(KNOWN_RELEASE_IMAGES).length >= files.length,
-    "allowlist must cover every archived release image in build/ plus synced V2.1 dual-board pairs"
+    Object.keys(KNOWN_RELEASE_IMAGES).length >= files.length - staged.size,
+    "allowlist must cover every formal release in build/"
   );
 
+  for (const name of staged.keys()) assert.ok(files.includes(name), name);
   for (const name of files) {
     const raw = new Uint8Array(fs.readFileSync(path.join(buildDir, name)));
     const result = await validateFirmwareImage(raw, name);
+    const candidate = staged.get(name);
+    if (candidate) {
+      assert.equal(result.ok, false);
+      assert.equal(result.code, "UNLISTED_IMAGE");
+      assert.equal(raw.length, candidate.size);
+      assert.equal(result.sha256, candidate.hash);
+      assert.equal(crypto.createHash("sha256").update(raw).digest("hex"), candidate.hash);
+      assert.equal(result.ctfw1.board, candidate.board);
+      assert.equal(result.ctfw1.version, candidate.identity.version);
+      assert.equal(result.ctfw1.commit, candidate.identity.commit);
+      assert.equal(result.ctfw1.dirty, false);
+      assert.deepEqual(result.ctfw1.features, candidate.identity.features);
+      // Only the offline verifier is given a test override to exercise layout checks.
+      for (const id of ["rlcd42-mono", "rlcd42-tricolor"]) {
+        const checked = await verifier.validateLocalImage(raw, name, BOARD_PROFILES[id], { allowUnlisted: true });
+        if (id !== result.ctfw1.boardId) {
+          assert.equal(checked.code, "BOARD_FIRMWARE_MISMATCH");
+          continue;
+        }
+        assert.equal(checked.ok, true);
+        if (isUnifiedVersion(candidate.identity.version)) {
+          assert.equal(verifier.verifyFirmwareLayoutCompatibility(checked, { layout: "legacy" }).code, "LAYOUT_MIGRATION_REQUIRED");
+          assert.equal(verifier.verifyFirmwareLayoutCompatibility(checked, { layout: "unified_v26" }).ok, true);
+        }
+      }
+      continue;
+    }
     assert.equal(result.ok, true, `${name} should pass validation: ${result.reason || ""}`);
     assert.equal(result.chipId, ESP32S3_CHIP_ID);
     assert.equal(result.size, raw.length);
