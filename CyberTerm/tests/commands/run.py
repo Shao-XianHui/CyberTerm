@@ -93,7 +93,7 @@ def main():
                     errors.append(f"registry {name}: expected {standard.get(name)}, got {registry.get(name)}")
             # Every new spelling automatically gets a case, which must have
             # an independent behavioral assertion in the desktop runner.
-            cases = [*production, *EXTRA, "boot.pin", "boot.first"]
+            cases = [*production, *EXTRA, "boot.pin", "boot.first", "menu.touch"]
         elif variant in ("none", "scp", "all"):
             check_matrix(variant)
             if variant == "none":

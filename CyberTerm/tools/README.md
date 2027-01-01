@@ -15,7 +15,7 @@
 | `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
 | `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，标明提交和当前工作区是否匹配，不检查实物 |
-| `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures` | 编译 [V2.1 三色屏](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)，不含触控 | 仅写本机 `.cyberterm/build/CyberTerm-4.2C/` 等开发缓存 |
+| `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures` | 编译[三色屏](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)，当前开发版支持菜单点按和右滑返回 | 仅写本机 `.cyberterm/build/CyberTerm-4.2C/` 等开发缓存 |
 | `.\cyberterm.ps1 Plan -Board 4.2C` | 检查三色屏镜像、编译分区和 SHA256 | 仅离线，不能确认板上实际分区 |
 | `.\cyberterm.ps1 Release -Candidate -Board Mono,4.2C -Version $v` | `$v` 为经批准的新版本，校验同一干净提交的默认配置镜像，向[资源表](../../build/README.md)追加两行 | 仅归档候选，不重编、不发布、不连接设备 |
 | `.\cyberterm.ps1 Release -Board Mono,4.2C -Version $v` | 两板验收后按[发布流程](../../skills/cyberterm/references/releases.md)核对原始 BIN 和 ELF，逐板统计并一起转为正式版 | 仅更新资源表的两行，不重新编译或操作硬件，不推送 |

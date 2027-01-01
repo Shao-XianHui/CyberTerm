@@ -15,7 +15,14 @@ GPIO 编号。SPI 时钟 11、数据 12、片选 40、DC 5、复位 41。I²C �
 ST7306 横屏 400×300。esp_lcd_st7306.c 中横向每 2×2 像素一字节，索引 (x/2)×150+y/2（整除），整屏 30000 B。纯黑 FF、红 CC、白 33。全帧 flush 调用 draw_bitmap，局刷与残影待测。
 
 ## 输入与触控
-CST836U 经 I²C。esp_lcd_touch_cst836u.c 从 0x02 读点数，0x03 起每点取两组 12 位坐标，BSP 初始化交换与双镜像均关闭。旋转后四角与双指跟踪待测。
+V3.0 原候选冻结后，开发分支按维护者要求增加菜单触控，仅 4.2C 启用。旧候选和此前写入的红色开机图标版本均不含此功能。
+
+- **单指点按**　按下和松开落在同一可见菜单项内，选中并执行一次。首页、设置、更多、电源、语言、无线、蓝牙、网络列表、连接目录、会话、SD 目录和备份列表随实际显示行命中。空白处无动作。
+- **向右滑动**　水平移动至少 72 像素，纵向偏移不超过 32 像素，700 ms 内松开返回一级。目录内优先回到父目录，电源页回到更多，首页不再返回。短点按限 400 ms 和每轴 12 像素。多指、长按、跨行拖动、按键打断均不触发点按。
+- **边界**　触控只用于菜单和相关页面的返回。实时 TTY、SSH、本地 Shell、教程、命令输入、编辑、密码、锁屏、待机及确认页仍按原有方式操作。触控不模拟打字或确认，不向会话发送字节。进入终端后仍用原有键盘操作。
+- **DSL 影响分析**　复用菜单选择和返回逻辑，保留来源、权限、状态反馈、确认及保存规则。主名、别名、前缀、脚本和输出不变。Shell 的 `touch` 仍用于创建文件或连接草稿。
+- **实现**　[菜单触控](../../CyberTerm/firmware/CyberTerm/MenuTouch.h)通过 SharedWire 访问 CST836U（0x15），按[厂商驱动](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries/esp_lcd_touch_cst836u/src/esp_lcd_touch_cst836u.c)解析单指事件。横屏不交换坐标轴，不镜像，沿用[厂商 BSP](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries/board_config/src/esp32_s3_touch_rlcd_4_2c.c)左下角补偿。总线忙或读取失败取消手势，延迟重试，不重置总线。
+- **实机待验**　核对四角和左下区域、短点与滑动、设置逐级返回、键盘交替、低电量、锁屏及长时间无操作后首次触摸。检查与音频和温湿度访问共存、总线错误恢复。Mono 回归原键盘路径。
 
 ## 通信
 2.4 GHz Wi-Fi、BLE、USB D−/D+ 19/20。Host 限制见[索引](README.md)。

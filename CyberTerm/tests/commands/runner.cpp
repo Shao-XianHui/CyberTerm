@@ -2,6 +2,8 @@
 #include "LauncherState.h"
 #if CT_RLCD_42C
 #include "Display.h"
+#include "MenuTouch.h"
+namespace Launcher {void touchSample(CT::MenuTouch::Sample,uint32_t);}
 #endif
 #include "src/services/Operation.h"
 #include "fake_remote.h"
@@ -106,6 +108,54 @@ int main(int argc,char **argv){
   }
   if(name=="hostname.unavailable")testMacStatus=-1;
   Launcher::begin(nullptr);
+#if CT_RLCD_42C
+  if(name=="menu.touch"){
+    U8G2 panel;
+    uint32_t tick=0;
+    auto point=[&](int x,int y,int count=1){touchSample({count,x,y},tick+=20);};
+    auto up=[&](){point(0,0,0);};
+    auto tap=[&](int y){up();point(150,y);up();};
+    auto swipe=[&](){up();point(70,75);point(180,80);up();};
+    uint8_t raw[]={0,0,0x81,0x81,0x8f,0x11,0x2b};
+    auto decoded=CT::MenuTouch::decode(raw);
+    CHECK(decoded.count==1 && decoded.x==399 && decoded.y==299);
+    raw[3]=0x40;CHECK(CT::MenuTouch::decode(raw).count==0);
+    raw[3]=0;raw[4]=0;raw[5]=0;raw[6]=238;
+    CHECK(CT::MenuTouch::decode(raw).y==262);
+    raw[5]=0xf0;CHECK(CT::MenuTouch::decode(raw).count<0);
+    page=Home;draw(&panel);
+    tap(95);CHECK(page==Home);
+    point(150,200);point(150,200,2);up();CHECK(page==Home);
+    point(150,200);tick+=800;up();CHECK(page==Home);
+    point(150,200);point(150,110);up();CHECK(page==Home);
+    point(150,200);point(401,200);up();CHECK(page==Home);
+    point(150,200);key(82,0,0);up();CHECK(page==Home);
+    tap(200);CHECK(page==Settings);draw(&panel);
+    up();point(100,72);point(135,72);up();CHECK(page==Settings);
+    tap(160);CHECK(page==MoreSettings);draw(&panel);
+    tap(85);CHECK(page==PowerSettings);draw(&panel);
+    swipe();CHECK(page==MoreSettings);draw(&panel);
+    tap(186);CHECK(page==LanguagePage);draw(&panel);
+    swipe();CHECK(page==MoreSettings);draw(&panel);
+    swipe();CHECK(page==Settings);draw(&panel);
+    tap(73);CHECK(page==Wireless);draw(&panel);
+    swipe();CHECK(page==Settings);draw(&panel);
+    cmdMode=true;tap(73);swipe();CHECK(page==Settings && cmdMode);cmdMode=false;
+    for(auto blocked:{PinUnlock,RebootConfirm,Cable,Shell,LocalShellPage,StandbyPage}){
+      page=blocked;tap(200);swipe();CHECK(page==blocked);
+    }
+    return 0;
+  }
+#else
+  if(name=="menu.touch"){
+    U8G2 panel;
+    page=Home;draw(&panel);
+    key(0,0,'4');CHECK(page==Settings);
+    key(0,0,'5');CHECK(page==MoreSettings);
+    key(41,0,0);CHECK(page==Settings);
+    return 0;
+  }
+#endif
   if(name=="boot.pin" || name=="boot.first"){
     U8G2 panel;
     page=Splash;splashShown=false;

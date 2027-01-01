@@ -1,5 +1,8 @@
 #include "TextRenderer.h"
 #include "Display.h"
+#if CT_RLCD_42C
+#include "MenuTouch.h"
+#endif
 #include "src/services/I18n.h"
 #include "LauncherState.h"
 #include "src/modules/Accounts.h"
@@ -52,6 +55,13 @@ namespace D=CT::Devices;
 static D::Transfer *deviceTask;
 static void endDevice(Result r);
 static void leaveDevices();
+#endif
+#if CT_RLCD_42C
+namespace Touch=CT::MenuTouch;
+static Touch::Gesture finger;
+static Touch::Menu visibleMenu;
+static Page paintedPage=Splash;
+static uint32_t paintedTree,paintedCard;
 #endif
 static Vi::Prefix prefix;
 static int wifiOpt,btOpt,diagOpt;
@@ -535,6 +545,9 @@ static void switchDirectory(bool local){
   listedDir=-1;listingOwner=Home;
 }
 static void go(Page p){
+#if CT_RLCD_42C
+  finger.cancel();paintedPage=Splash;
+#endif
   if(window.front().id==7 && !shortcut && (p==Home || p==LocalShellPage || p==Shell || p==Cable || p==Sessions)){
     savedOption=option;
     switch(page){
@@ -4739,6 +4752,9 @@ static CT_NOINLINE void echoViMasked(){
   pcFeedback.echoLine(masked,cmdField.pos);
 }
 bool key(uint8_t k,uint8_t m,char c){
+#if CT_RLCD_42C
+  finger.cancel();
+#endif
   if(page==Splash)return true;
 #ifdef CT_EXTERNAL_ENDPOINTS
   if(page==LocalShellPage && deviceTask){
@@ -5740,6 +5756,53 @@ void online(){
   if(pendingSlot>=0)onlineSlot(pendingSlot);
   else if(ESP.getFreePsram()<256*1024 && !context().locked)go(Closing);
 }
+#if CT_RLCD_42C
+static bool acceptsTouch(){
+  if(page!=paintedPage || cmdMode || searching || editingName || prefix.pending ||
+     prefix.count || confirmation(page) || context().locked || ownsShellInput())return false;
+  switch(page){
+    case Accounts:return paintedTree==T::revision && listedDir==ctDir;
+    case SdBrowser:case BackupListPage:return paintedCard==S::generation;
+    case Home:case Settings:case MoreSettings:case LanguagePage:case PowerSettings:
+    case Info:case Bluetooth:case Wireless:case SavedWifi:case Networks:case Network:
+    case Sessions:case Details:case Help:case VersionPage:case Leave:case SdViewer:return true;
+    default:return false;
+  }
+}
+void touchSample(Touch::Sample sample,uint32_t now){
+  if(!acceptsTouch()){finger.cancel();return;}
+  auto action=finger.feed(sample,now);
+  if(action==Touch::Action::Back){
+    if(page==Home)return;
+    if(page==PowerSettings){
+      touchActivity();Sound::play(Sound::Back);go(MoreSettings);
+    }else if((page==Accounts && ctDir) || (page==SdBrowser && *sdDir)){
+      key(80,0,0); // Parent directory, as with Left.
+    }else key(41,0,0);
+  }else if(action==Touch::Action::Tap){
+    int hit=visibleMenu.hit(finger.x,finger.y);
+    if(hit<0 || hit!=visibleMenu.hit(finger.endX,finger.endY))return;
+    *visibleMenu.cursor=visibleMenu.rows[hit].index;
+    key(40,0,0); // Same selection, policies and confirmations as Enter.
+  }
+}
+#ifdef ARDUINO_ARCH_ESP32
+static void pollTouch(){
+  static uint32_t last;
+  static unsigned interval=20;
+  uint32_t now=millis();
+  if(now-last<interval)return;
+  last=now;
+  if(!acceptsTouch()){finger.cancel();return;}
+  Touch::Sample sample;
+  if(!Touch::read(sample)){
+    finger.cancel();interval=250;return;
+  }
+  interval=20;
+  touchSample(sample,now);
+}
+#endif
+#endif
 void poll(){
 #ifdef CT_EXTERNAL_ENDPOINTS
   pollDevices();
@@ -6017,11 +6080,20 @@ void poll(){
   if(pc)pcFeedback.poll(operationResult);
   CT::UsbExchange::poll(context().locked, foregroundBusy());
   if(CT::UsbExchange::busyIo())touchActivity();
+#if CT_RLCD_42C && defined(ARDUINO_ARCH_ESP32)
+  pollTouch();
+#endif
 }
 static void label(U8G2 *g,int y,const char *s,bool selected=false){
   if(selected){CT::Display::listFocus(y);g->drawBox(8,y-15,384,21);g->setDrawColor(0);}
   g->setFont(selected?u8g2_font_8x13B_tf:u8g2_font_8x13_tf);
   CT::Text::draw(g,16,y,s,368);g->setDrawColor(1);
+}
+static inline void choice(U8G2 *g,int y,const char *s,int &cursor,int index){
+#if CT_RLCD_42C
+  visibleMenu.add(cursor,index,y-15);
+#endif
+  label(g,y,s,cursor==index);
 }
 template<unsigned Size>
 static void field(U8G2 *g,int y,const char *name,const InputField<Size> &f,bool active,bool masked=false){
@@ -6092,6 +6164,10 @@ static void information(U8G2 *g){
 }
 void draw(U8G2 *g){
   ensureList();
+#if CT_RLCD_42C
+  visibleMenu.clear();paintedPage=page;
+  paintedTree=T::revision;paintedCard=S::generation;
+#endif
   char buf[112];
   CT::Display::clear(g);g->setDrawColor(1);
   if(page==Splash){splash(g);return;}
@@ -6188,6 +6264,9 @@ void draw(U8G2 *g){
       for(int i=0;i<int(CT::Apps::menuCount);i++){
         const auto &app=*CT::Apps::item(i);
         int y=54+i*44;
+#if CT_RLCD_42C
+        visibleMenu.add(selected,i,y,true);
+#endif
         if(selected==i){CT::Display::homeFocus(y);g->drawBox(12,y,376,38);g->setDrawColor(0);}
         else g->drawFrame(12,y,376,38);
         g->setFont(u8g2_font_10x20_tf);
@@ -6206,11 +6285,11 @@ void draw(U8G2 *g){
         help=CT_TEXT(NameEditorKeys);break;
       }
       snprintf(buf,sizeof buf,CT_TEXT(SettingsNameValue),CT::Identity::name());
-      label(g,48,buf,option==0);
-      label(g,78,CT_TEXT(SettingsWifi),option==1);
-      label(g,108,CT_TEXT(SettingsBluetooth),option==2);
-      label(g,138,CT_TEXT(SettingsInfo),option==3);
-      label(g,168,CT_TEXT(SettingsMore),option==4);
+      choice(g,48,buf,option,0);
+      choice(g,78,CT_TEXT(SettingsWifi),option,1);
+      choice(g,108,CT_TEXT(SettingsBluetooth),option,2);
+      choice(g,138,CT_TEXT(SettingsInfo),option,3);
+      choice(g,168,CT_TEXT(SettingsMore),option,4);
       if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,198,CT_TEXT(ScrollbackLinesVim));
       if(remote && shortcut && resume==Shell){
         snprintf(buf,sizeof buf,CT_TEXT(SessionShortcuts),onlineCount(),Remote::MaxSessions);
@@ -6220,29 +6299,29 @@ void draw(U8G2 *g){
       help=option==0?CT_TEXT(NameKeys):CT_TEXT(SettingsKeys);break;
     }
     case MoreSettings:{
-      label(g,56,Sound::isEnabled()?CT_TEXT(SoundOn):CT_TEXT(SoundOff),moreOpt==0);
+      choice(g,56,Sound::isEnabled()?CT_TEXT(SoundOn):CT_TEXT(SoundOff),moreOpt,0);
       if(idleMin)snprintf(buf,sizeof buf,CT_TEXT(PowerTimeout),idleMin,stbStyle?CT_TEXT(Blank):CT_TEXT(Clock));
       else snprintf(buf,sizeof buf,CT_TEXT(PowerOff),stbStyle?CT_TEXT(Blank):CT_TEXT(Clock));
-      label(g,90,buf,moreOpt==1);
-      label(g,124,Profiles::hasPin()?CT_TEXT(SettingsPinEnabled):CT_TEXT(PinLockOff),moreOpt==2);
-      label(g,158,CT_TEXT(SettingsTutor),moreOpt==3);
-      label(g,192,CT_TEXT(SettingsLanguage),moreOpt==4);
-      if(remote)label(g,226,CT_TEXT(SettingsDiagnostics),moreOpt==5);
+      choice(g,90,buf,moreOpt,1);
+      choice(g,124,Profiles::hasPin()?CT_TEXT(SettingsPinEnabled):CT_TEXT(PinLockOff),moreOpt,2);
+      choice(g,158,CT_TEXT(SettingsTutor),moreOpt,3);
+      choice(g,192,CT_TEXT(SettingsLanguage),moreOpt,4);
+      if(remote)choice(g,226,CT_TEXT(SettingsDiagnostics),moreOpt,5);
       help=remote?CT_TEXT(MoreSessionKeys):CT_TEXT(MoreKeys);break;
     }
     case LanguagePage:{
-      label(g,70,"English",languageOpt==0);
-      label(g,104,"简体中文",languageOpt==1);
+      choice(g,70,"English",languageOpt,0);
+      choice(g,104,"简体中文",languageOpt,1);
       help=CT_TEXT(LanguageKeys);break;
     }
     case PowerSettings:{
       label(g,48,CT_TEXT(StandbyPowerSaving));
       if(idleMin)snprintf(buf,sizeof buf,CT_TEXT(IdleMinutes),idleMin);
       else strlcpy(buf,CT_TEXT(IdleDisabled),sizeof buf);
-      label(g,84,buf,powerOpt==0);
+      choice(g,84,buf,powerOpt,0);
       snprintf(buf,sizeof buf,CT_TEXT(StandbyStyle),stbStyle?CT_TEXT(BlankScreen):CT_TEXT(DeskClock));
-      label(g,114,buf,powerOpt==1);
-      label(g,144,CT_TEXT(StandbyNow),powerOpt==2);
+      choice(g,114,buf,powerOpt,1);
+      choice(g,144,CT_TEXT(StandbyNow),powerOpt,2);
       label(g,188,CT_TEXT(StandbyPowerModes));
       label(g,210,CT_TEXT(AnyKeyOrKeyButtonWakes));
       help=CT_TEXT(PowerKeys);break;
@@ -6285,7 +6364,7 @@ void draw(U8G2 *g){
       label(g,124,buf);label(g,154,CT_TEXT(GenericBleHidKeyboardAutoPair));
       if(remote)label(g,190,CT_TEXT(EndSshBeforeChangingTheKeyboard));
       else{
-        for(int i=0;i<2;i++)label(g,186+i*28,CT::I18n::tr(btActions[i]),btOpt==i);
+        for(int i=0;i<2;i++)choice(g,186+i*28,CT::I18n::tr(btActions[i]),btOpt,i);
         help=CT_TEXT(SelectionKeys);
       }
       break;
@@ -6307,7 +6386,7 @@ void draw(U8G2 *g){
       }
       if(remote)label(g,157,CT_TEXT(EndSshToChangeWiFi));
       else{
-        for(int i=0;i<4;i++)label(g,136+i*25,CT::I18n::tr(wifiActions[i]),wifiOpt==i);
+        for(int i=0;i<4;i++)choice(g,136+i*25,CT::I18n::tr(wifiActions[i]),wifiOpt,i);
         help=CT_TEXT(SelectionKeys);
       }
       break;
@@ -6317,7 +6396,7 @@ void draw(U8G2 *g){
         Profiles::Wifi w{};
         if(!Profiles::wifi.read(i,w))continue;
         int y=80+i*27;
-        label(g,y,"",i==row);
+        choice(g,y,"",row,i);
         if(i==row)g->setDrawColor(0);
         networkName(g,y,w.name);g->setDrawColor(1);
       }
@@ -6336,8 +6415,8 @@ void draw(U8G2 *g){
       int first=focus/8*8;
       for(int i=first;i<=nets+1 && i<first+8;i++){
         int y=73+(i-first)*22;
-        if(i>=nets){label(g,y,i==nets?CT_TEXT(EnterHiddenSsid):CT_TEXT(ScanAgain),i==focus);continue;}
-        label(g,y,"",i==focus);
+        if(i>=nets){choice(g,y,i==nets?CT_TEXT(EnterHiddenSsid):CT_TEXT(ScanAgain),focus,i);continue;}
+        choice(g,y,"",focus,i);
         if(i==focus)g->setDrawColor(0);
         g->setClipWindow(14,y-15,290,y+6);
         networkName(g,y,WiFi.SSID(i).c_str());g->setMaxClipWindow();
@@ -6375,7 +6454,7 @@ void draw(U8G2 *g){
                           accessPolicy().check(ref.id)!=Status::Ok?"busy":"";
         if(ref.id<=4)snprintf(buf,sizeof buf,"%c B%d SSH   SID %d  %s",marker,ref.id,ref.id,state);
         else snprintf(buf,sizeof buf,"%c B%d %-10s %s",marker,ref.id,name,state);
-        label(g,76+26*i,buf,i==sessionRow);
+        choice(g,76+26*i,buf,sessionRow,i);
       }
       help=CT_TEXT(SessionKeys);break;
     case Accounts:case SdBrowser:{
@@ -6405,7 +6484,7 @@ void draw(U8G2 *g){
         int cells=0;
         while(*end && cells<42)cells+=CT::Text::next(end)>=128?2:1;
         snprintf(buf,sizeof buf,"%.*s%s%s",int(end-name),name,*end?"...":"",folder?"/":"");
-        label(g,47+(i-first)*21,buf,i==cursor);
+        choice(g,47+(i-first)*21,buf,sd?sdRow:row,i-offset);
       }
       if(!sd && T::damaged)help=CT_TEXT(TreeDamaged);
       else help=sd && sdTruncated?CT_TEXT(SdTruncated):CT_TEXT(FolderKeys);
@@ -6640,7 +6719,7 @@ void draw(U8G2 *g){
         int y=70+vi*22;
         const auto &e=sdEntries[idx];
         snprintf(buf,sizeof buf,"%-36.*s %4uB",CT::Text::prefixBytes(e.name,36),e.name,unsigned(e.size));
-        label(g,y,buf,idx==backupRow);
+        choice(g,y,buf,backupRow,idx);
       }
       help=CT_TEXT(BackupListKeys);break;
     }
