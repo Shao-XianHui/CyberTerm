@@ -4,7 +4,7 @@
 #include <cstdint>
 #ifdef ARDUINO_ARCH_ESP32
 #include <cmath>
-#include <Wire.h>
+#include "src/services/SharedWire.h"
 #include <driver/i2s_std.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -30,10 +30,14 @@ inline TaskHandle_t worker=nullptr;
 
 inline bool writeReg(uint8_t reg,uint8_t val){
   for(int attempt=0;attempt<2;attempt++){
-    Wire.beginTransmission(es8311Addr);
-    Wire.write(reg);
-    Wire.write(val);
-    if(Wire.endTransmission()==0)return true;
+    {
+      CT::SharedWire::Guard bus(24);
+      if(!bus || !bus.begin())continue;
+      Wire.beginTransmission(es8311Addr);
+      Wire.write(reg);
+      Wire.write(val);
+      if(Wire.endTransmission()==0)return true;
+    }
     vTaskDelay(pdMS_TO_TICKS(5));
   }
   return false;
@@ -70,7 +74,7 @@ inline bool initHardware(){
   if(failed)return false;
   pinMode(pinPa,OUTPUT);
   digitalWrite(pinPa,LOW);
-  Wire.begin(CT::Board::sda,CT::Board::scl,CT::Board::wireHz);
+  // writeReg initializes Wire under the same guard as environmental reads.
   // Configure I2S0 TX master with MCLK = 256 * 16000 = 4,096,000 Hz.
   i2s_chan_config_t chanCfg=I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0,I2S_ROLE_MASTER);
   chanCfg.dma_desc_num=4;

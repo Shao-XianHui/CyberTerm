@@ -46,14 +46,14 @@ struct Matches {
     }
   }
   void paths(const char *cwd,const char *command,uint8_t liveSidMask=0,uint16_t sshReadyMask=0xFFFF,bool redirectDst=false){
-    if(!redirectDst && !strcmp(command,"kill")){
+    if(!redirectDst && (!strcmp(command,"kill") || !strcmp(command,"fg"))){
       for(int i=0;i<4;++i){
         if(liveSidMask&(1u<<i)){
           char sid[2]={char('1'+i),0};
           add(sid,false);
         }
       }
-      if(liveSidMask)add("all",false);
+      if(liveSidMask && !strcmp(command,"kill"))add("all",false);
       return;
     }
     bool scp=!redirectDst && !strcmp(command,"scp");
@@ -99,10 +99,15 @@ struct Matches {
     const char *relative=parent.relative();
     if(parent.kind==K::Root){
       if(ssh)add("connections",true);
-      else if(sdOnly)add("mnt",true);
+      else if(sdOnly){add("home",true);add("mnt",true);}
       else if(readAll)
         Vfs::fixed(K::Root,[&](auto n,bool d){add(n,d);});
-      else{add("connections",true);add("mnt",true);}
+      else{
+        add("connections",true);add("home",true);add("mnt",true);
+#ifdef CT_EXTERNAL_ENDPOINTS
+        if(!redirectDst && !strcmp(command,"cp"))add("dev",true);
+#endif
+      }
     }else if(parent.kind==K::Connections && !sdOnly){
       int id=*relative?Tree::resolve(0,relative):0;
       if(id && !Tree::group(id))return;
@@ -119,6 +124,11 @@ struct Matches {
       if(Storage::listDir(relative,entries,Storage::MaxEntries,n,incomplete,true)!=Storage::Error::Ok ||
          generation!=Storage::generation)return;
       for(size_t i=0;i<n;++i)add(entries[i].name,entries[i].isDir);
+#ifdef CT_EXTERNAL_ENDPOINTS
+    }else if(parent.kind==K::Dev && !*relative && !redirectDst && !strcmp(command,"cp")){
+      for(auto &e:Devices::catalog)
+        if(e.direction!=Board::Port::Input && e.direction!=Board::Port::Snapshot)add(e.name,false);
+#endif
     }else if(!*relative && !ssh && (parent.kind==K::Mnt || readAll)){
       Vfs::fixed(parent.kind,[&](auto n,bool d){add(n,d);});
     }
@@ -167,7 +177,7 @@ struct Matches {
         if(!pair && !multi && strcmp(cmd,"man") && strcmp(cmd,"ssh-copy-id") &&
            strcmp(cmd,"cd") && strcmp(cmd,"rm") && strcmp(cmd,"ed") && strcmp(cmd,"touch") &&
            strcmp(cmd,"source") && strcmp(cmd,"view") && strcmp(cmd,"less") &&
-           strcmp(cmd,"df") && strcmp(cmd,"sha256sum") && strcmp(cmd,"kill"))return;
+           strcmp(cmd,"df") && strcmp(cmd,"sha256sum") && strcmp(cmd,"kill") && strcmp(cmd,"fg"))return;
         unsigned index=0;
         while(start<end && line[start]==' ')++start;
         for(size_t i=start;i<end;++i){
@@ -197,7 +207,7 @@ struct Matches {
     memcpy(token,line+from,to-from);
     prefix=token;
     if(first || (!redirectDst && !strcmp(cmd,"man")))commandsOnly(source);
-    else paths(cwd,cmd,liveSidMask,sshReadyMask,redirectDst);
+    else if(source!=Origin::Vi || *token!='~')paths(cwd,cmd,liveSidMask,sshReadyMask,redirectDst);
     if(!count || incomplete || (count>1 && strlen(common)<=strlen(prefix)))return;
     if(size_t(prefix-token)+strlen(common)>=Vfs::Capacity)return;
     // Insert only the missing bytes at the cursor. Existing suffixes and

@@ -7,7 +7,7 @@ An independent physical terminal that connects you to computing resources elsewh
 
 - Available in two Waveshare 4.2-inch reflective display variants—monochrome and tri-color—both providing a 50 × 18 character terminal with local scrollback.
 - Supports BLE Bluetooth keyboards and USB serial keyboard input from a connected computer.
-- Independent local USB TTY and multiple Wi-Fi SSH sessions, with a consistent Vi-style interaction model throughout.
+- Use USB TTY locally or run up to four SSH sessions over Wi-Fi. Vi-style navigation controls local pages. In a live terminal, keystrokes go to the host. Press F12 to open the local menu.
 
 CyberTerm is a tribute to the history of computing—to the pioneers, leaders, and engineers who shaped the computer age, and to the enduring design ideas created across hardware and software. It was not built to be a productivity tool, nor does it set out to solve a commercial efficiency problem. It is a real engineering project, and an exploration of computing history, classic design principles, and their continuing vitality in the age of AI.
 <!-- product-description:en:end -->
@@ -19,6 +19,8 @@ CyberTerm is a tribute to the history of computing—to the pioneers, leaders, a
 <p align="center">
   <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm in a real-world setup" width="800">
 </p>
+
+> **V2.7 is the current [release](build/README.md).** On the [V3.0 development branch](docs/V3.0/README.md), press F12 then `:b` to list buffers. Use `:b#` or `:b #` to return. Shell `~` now maps to `/home` on SD. Use `/connections/work` for a saved group. External GPIO, UART and I²C nodes are available only in offline tests.
 
 ## Hardware
 
@@ -126,9 +128,7 @@ Many of CyberTerm's design decisions emerged from practical development and use.
 
 ## Version and project status
 
-The firmware source identifies itself as **V2.2**, focused on interaction refinement and a clearer separation between Vi Mode and Local Shell. The V2.2 implementation and its design are documented in [V2.2 Detailed Design](docs/V2.2详细设计.md).
-
-**Version distinction:** the source version is not, by itself, a claim that V2.2 has been published as the current official firmware release. The release table currently identifies the official firmware release and downloadable images. Check [Firmware and Release Information](build/README.md) for the authoritative release status, board-specific artifacts, resource figures, and checksums.
+The [V3.0 development branch](docs/V3.0/README.md) identifies its test firmware as V3.0. V2.7 remains the official release. Check the build commit together with the version. The [release table](build/README.md) lists official downloads, board-specific sizes and SHA-256 checksums. [Hardware verification](docs/V3.0/V3.0-实机待验清单.md) is pending on both boards.
 
 Useful project references:
 

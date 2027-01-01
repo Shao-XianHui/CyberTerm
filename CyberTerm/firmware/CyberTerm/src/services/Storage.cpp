@@ -20,6 +20,15 @@
 
 namespace CT::Storage {
 
+// Never synthesize a missing Home while creating a descendant.
+static Error checkHome(const char *path,bool directory=false){
+  if(!strcasecmp(path,"cyberterm"))return directory?Error::Ok:Error::InvalidPath;
+  if(strncasecmp(path,"cyberterm/",10))return Error::Ok;
+  bool dir=false;size_t size=0;
+  auto status=statPath("cyberterm",dir,size);
+  return status!=Error::Ok?status:dir?Error::Ok:Error::NotDir;
+}
+
 bool isProtectedPath(const char *relPath) {
   if (!relPath || !*relPath) return false;
   while (*relPath == '/') ++relPath;
@@ -204,7 +213,7 @@ Error resolveReadPath(const char *input, char *out, size_t outLen) {
 
 #ifdef ARDUINO_ARCH_ESP32
 static constexpr const char *MountPoint = "/sd";
-static constexpr const char *HomeDir = "/sd/cyberterm";
+
 static constexpr int PinClk = 38;
 static constexpr int PinCmd = 21;
 static constexpr int PinD0 = 39;
@@ -261,16 +270,7 @@ static Error mountCard(bool preview) {
       return Error::NoCard;
     }
   }
-  // A Tab preview must not create a directory. Complete initialization on
-  // the first normal access, even when the card is already mounted.
-  static uint32_t prepared=UINT32_MAX;
-  if(!preview && prepared!=generation){
-    prepared=generation;
-    struct stat st {};
-    if (stat(HomeDir, &st) != 0) {
-      mkdir(HomeDir, 0755);
-    }
-  }
+  (void)preview;
   return Error::Ok;
 }
 
@@ -533,6 +533,7 @@ Error makeDir(const char *relPath) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm,true);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   Error pe = ensureParentDirs(norm);
@@ -560,6 +561,7 @@ Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm,true);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   // Preflight existing segments for file conflict before mutating anything.
@@ -627,6 +629,7 @@ Error touchFile(const char *relPath) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   Error pe = ensureParentDirs(norm);
@@ -686,6 +689,7 @@ Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm);e!=Error::Ok)return e;
   if (len && !data) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
@@ -771,6 +775,7 @@ Error openWrite(const char *relPath, WriteStream &out) {
   if(writerOpen)return Error::IoError;
   out = WriteStream{};
   if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  if(auto e=checkHome(out.path);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   Error pe = ensureParentDirs(out.path);
@@ -828,6 +833,7 @@ Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   static char norm[MaxPath];
   norm[0] = 0;
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(!strcasecmp(norm,"cyberterm"))return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if(expected!=generation)return Error::NoCard;
@@ -882,6 +888,8 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
   oldNorm[0] = newNorm[0] = 0;
   if (!normalizePath(oldRelPath, oldNorm, sizeof oldNorm) || !oldNorm[0]) return Error::InvalidPath;
   if (!normalizePath(newRelPath, newNorm, sizeof newNorm) || !newNorm[0]) return Error::InvalidPath;
+  if(!strcasecmp(oldNorm,"cyberterm"))return Error::InvalidPath;
+  if(auto e=checkHome(newNorm);e!=Error::Ok)return e;
   if (!strcmp(oldNorm, newNorm)) return Error::AlreadyExists;
   // Prevent moving a directory into its own subtree.
   size_t oldLen = strlen(oldNorm);
@@ -944,7 +952,7 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
 #else // Host simulation for desktop tests
 static SimState sSim;
 static uint32_t simMountedSerial;
-static bool simPrepared;
+
 SimState &sim() { return sSim; }
 void simReset() { sSim = SimState{}; }
 void simMkdir(const char *relDir) {
@@ -984,17 +992,10 @@ static Error mountCard(bool preview) {
   }
   if(sSim.mounted && simMountedSerial!=sSim.serial){unmount();return Error::NoCard;}
   if (!sSim.mounted) {
-    simMountedSerial=sSim.serial;simPrepared=false;
+    simMountedSerial=sSim.serial;
     sSim.mounted = true;
   }
-  if(!preview && !simPrepared){
-    simPrepared=true;
-    // Simulate the normal mount's home directory.
-    if (!sSim.files.count("cyberterm")) {
-      sSim.dirs.insert("cyberterm");
-      sSim.hasHome = true;
-    }
-  }
+  (void)preview;
   return Error::Ok;
 }
 
@@ -1155,6 +1156,7 @@ static bool simCaseConflict(const char *norm, const char *exclude = nullptr) {
 Error makeDir(const char *relPath) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm,true);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if (sSim.files.count(norm)) return Error::NotDir;
@@ -1180,6 +1182,7 @@ Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
   partial = false;
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm,true);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   std::string cur;
@@ -1219,6 +1222,7 @@ Error makeDirP(const char *relPath, int &createdCount, bool &partial) {
 Error touchFile(const char *relPath) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if (sSim.dirs.count(norm)) return Error::NotFile;
@@ -1255,6 +1259,7 @@ Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRea
 Error writeAll(const char *relPath, const uint8_t *data, size_t len) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(auto e=checkHome(norm);e!=Error::Ok)return e;
   if (len && !data) return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
@@ -1307,6 +1312,7 @@ void closeRead(ReadStream &s) { s.impl = nullptr; }
 Error openWrite(const char *relPath, WriteStream &out) {
   out = WriteStream{};
   if (!normalizePath(relPath, out.path, sizeof out.path) || !out.path[0]) return Error::InvalidPath;
+  if(auto e=checkHome(out.path);e!=Error::Ok)return e;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if (sSim.dirs.count(out.path)) return Error::NotFile;
@@ -1347,6 +1353,7 @@ Error closeWrite(WriteStream &s, bool commit) {
 Error removePath(const char *relPath,uint32_t expected,bool checkOnly) {
   char norm[MaxPath]{};
   if (!normalizePath(relPath, norm, sizeof norm) || !norm[0]) return Error::InvalidPath;
+  if(!strcasecmp(norm,"cyberterm"))return Error::InvalidPath;
   Error m = ensureMounted();
   if (m != Error::Ok) return m;
   if(expected!=generation)return Error::NoCard;
@@ -1379,6 +1386,8 @@ Error renamePath(const char *oldRelPath, const char *newRelPath) {
      (sSim.failRollback && strstr(oldRelPath,".old")))return Error::IoError;
   if (!normalizePath(oldRelPath, oldNorm, sizeof oldNorm) || !oldNorm[0]) return Error::InvalidPath;
   if (!normalizePath(newRelPath, newNorm, sizeof newNorm) || !newNorm[0]) return Error::InvalidPath;
+  if(!strcasecmp(oldNorm,"cyberterm"))return Error::InvalidPath;
+  if(auto e=checkHome(newNorm);e!=Error::Ok)return e;
   if (!strcmp(oldNorm, newNorm)) return Error::AlreadyExists;
   size_t oldLen = strlen(oldNorm);
   if (!strncmp(newNorm, oldNorm, oldLen) && newNorm[oldLen] == '/') return Error::InvalidPath;

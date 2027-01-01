@@ -1,5 +1,6 @@
 """Local integration fixture. No outbound connections, accounts or system SSH daemon."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 import socket
@@ -31,7 +32,7 @@ class Server(paramiko.ServerInterface):
         self.attempts += 1
         if self.case == "temporary" and (username, password) == ("demo", "temporary-only"):
             return paramiko.AUTH_SUCCESSFUL
-        if self.case in ("shell", "disconnect", "sftp") and (username, password) == ("demo", "loopback-only"):
+        if (self.case.startswith("multi") or self.case in ("shell", "disconnect", "sftp")) and (username, password) == ("demo", "loopback-only"):
             return paramiko.AUTH_SUCCESSFUL
         return paramiko.AUTH_FAILED
 
@@ -141,8 +142,9 @@ class LocalSftpInterface(paramiko.SFTPServerInterface):
         return paramiko.SFTP_OK
 
 
-def exercise(listener, case, key, sftp_root=None):
-    conn, _ = listener.accept()
+def exercise(listener, case, key, sftp_root=None, conn=None):
+    if conn is None:
+        conn, _ = listener.accept()
     if case == "nonssh":
         conn.sendall(b"SSH-1.5-BadProto\r\n")
         time.sleep(0.2)
@@ -162,7 +164,25 @@ def exercise(listener, case, key, sftp_root=None):
                 time.sleep(0.05)
             print("PASS", case, flush=True)
             return
-        if case in ("shell", "disconnect", "keyauth", "temporary", "tempkey"):
+        if case.startswith("multi"):
+            assert channel and check.shell.wait(3)
+            channel.settimeout(15)
+            mark = case[-1].encode()
+            channel.sendall(b"\x1b[?1049h\x1b[2J\x1b[H" + mark + b"\x1b[6n")
+            # One terminal answer and exactly one user byte per session.
+            expected = b"\x1b[1;2R" + mark
+            data = bytearray()
+            while len(data) < len(expected):
+                block = channel.recv(32)
+                assert block
+                data.extend(block)
+            assert data == expected, repr(data)
+            if mark == b"4":
+                channel.close()
+            else:
+                channel.sendall(b"!")
+                assert channel.recv(1) == b""
+        elif case in ("shell", "disconnect", "keyauth", "temporary", "tempkey"):
             assert channel and check.shell.wait(3)
             assert check.pty == (b"xterm", 50, 18)
             channel.settimeout(5)
@@ -176,6 +196,16 @@ def exercise(listener, case, key, sftp_root=None):
                 time.sleep(0.100)  # Simulated slow remote echo.
                 # Cross multiple receive buffers before updating the display.
                 channel.sendall(b"row\r\n" * 1200 + b"\x1b[2J\x1b[HOK\r\n")
+                if case == "shell":
+                    expected = b":home\rcd -\r\x01\x05"
+                    received = bytearray()
+                    channel.settimeout(12)
+                    while len(received) < len(expected):
+                        chunk = channel.recv(32)
+                        assert chunk
+                        received.extend(chunk)
+                    assert received == expected, repr(received)
+                    channel.sendall(b"\x1b[2J\x1b[HRAW OK")
             assert channel.recv(1) == b""
         else:
             assert channel is None and not transport.is_authenticated()
@@ -203,8 +233,15 @@ def main():
                     (root / name).write_bytes(b"Z" * 1048577)
                 cases = ("shell", "temporary", "denied", "cancel", "disconnect", "changed",
                          "tempkey", "keyauth", "keydenied", "nonssh")
-                for case in cases + ("sftp",) * (4 + 4 + 5 + 6 + 1 + 2):
-                    exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key, sftp_root=sftp_root)
+                for case in cases:
+                    exercise(listener, case, paramiko.RSAKey.generate(2048) if case == "changed" else key)
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    jobs = [pool.submit(exercise, listener, f"multi{i}", key, conn=listener.accept()[0])
+                            for i in range(1, 6)]
+                    for job in jobs:
+                        job.result()
+                for case in ("sftp",) * (4 + 4 + 5 + 6 + 1 + 2):
+                    exercise(listener, case, key, sftp_root=sftp_root)
                 for n in (0, 1, 1048575, 1048576, 1048577):
                     data = (root / f"boundary{n}").read_bytes()
                     assert hashlib.sha256(data).digest() == hashlib.sha256((b"B" if n <= 1048576 else b"Z") * n).digest()

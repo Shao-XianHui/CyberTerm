@@ -2,7 +2,7 @@
 
 首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
 
-在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前源码版本为 **V2.2**，`build/` 最新已归档正式版为 V2.1）。Build 和 Plan 每次选一板，省略目标兼容 Mono。两块板均支持独立的 FlashDirect。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前为 V3.0 开发分支，测试固件标识为 V3.0，最新归档正式版为 V2.7）。Build 和 Plan 每次选一板，省略目标兼容 Mono。FlashDirect 需单独授权。4.2C 的 AGENTS 限制与 V2.6 起工具规则存在冲突，解决前停止写板。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
 
 | 命令 | 用途 | 操作范围 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，标明提交和当前工作区是否匹配，不检查实物 |
 | `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures` | 编译 [V2.1 三色屏](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)，不含触控 | 仅写本机 `.cyberterm/build/CyberTerm-4.2C/` 等开发缓存 |
 | `.\cyberterm.ps1 Plan -Board 4.2C` | 检查三色屏镜像、编译分区和 SHA256 | 仅离线，不能确认板上实际分区 |
-| `.\cyberterm.ps1 Release -Candidate -Board Mono,4.2C -Version V2.1` | 校验同一干净提交的默认配置镜像，向[资源表](../../build/README.md)追加两行 | 仅归档候选，不重编、不发布、不连接设备 |
+| `.\cyberterm.ps1 Release -Candidate -Board Mono,4.2C -Version $v` | `$v` 为经批准的新版本，校验同一干净提交的默认配置镜像，向[资源表](../../build/README.md)追加两行 | 仅归档候选，不重编、不发布、不连接设备 |
 | `.\cyberterm.ps1 Release -Board Mono,4.2C -Version $v` | 两板验收后按[发布流程](../../skills/cyberterm/references/releases.md)核对原始 BIN 和 ELF，逐板统计并一起转为正式版 | 仅更新资源表的两行，不重新编译或操作硬件，不推送 |
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
@@ -58,9 +58,9 @@ foreach ($board in 'Mono','4.2C') {
 
 仅在明确授权、用户退出活动会话、串口软件关闭、设备可恢复后操作。先用 Plan 核对每块板和哈希，上表端口是占位符。直连允许两板同时在场，逐块操作。板型、端口都必须显式给出。
 
-- 两板均可写当前干净提交的本机 Build，或显式用 `-Candidate -Version V2.1` 指定原始归档应用。后者须通过 CheckReleases、原始配套文件、应用逐字节及固件源码树一致性核验。不能用重编副本替换归档。
+- 通过授权及布局核验后，使用当前干净提交的本机 Build，或显式用 `-Candidate -Version $v` 指定原始归档应用。后者须通过 CheckReleases、原始配套文件、应用逐字节及固件源码树一致性核验。不能用重编副本替换归档。
 - 维护者先将实物核对过的唯一 USB 序列号分别私下登记在 `.cyberterm/mono-usb.txt` 和 `.cyberterm/4.2c-usb.txt`，每份一个 12 位十六进制串。可只登记当前板，不能重复、自动学习或提交。重枚举后仍按同一身份复核，严禁依靠端口号猜测板型。
-- [direct.py](direct.py) 复核安全状态、芯片身份、16 MiB 容量、3072 B 实际分区表和启动条件。Mono 仅限已核验的 app0 选择，4.2C 仅限[已核验的原厂引导与 factory 布局](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)。仅写 0x10000 的应用，不覆盖引导、分区、NVS 或其他分区。若 Windows 在 1200 bps 复位时中断 I/O，先检查私有日志和同一设备的重枚举结果。仅在确认尚未写入且身份一致时，才可从已核实的下载端口继续。写入失败不自动重试。编译时两板均按 3 MiB 评估预算。
+- [direct.py](direct.py) 复核安全状态、芯片身份、16 MiB 容量、3072 B 实际分区表和启动条件。V2.5 及以前核对对应 Mono app0 或[三色原厂 factory](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)。V2.6 起两板工具均要求 `ct_16m_ota4m_v1` 与 app0，拒绝未知或不匹配的布局。仅写 0x10000 的应用，不覆盖引导、分区、NVS 或其他分区。若 Windows 在 1200 bps 复位时中断 I/O，先检查私有日志和同一设备的重枚举结果。仅在确认尚未写入且身份一致时，才可从已核实的下载端口继续。写入失败不自动重试。V2.5 及以前按 3 MiB 评估编译预算，V2.6 起按 4 MiB。
 - X5 仅限已绑定的 Mono，使用 Flash -Board Mono。以下为 X5 操作顺序。
 
 1. 日常开发使用 Doctor、Test 或 Replay、Build。查看设备用 Status。看到 login、bash、top、vi 等前台进程时保留现有工作。让使用者保存文件并退出登录后再进行已授权的升级。

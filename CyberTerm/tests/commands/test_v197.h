@@ -9,7 +9,7 @@ static bool testV197(const string &name){
   auto pwd=[&](){return string(sh("pwd").message);};
   if(name=="vfs.paths"){
     run("shell");
-    CHECK(pwd()=="/");
+    CHECK(pwd()=="/home" && sh("cd /").ok());
     CHECK(sh("ls").ok() && shellScreenText().find("connections/")!=string::npos &&
           shellScreenText().find("proc/")!=string::npos);
     CHECK(sh("cd ..").ok() && pwd()=="/");

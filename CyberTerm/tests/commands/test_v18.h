@@ -46,7 +46,7 @@ static bool testV18(const std::string &name) {
     saveAccount("box2", "u2");
     if (name == "b") {
       auto r0 = execCommand("b");
-      CHECK(r0.ok() && r0.message && strstr(r0.message, "No active SSH"));
+      CHECK(r0.ok() && page==Sessions);
     } else {
       run("ps", Status::Denied);
       run("shell");
@@ -93,12 +93,13 @@ static bool testV18(const std::string &name) {
     saveAccount("box1", "u1");
     saveAccount("box2", "u2");
     saveAccount("box3", "u3");
-    run(name, Status::Failed);
+    run(name, name=="b#"?Status::Failed:Status::Ok);
     int s1 = openFakeSsh("box1");
     int s2 = openFakeSsh("box2");
     int s3 = openFakeSsh("box3");
     CHECK(fgSlot == s3 && prevSlot == s2);
     if (name == "bn") {
+      run("bn");CHECK(page==Home);
       run("bn");
       CHECK(page == Shell && fgSlot == s1);
       run("bn");
@@ -154,6 +155,7 @@ static bool testV18(const std::string &name) {
     run("ssh s5", Status::Busy);
     // Cycle through all 4 without re-login.
     int startsBefore = Remote::starts;
+    run("bn"); CHECK(page==Home);
     run("bn"); CHECK(fgSlot == 0 && strstr(sshBarLabel(), "SSH1/4") != nullptr);
     run("bn"); CHECK(fgSlot == 1 && strstr(sshBarLabel(), "SSH2/4") != nullptr);
     run("bp"); CHECK(fgSlot == 0);

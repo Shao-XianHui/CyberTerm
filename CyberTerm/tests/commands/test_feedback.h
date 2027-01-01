@@ -20,7 +20,7 @@ static bool testFeedback(const string &name){
     CHECK(start!=string::npos);
     return out.substr(start+2);
   };
-  const string ct="/> ",sd="/mnt/sd> ",connections="~> ";
+  const string ct="~> ",sd="/mnt/sd> ",connections="/connections> ";
   if(name=="feedback.machine" || name=="feedback.human"){
     bool api=name=="feedback.machine";
     CHECK(setPcMode(true,api?PcOutput::Protocol:PcOutput::Human));
@@ -38,7 +38,7 @@ static bool testFeedback(const string &name){
     check("cd /mnt/sd",ok+sd);
     string versionOut=send("version\r");human(versionOut);
     CHECK(versionOut.find(CT_VERSION)!=string::npos && versionOut.find(sd)!=string::npos);
-    check("cd /",ok+ct);
+    check("cd ~",ok+ct);
     check("exit",ok);
     CHECK(page==Home);
     check(":sound off",ok);
@@ -50,14 +50,14 @@ static bool testFeedback(const string &name){
     check(":shell",ct+ok);
     check("cd /connections",ok+connections);
     check("mkdir work",ok+connections);
-    check("cd work",ok+"~/work> ");
-    check("touch draft",ok+"~/work> ");
-    check("cp draft clone",ok+"~/work> ");
-    check("mv clone spare",ok+"~/work> ");
+    check("cd work",ok+".../work> ");
+    check("touch draft",ok+".../work> ");
+    check("cp draft clone",ok+".../work> ");
+    check("mv clone spare",ok+".../work> ");
     check("rm spare",api?"Check item on device. y deletes, Esc cancels.\r\n":
                          string(CT_TEXT(ConfirmDeleteOnDevice))+"\r\n");
-    CHECK(send("y")==ok+"~/work> ");
-    check("cd /",ok+ct);
+    CHECK(send("y")==ok+".../work> ");
+    check("cd ~",ok+ct);
     check("cd /mnt/sd",ok+sd);
     check("touch text",ok+sd);
     check("ed text","ed> ");
@@ -78,7 +78,7 @@ static bool testFeedback(const string &name){
     CHECK(send("n")==string(CT_TEXT(Cancelled))+"\r\n"+sd);
     send("rm new\r");CHECK(send("y")==ok+sd);
     CHECK(send("cat missing\r").find("ERR: ")!=string::npos);
-    check("cd /",ok+ct);
+    check("cd ~",ok+ct);
     check("touch /connections/literal",ok+ct);
     CHECK(send("cat /connections/literal\r").find("CT-CONNECTION 1")!=string::npos);
     S::simPut("cyberterm/literal","OK\nPENDING\n");
@@ -87,7 +87,7 @@ static bool testFeedback(const string &name){
     string data;
     for(int i=0;i<5;++i){poll();data+=drainPc();}
     CHECK(data=="OK\r\nPENDING\r\n"+ok+sd);
-    check("cd /",ok+ct);
+    check("cd ~",ok+ct);
     if(!api){
       check("cd /mnt/sd",sd);
       for(int i=0;i<70;++i)S::sim().files["listing"+std::to_string(i)]="";
@@ -96,7 +96,7 @@ static bool testFeedback(const string &name){
       string error=result("ls");
       CHECK(error.find("ERR: ")==0 && error.find("/mnt> ")!=string::npos);
       S::sim().inserted=true;
-      check("cd /",ct);
+      check("cd ~",ct);
       check("clear","\x1b[2J\x1b[H"+ct);
       check("cls","\x1b[2J\x1b[H"+ct);
       // Vi commands like q/quit/q!/shell are strictly rejected in Shell.
@@ -134,7 +134,7 @@ static bool testFeedback(const string &name){
     viText("mkdir work\rcd work\rtouch demo\rcp demo next\rmv next copy\r");
     string text=shellScreenText();
     CHECK(text.find("OK")==string::npos && text.find("ERR:")==string::npos);
-    CHECK(text.find("~/work> ~/work>")==string::npos);
+    CHECK(text.find(".../work> .../work>")==string::npos);
     viText("exit\r");CHECK(page==Home && !pcMode());
     return true;
   }
@@ -160,16 +160,16 @@ static bool testFeedback(const string &name){
     string args,expected=ct,part;
     Page target=LocalShellPage;
     if(cmd=="mkdir" || cmd=="touch")args=" /connections/work";
-    else if(cmd=="cd"){CHECK(result("mkdir /connections/work")==ct);args=" /connections/work";expected="~/work> ";}
+    else if(cmd=="cd"){CHECK(result("mkdir /connections/work")==ct);args=" /connections/work";expected=".../work> ";}
     else if(cmd=="mv" || cmd=="cp")args=" /connections/prod /connections/lab";
     else if(cmd=="hostname")args=" Lab";
-    else if(cmd=="pwd")expected="/\r\n"+ct;
+    else if(cmd=="pwd")expected="/home\r\n"+ct;
     else if(cmd=="man")part="man <";
     else if(cmd=="version")part=CT_VERSION;
     else if(cmd=="uname")expected="CyberTerm\r\n"+ct;
     else if(cmd=="help")part=CT_TEXT(ClearExitCtrlCShiftPgup);
     else if(cmd=="info")part="ESP32-S3";
-    else if(cmd=="ls" || cmd=="ll")part="connections/";
+    else if(cmd=="ls" || cmd=="ll")part="note";
     else if(cmd=="cat"){args=" /connections/prod";part="CT-CONNECTION 1";}
     else if(cmd=="tree"){args=" /connections";part="prod";}
     else if(cmd=="less"){args=" /connections/prod";part="CT-CONNECTION 1";}
@@ -295,8 +295,9 @@ static bool testFeedback(const string &name){
     args=" test.ctbak";target=cmd=="save"?BackupSavePage:BackupLoadPage;
     part=CT_TEXT(EnterBackupPassphraseOnDevice);
   }else if(cmd=="reboot"){target=RebootConfirm;part=CT_TEXT(ConfirmOnDevice);}
-  else if(cmd=="b"){target=Home;part=CT_TEXT(NoActiveSshSessions);}
-  else if(cmd=="bn" || cmd=="bp" || cmd=="b#"){target=Shell;}
+  else if(cmd=="b"){target=Sessions;}
+  else if(cmd=="bp")target=Shell;
+  else if(cmd=="bn" || cmd=="b#"){target=LocalShellPage;part=ct;}
   else CHECK(false);
 
   string out=cmd=="lock"?send(":lock\r"):result(":"+cmd+args);

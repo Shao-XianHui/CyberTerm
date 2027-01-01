@@ -10,7 +10,7 @@ static bool testObjects(const string &name){
   (void)browseSd;
   if(name=="cd" || name=="pwd"){
     run("shell");
-    CHECK(!strcmp(sh("pwd").message,"/"));CHECK(sh("cd /connections").ok());
+    CHECK(!strcmp(sh("pwd").message,"/home"));CHECK(sh("cd /connections").ok());
     CHECK(sh("mkdir work").ok() && sh("cd WORK").status==Status::Failed && sh("cd work").ok());
     CHECK(!strcmp(sh("pwd").message,"/connections/work"));
     CHECK(sh("cd missing").status==Status::Failed && ctDir==1);
@@ -76,7 +76,7 @@ static bool testObjects(const string &name){
   }else if(name=="objects.sessions"){
     onlineWifi();saveAccount("a","a");saveAccount("b","b");
     openFakeSsh("a");openFakeSsh("b");key(69,0,0);run("b");CHECK(page==Sessions);
-    viText("2G50%\r");CHECK(page==Shell && fgSlot==0);
+    viText("2G50%gg\r");CHECK(page==Shell && fgSlot==0);
   }else if(name=="objects.safety"){
     sdSetupHome();saveAccount("1");run("shell");CHECK(sh("cd /connections").ok());
     CHECK(sh("rm 1").status==Status::Invalid);
@@ -136,7 +136,7 @@ static bool testObjects(const string &name){
   }else if(name=="objects.pc"){
     CHECK(setPcMode(true));SerialKeys sk;
     feedPc(sk,":shell\rcd /connections\rmkdir team\rcd team\rpwd\r");
-    CHECK(page==LocalShellPage && ctDir==1 && drainPc().find("~/team> ")!=string::npos);
+    CHECK(page==LocalShellPage && ctDir==1 && drainPc().find(".../team> ")!=string::npos);
     feedPc(sk,"exit\r:accounts\r10dd");
     CHECK(page==Accounts && T::groups()==1);
     feedPc(sk,"dd");CHECK(page==Forget);

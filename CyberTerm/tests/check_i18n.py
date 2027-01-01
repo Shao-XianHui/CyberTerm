@@ -26,6 +26,10 @@ def glyphs():
 
 def main():
     ids, chars = set(), set()
+    # Tutor.h reserves 368 px for labels and footer. TextRenderer uses 8/16 px.
+    tutor = (MESSAGES.parents[2] / "Tutor.h").read_text(encoding="utf8")
+    fixed = set(re.findall(r"(?:drawLabel\(g,[^;]*?|help\s*=\s*)CT_TEXT\((\w+)\)", tutor))
+    assert {"TutorIntroKeys", "TutorExitKeys", "TutorDomains", "TutorTerminalInput"} <= fixed
     fmt = re.compile(r"%[-.0-9*]*[csdu%]")
     for line in MESSAGES.read_text(encoding="utf8").splitlines():
         if not line.startswith("CT_STRING("):
@@ -34,9 +38,14 @@ def main():
         en, zh = ast.literal_eval(pair.strip())
         assert en and zh and key not in ids, key
         assert fmt.findall(en) == fmt.findall(zh), key
+        if key in fixed:
+            for text in (en, zh):
+                width = sum(8 if c.isascii() else 16 for c in text)
+                assert width <= 368, f"{key}: {width}px exceeds tutor label width"
         ids.add(key)
         chars.update(c for c in zh if ord(c) > 127)
-    assert len(ids) > 0
+    assert fixed <= ids, fixed - ids
+    print(f"PASS {len(fixed)} bilingual tutor labels and footers")
     registry = (MESSAGES.parent.parent / "modules/Modules.h").read_text(encoding="utf8")
     manuals = re.findall(
         r'^\{"([^"]+)","[^"]*",CT::I18n::TextId::(\w+),([^,]+),[^\n]+\n "([^"]+)"\},$',

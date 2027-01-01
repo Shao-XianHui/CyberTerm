@@ -1,5 +1,7 @@
 # CyberTerm 版本演进记录（Changelog）
 
+> **V3.0 待测，未发布**　[实施记录](V3.0/README.md) · [实机待验清单](V3.0/V3.0-实机待验清单.md)。单窗口切换支持 B1～B8，Shell 的 `~` 改指 `/home`，旧连接分组请使用 `/connections/work`。外接设备仅有桌面夹具。两板仍待实测，正式下载保持 V2.7。
+
 > **[V2.7（当前版本）](V2.7详细设计.md)**　完成 V2.6 双板统一 4 MiB OTA Flash 分区架构（`ct_16m_ota4m_v1`）合入，并落地 UX-01 ~ UX-07 使用体验精炼：精简 Shell 提示符（取消 `ct:`、路径 ≤ 14 列 / 总计 ≤ 16 列）并与 50 列多行自动换行跨行编辑统一设计；改进错误命令历史记录（已知安全命令失败也入史，未知命令仅本次会话内存回忆且锁屏清除）；新增 Local Shell 专属 `ll`（等价 `ls -l`）；优化 SCP 目录目标（`.` 与末尾 `/`）、SSH 别名补全与速度/ETA 进度显示；统一命令、`/connections`、`/mnt/sd`（FAT32 精确匹配 + 两步安全仅改大小写重命名）及 Tab 补全的大小写敏感语义；同步 `100 MiB` 等帮助/手册/文档并加入 `check_i18n.py` 防漂移门禁。已完成 Mono/4.2C 双板 880/880 离线回归、真实 SSH/SFTP 回环及双板统一分区实机验收，成对发布至[资源表](../build/README.md)。
 
 > **[V2.5](#v252026-12-30--x5-双板-local-tty-兼容与-tinyusb-串口稳定性修复)**　修复 V2.4 切换 TinyUSB CDC+MSC 后 X5 直连 Local TTY 失效与误触发问题：X5 端 `udev`/`systemd` 改为按 Espressif `303a:1001` `ttyACM*` 通用匹配（同时兼容任意黑白屏 Mono 与三色屏 4.2C、保留 V2.4 USB MSC 交换盘且不放开 X5 烧录绑定）；固件侧取消空闲首页自动切入 PC 键盘模式（改为仅长按板载 `KEY` 1 秒手动进入），避免 X5 `agetty` 登录提示被误解析为 UI 快捷键；同步修复 `Console.cpp` 在 TinyUSB 64 字节 TX 缓冲下 `transmit()` 大于 64 字节时的发送死锁。

@@ -32,7 +32,7 @@ $variants=@(
     @{Name='none';     Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=0')},
     @{Name='scp';      Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=1')},
     @{Name='all';      Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=1')},
-    @{Name='sensor';   Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_TEST_ENV')}
+    @{Name='sensor';   Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_TEST_ENV','-DCT_DEVICE_FIXTURE')}
 )
 $featSources=@("$tests/commands/runner.cpp","$src/Launcher.cpp","$src/src/modules/Builtins.cpp","$src/src/services/Ping.cpp","$src/src/services/Scp.cpp","$src/src/services/Storage.cpp")
 foreach($v in $variants){

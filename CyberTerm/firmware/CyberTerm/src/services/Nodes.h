@@ -1,5 +1,6 @@
 #pragma once
 #include "Vfs.h"
+#include "SharedWire.h"
 #include "../config/Board.h"
 #include "../../Version.h"
 #ifdef ARDUINO_ARCH_ESP32
@@ -23,8 +24,10 @@ inline uint8_t sample[6]{};
 inline Status sensorStatus=Status::Failed;
 #endif
 inline Status measure(bool temp,int &tenths){
+  SharedWire::Guard guard;
+  if(!guard)return Status::Busy;
 #ifdef ARDUINO_ARCH_ESP32
-  if(!Wire.begin(Board::sda,Board::scl,Board::wireHz))return Status::Failed;
+  if(!guard.begin())return Status::Failed;
   auto send=[](uint16_t op){
     Wire.beginTransmission(0x70);
     Wire.write(uint8_t(op>>8));Wire.write(uint8_t(op));

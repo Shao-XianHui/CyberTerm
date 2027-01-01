@@ -34,12 +34,12 @@ static bool testV15(const std::string &name) {
     run("ssh lab", Status::Pending);
     CHECK(page == Connecting);
   } else if (name == "sd.autohome") {
-    // Blank formatted SD card auto-initializes /cyberterm/ on first mount.
+    // A blank card stays blank on mount.
     CT::Storage::sim().inserted = true;
-    CT::Storage::sim().hasHome = false;
+    CT::Storage::sim().dirs.clear();
     run("shell");
     CHECK(execShellLine("cd /mnt/sd").ok() && execShellLine("ls").ok());
-    CHECK(shellScreenText().find("cyberterm/") != std::string::npos);
+    CHECK(!CT::Storage::sim().dirs.count("cyberterm"));
   } else if (name == "sd.ioerror") {
     CT::Storage::sim().inserted = true;
     CT::Storage::simPut("notes/keys.txt", "line1\nline2\n");
@@ -91,7 +91,7 @@ static bool testV15(const std::string &name) {
     CT::Storage::sim().inserted = true;
     run("shell");
     CHECK(execShellLine("touch").status == Status::Invalid);
-    CHECK(execShellLine("touch missing/child").status == Status::Invalid);
+    CHECK(execShellLine("touch missing/child").status==Status::Failed && !CT::Storage::sim().files.count("cyberterm/missing/child"));
     CHECK(execShellLine("cd /mnt/sd").ok());
     CHECK(execShellLine("mkdir /mnt/sd/cyberterm/notes").ok());
     CHECK(execShellLine("touch /mnt/sd/hello.txt").ok());

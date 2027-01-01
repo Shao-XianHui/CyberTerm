@@ -430,7 +430,7 @@ static bool testV195(const string &name){
     CHECK(page==HistoryConfirm && out.find(CT_TEXT(ConfirmOnDevice))!=string::npos && out.find("CONFIRM")==string::npos);
     feedPc(keys,"y");out=drainPc();
     // Shell history cleared while Vi history remains intact!
-    CHECK(page==LocalShellPage && out=="/> " && H::count(H::Mode::Shell)==0 && H::count(H::Mode::Vi)==5);
+    CHECK(page==LocalShellPage && out=="~> " && H::count(H::Mode::Shell)==0 && H::count(H::Mode::Vi)==5);
     feedPc(keys,"exit\r");drainPc();
     // Now clear Vi history too -> SD file removed!
     feedPc(keys,":history -c\r");drainPc();
@@ -454,9 +454,9 @@ static bool testV195(const string &name){
     CHECK(!S::isMounted() && H::bufferBytes()<=16*1024);
     run("shell");
     // Consecutive dedup & non-consecutive kept, leading/trailing spaces trimmed.
-    CHECK(sh("  pwd  ").ok() && sh("pwd").ok() && sh("ls").ok() && sh("pwd").ok());
+    CHECK(sh("  pwd  ").ok() && sh("pwd").ok() && sh("ls /").ok() && sh("pwd").ok());
     CHECK(H::count(H::Mode::Shell)==3 && !strcmp(H::at(H::Mode::Shell,0),"pwd") &&
-          !strcmp(H::at(H::Mode::Shell,1),"ls") && !strcmp(H::at(H::Mode::Shell,2),"pwd"));
+          !strcmp(H::at(H::Mode::Shell,1),"ls /") && !strcmp(H::at(H::Mode::Shell,2),"pwd"));
     // >128B command still executes normally (up to CommandLimit), never truncated into history.
     string longCmd="hostname"+string(120,' ')+"LabA";
     CHECK(longCmd.size()>H::MaxLine && sh(longCmd.c_str()).ok() && H::count(H::Mode::Shell)==3);
@@ -566,7 +566,7 @@ static bool testV195(const string &name){
     string cardA=S::sim().files["cyberterm/.history"];
     // 2. Card A has an uncommitted command; swap to Card B -> Card A's pending does NOT leak to Card B.
     run("version");page=Home;
-    S::unmount();S::sim().serial=20;S::sim().files.clear();S::sim().dirs.clear();
+    S::unmount();S::sim().serial=20;S::sim().files.clear();S::sim().dirs.clear();S::simMkdir("cyberterm");
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(!S::sim().files.count("cyberterm/.history"));
     run("home");page=Home;
@@ -590,7 +590,7 @@ static bool testV195(const string &name){
     fakeTime+=H::RetryDelay;poll();
     CHECK(H::count()==0 && S::sim().files["cyberterm/.history"]==cardA);
     // 5. Inserting a fresh empty card after offline clear allows normal saving again.
-    S::unmount();S::sim().serial=30;S::sim().files.clear();S::sim().dirs.clear();
+    S::unmount();S::sim().serial=30;S::sim().files.clear();S::sim().dirs.clear();S::simMkdir("cyberterm");
     run("info");page=Home;
     fakeTime+=H::SaveDelay+H::RetryDelay;poll();
     CHECK(S::sim().files.count("cyberterm/.history"));

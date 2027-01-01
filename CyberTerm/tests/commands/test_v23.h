@@ -324,12 +324,12 @@ static bool testV23(const string &name){
     CHECK(S::sim().files["hum.txt"]=="50.0\n50.0\n");
     CHECK(sh("uname -a > /mnt/sd/sys.txt").ok() && S::sim().files["sys.txt"].find("CyberTerm")!=string::npos);
     CHECK(sh("ls /connections > /mnt/sd/list.txt").ok() && S::sim().files["list.txt"].find("lab")!=string::npos);
-    CHECK(sh("pwd>/mnt/sd/nospace.txt").ok() && S::sim().files["nospace.txt"]=="/\n");
+    CHECK(sh("pwd>/mnt/sd/nospace.txt").ok() && S::sim().files["nospace.txt"]=="/home\n");
     // T07: Overwrite confirmation for SD & Connections (cancel preserves, confirm replaces, tamper rejected).
     CHECK(sh("uname > /mnt/sd/nospace.txt").status==Status::Confirm);
     CHECK(sh("pwd").status==Status::Busy);
     key(17,0,'n'); // cancel
-    CHECK(sh("pwd").ok() && S::sim().files["nospace.txt"]=="/\n");
+    CHECK(sh("pwd").ok() && S::sim().files["nospace.txt"]=="/home\n");
     CHECK(sh("uname > /mnt/sd/nospace.txt").status==Status::Confirm);
     key(28,0,'y'); // confirm
     CHECK(sh("pwd").ok() && S::sim().files["nospace.txt"]=="CyberTerm\n");
@@ -422,6 +422,7 @@ static bool testV23(const string &name){
     key(69,0,0);run("bg");CHECK(page==LocalShellPage);
     CHECK(sh("ps > /mnt/sd/ps.txt").ok());
     CHECK(S::sim().files["ps.txt"].find("srv1")!=string::npos && S::sim().files["ps.txt"].find("srv2")!=string::npos);
+    CHECK(tab("fg 1")=="fg 1 " && tab("fg 5")=="fg 5" && tab("fg al")=="fg al");
     CHECK(tab("kill al")=="kill all ");
     CHECK(tab("kill 1")=="kill 1 ");
     // Active SSH blocks connection cp/redirect import.
@@ -737,7 +738,7 @@ static bool testV23(const string &name){
     feedPc(sk,"y");
     string pcDone=drainPc();
     CHECK(liveWorkspaces==0 && S::sim().files["pc_ov.txt"]=="CyberTerm\n");
-    CHECK(pcDone.find("/> ")!=string::npos);
+    CHECK(pcDone.find("~> ")!=string::npos);
 
     // less pager over PC human terminal exits cleanly on q.
     feedPc(sk,"less /connections/lab\r");

@@ -19,9 +19,9 @@ static bool testV27(const std::string &name) {
       return nl == std::string::npos ? out : out.substr(nl + 1);
     };
     run("shell");
-    CHECK(shellScreenText().find("/> ") != std::string::npos);
-    CHECK(cdPrompt("cd /connections") == "~> ");
-    CHECK(sh("mkdir lab").ok() && cdPrompt("cd lab") == "~/lab> ");
+    CHECK(shellScreenText().find("~> ") != std::string::npos);
+    CHECK(cdPrompt("cd /connections") == "/connections> ");
+    CHECK(sh("mkdir lab").ok() && cdPrompt("cd lab") == ".../lab> ");
     CHECK(cdPrompt("cd /proc") == "/proc> ");
     CHECK(cdPrompt("cd /mnt/sd") == "/mnt/sd> ");
     CHECK(sh("mkdir -p cyberterm/backup").ok() && cdPrompt("cd cyberterm/backup") == ".../backup> ");

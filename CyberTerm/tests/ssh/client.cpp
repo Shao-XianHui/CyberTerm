@@ -164,6 +164,15 @@ int main(int argc,char **argv){
   tap(14);tap(40);assert(WiFi.sleep);
   tap(40);assert(!WiFi.sleep);
   tap(41);tap(41);assert(page==Shell);
+  // Exercise the keyboard parser and real SSH transport, not direct sendKey().
+  pcType(":home\rcd -\r\x01\x05");
+  for(int i=0;i<500;i++){
+    poll();assert(page==Shell && !usb.pending());
+    if((shell().cell(0,0)&Terminal::Glyph)=='R')break;
+    Sleep(10);
+  }
+  assert((shell().cell(0,0)&Terminal::Glyph)=='R');
+  puts("PASS raw SSH :home, cd -, Ctrl+A/E");
   pcType("\x1b[24~:q\ry");waitFor(Notice);
   assert(WiFi.sleep && !shared);
 
@@ -546,15 +555,57 @@ int main(int argc,char **argv){
     strlcpy(acc.finger, argv[2], sizeof acc.finger);
     acc.port = unsigned(atoi(argv[1]));
     assert(Profiles::ssh.put(-1, acc));
+    WiFi.on=true;Net::set(Net::Online);
+    auto until=[](auto ready){
+      for(int i=0;i<800 && !ready();++i){poll();Sleep(10);}
+      assert(ready());
+    };
+    auto startLoop=[&](int mark){
+      assert(execCommand("ssh loop").status==CT::Status::Pending);
+      waitFor(Shell);
+      until([&]{return shell().inAltScreen() && (shell().cell(0,0)&Terminal::Glyph)==unsigned('0'+mark);});
+    };
+    assert(execCommand("shell").ok());typeText("pwd");tap(80);
+    tap(69);assert(execCommand("home").ok());
+    for(int i=1;i<=4;i++){
+      startLoop(i);
+      if(i<4)tap(69);
+    }
+    for(int i=1;i<=4;i++){
+      tap(69);
+      char command[]="b 1";command[2]='0'+i;
+      assert(execCommand(command).ok() && page==Shell && fgSlot==i-1);
+      assert(shell().inAltScreen() && (shell().cell(0,0)&Terminal::Glyph)==unsigned('0'+i));
+      key(0,0,'0'+i);
+      if(i<4)until([&]{return (shell().cell(0,1)&Terminal::Glyph)=='!';});
+    }
+    tap(69);assert(execCommand("b 6").ok());
+    assert(!strcmp(shellField.text,"pwd") && shellField.pos==2);
+    assert(execShellLine("kill all").status==CT::Status::Confirm);
+    until([]{return sshSlots[3].sess.isIdle();});
+    assert(page==LocalShellPage && sshSlots[0].sess.isLive());
+    for(int i=0;i<3;i++)assert(sshSlots[i].sess.isLive());
+    tap(69);startLoop(5);key(0,0,'5');
+    until([&]{return (shell().cell(0,1)&Terminal::Glyph)=='!';});
+    tap(69);assert(execCommand("b 6").ok());tap(6,1);
+    assert(execShellLine("kill 1").status==CT::Status::Confirm);tap(41);
+    assert(sshSlots[0].sess.isLive() && page==LocalShellPage);
+    assert(execShellLine("kill all").status==CT::Status::Confirm);tap(28);
+    until([]{for(auto &s:sshSlots)if(!s.sess.isIdle() || s.term)return false;return true;});
+    puts("PASS M3 four SSH alternate screens, DSR, isolated keys, cancellation and reuse");
     CT::Storage::simReset();
     CT::Storage::sim().inserted = true;
     std::string big(9000, 'A');
-    CT::Storage::simPut("big.bin", big.c_str());
+    CT::Storage::simPut("cyberterm/big.bin", big.c_str());
     CT::Storage::simPut("empty.bin", "");
 
     // Real SFTP upload (9000 B multi-chunk)
     CT::Scp::Spec spec{};
-    assert(CT::Scp::parseArgs("big.bin loop:/up_big.bin", "/mnt/sd", spec).ok());
+    for(auto path:{"~/literal","./literal"}){
+      auto cmd=std::string("~/big.bin loop:")+path;
+      assert(CT::Scp::parseArgs(cmd.c_str(), "/home", spec).ok() && !strcmp(spec.remotePath,path));
+    }
+    assert(CT::Scp::parseArgs("~/big.bin loop:/up_big.bin", "/home", spec).ok());
     assert(CT::Scp::start(spec, false, true, 0, 200000, 65536).status == CT::Status::Pending);
     CT::Scp::Summary sum{};
     for (int i = 0; i < 500 && !CT::Scp::finish(sum); ++i) Sleep(10);
@@ -606,8 +657,8 @@ int main(int argc,char **argv){
       assert(!files.count("reject"));
     }
     assert(transfer("loop:/unknown unknown")==X::Outcome::Ok && files.at("unknown")=="sample");
-    assert(transfer("big.bin loop:/changed")==X::Outcome::NeedOverwrite);
-    assert(transfer("big.bin loop:/changed",true)==X::Outcome::Failed);
+    assert(transfer("~/big.bin loop:/changed")==X::Outcome::NeedOverwrite);
+    assert(transfer("~/big.bin loop:/changed",true)==X::Outcome::Failed);
     for(auto &f:files)assert(f.first.find(".ctscp.")==std::string::npos);
     puts("PASS V1.9.5 real SFTP boundaries, unknown size, DATA, EOF, CLOSE and stale target");
   }

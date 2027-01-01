@@ -1,6 +1,6 @@
 # 从克隆到第一次贡献
 
-当前正式发布固件为 [V2.1 Mono 与 4.2C](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
+当前正式发布固件为 [V2.7 Mono 与 4.2C](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
 
 ## 1. 获取代码
 
@@ -35,7 +35,7 @@ V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/con
 
 ## 3. 选择发布镜像与恢复旧版
 
-从[资源表](build/README.md)按板型下载正式版并核对 SHA-256。Mono 使用 app0，4.2C 使用原厂 factory。请按[工具说明](CyberTerm/tools/README.md)核验身份、分区和启动条件。维护者使用原始构建配套文件验证归档，单独下载的 BIN 缺少这些文件。
+从[资源表](build/README.md)按板型下载正式版并核对 SHA-256。V2.6 起工具要求两板使用统一布局。4.2C 原厂 factory 只适用于此前的对应历史版，AGENTS 与工具的冲突未解决前暂停写板。请按[工具说明](CyberTerm/tools/README.md)核验身份、分区和启动条件。维护者使用原始构建配套文件验证归档，单独下载的 BIN 缺少这些文件。
 
 ### 仅供历史黑白版回退（会覆盖当前应用）
 
@@ -76,7 +76,7 @@ Get-FileHash $table
 
 确认写入校验通过，复位后应出现 CyberTerm 启动画面。没有蓝牙键盘时参考 [PuTTY 笔记本键盘模式](docs/独立联网终端.md#笔记本键盘模式)，在首页按住 KEY 1–3 秒松开进入 `PC keys / COM`，F12 → 2 配网，首页 2 进入 SSH。回退旧版时注意 V1.9.5 草稿/带点别名降级限制，重新核对板型、端口和分区后重复本节。保留 NVS 意味着原配置仍可能存在。
 
-上述历史应用流程只适用于黑白板。V2.1 两板开发须单独授权并先[核实并私下登记设备身份](CyberTerm/tools/README.md)。直连用 FlashDirect 显式指定板型与端口。Mono 核验 app0，4.2C 核验 factory。均只写应用。`cyberterm.ps1 Flash -Board Mono` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
+上述历史应用流程只适用于黑白板。自 V2.1 起两板开发须单独授权并先[核实并私下登记设备身份](CyberTerm/tools/README.md)。直连用 FlashDirect 显式指定板型与端口。按版本复核启动布局。均只写应用。`cyberterm.ps1 Flash -Board Mono` 走原开发环境的 X5，绑定特定 USB 序列号和主机信任记录，其他板卡不能直接复用。勿用通用示例的 Flash 或串口监视器操作正式登录端口。
 
 ## 4. 修改、测试和提交
 

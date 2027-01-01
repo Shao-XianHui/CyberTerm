@@ -111,7 +111,9 @@ def main():
             cases = [*cases, "vfs.paths", "vfs.nodes", "vfs.tab", "vfs.lock", "feedback.local", "feedback.human", "feedback.machine", "ed.copylogin", "alias.dots",
                      "ssh.temporary", "ssh.port", "ssh.pinned", "ssh.tempkey",
                      *(f"feedback.{lang}.{cmd}" for lang in ("en", "zh") for cmd in audited)]
-        for name in cases:
+        device_cases = (["m4.discovery", "m4.gpio", "m4.serial", "m4.bus", "m4.protocol", "m4.resources"]
+                        if variant == "sensor" else ["m4.closed"])
+        for name in [*cases, *device_cases, "v30.core", "v30.window", "v30.route", "v30.home", "v30.review"]:
             if selected and name != selected and not name.startswith(selected + "."):
                 continue
             count += 1

@@ -33,6 +33,9 @@ Error ensureMounted();
 void unmount();
 bool isMounted();
 uint32_t cardSerial(); // Zero when detached. Never used as an authentication token.
+inline bool sameMedium(uint32_t expectedGeneration,uint32_t expectedSerial){
+  return generation==expectedGeneration && cardSerial()==expectedSerial;
+}
 
 struct SpaceInfo {
   uint64_t total = 0;
@@ -81,7 +84,6 @@ Error resolveReadPath(const char *input, char *out, size_t outLen);
 struct SimState {
   uint32_t serial=1;
   bool inserted = false;
-  bool hasHome = true;
   bool ioError = false;
   bool shortRead=false, diskFull=false, failCommit=false, failRollback=false, failCleanup=false;
   bool failTempCleanup=false;
@@ -89,7 +91,7 @@ struct SimState {
   uint64_t totalBytes = 64ULL * 1024 * 1024;
   uint64_t freeBytes = 0; // 0 = derive from totalBytes minus simulated file sizes
   std::map<std::string, std::string> files;
-  std::set<std::string> dirs;
+  std::set<std::string> dirs{"cyberterm"};
 };
 SimState &sim();
 void simReset();
