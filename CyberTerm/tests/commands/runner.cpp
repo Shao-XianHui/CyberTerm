@@ -112,10 +112,13 @@ int main(int argc,char **argv){
     if(name=="boot.pin")CHECK(Profiles::savePin("4821"));
     draw(&panel);
 #if CT_RLCD_42C
-    CHECK(panel.text.find(">CyberTerm")!=string::npos);
+    CHECK(panel.text.find('>')==string::npos);
+    CHECK(panel.text.find("CyberTerm")!=string::npos);
     for(int x=0;x<400;x++)for(int y=0;y<300;y++){
       bool red=CT::ST7306::ink->bits[x/8*304+299-y] & (1u<<(x%8));
-      CHECK(red==((x>=195 && x<205 && y>=102 && y<104) ||
+      int distance=y<93 ? 93-y : y-93;
+      bool chevron=distance<=6 && x+distance>=192 && x+distance<=194;
+      CHECK(red==(chevron || (x>=195 && x<205 && y>=102 && y<104) ||
                   (x>=141 && x<259 && y==192)));
     }
     CT::Display::clear(&panel);

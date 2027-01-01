@@ -34,15 +34,17 @@ inline void accent(int x,int y,int w,int h,bool on=true){
 inline void accent(int,int,int,int,bool=true){}
 #endif
 inline void splashPrompt(U8G2 *g){
-  g->setDrawColor(0);
-  g->setFont(u8g2_font_10x20_tf);
 #if CT_RLCD_42C
-  // Keep the cursor as solid ink: the red mask cannot recolor white cutouts.
-  g->drawStr(185,100,">");
-  g->setDrawColor(1);
-  g->drawBox(195,102,10,2);
+  // The icon is already solid ink. Tint only the strokes of >_ so the
+  // surrounding box stays black and no white glyph cuts through the ink.
+  for(int row=0;row<13;++row){
+    int dx=row<=6 ? row : 12-row;
+    accent(186+dx,87+row,3,1);
+  }
   accent(195,102,10,2);
 #else
+  g->setDrawColor(0);
+  g->setFont(u8g2_font_10x20_tf);
   g->drawStr(185,100,">_");
   g->setDrawColor(1);
 #endif
