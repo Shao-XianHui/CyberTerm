@@ -20,7 +20,7 @@
   <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm 实际使用场景" width="800">
 </p>
 
-> **当前[正式版](build/README.md)为 V2.7。** 在 [V3.0 开发分支](docs/V3.0/README.md)中，按 F12 后用 `:b` 列出 Buffer，用 `:b#` 或 `:b #` 返回。Shell 的 `~` 现指向逻辑目录 `/home`，文件存于 SD 卡。访问原连接分组请用 `/connections/work`。外接 GPIO、UART 和 I²C 节点仅供离线测试。
+> **[V3.0 正式版](build/README.md)**　按 F12 后用 `:b` 列出 B1～B8，用 `:b#` 返回。Shell 的 `~` 现指向 SD 上的逻辑目录 `/home`，原连接分组请用 `/connections/work`。外接 GPIO、UART 和 I²C 仅供离线测试。
 
 ## 硬件平台
 
@@ -54,7 +54,7 @@ CyberTerm 支持微雪科技的两款 ESP32-S3 显示设备。
 - USB CDC 连接
 - Wi-Fi 网络连接
 
-三色屏硬件具备触控能力，但目前尚未实现触控交互。键盘仍然是主要操作方式。
+两板首页每页 4 列 × 2 行。用 `Ctrl+f` / `Ctrl+b` 翻页，`Ctrl+d` / `Ctrl+u` 翻半页。4.2C 还支持点按菜单、首页左右滑动翻页和子菜单右滑返回。
 
 ### 一套源码，两种专用构建
 
@@ -128,7 +128,7 @@ CyberTerm 的许多设计取舍来自真实的开发与使用过程。历史上�
 
 ## 版本与项目状态
 
-[V3.0 开发分支](docs/V3.0/README.md)的测试固件标识为 V3.0，正式版仍为 V2.7，请同时核对构建提交。正式下载、分板资源与 SHA-256 以[发布表](build/README.md)为准。两板均待[实机验证](docs/V3.0/V3.0-实机待验清单.md)。
+V3.0 固件下载 · [Mono](build/CyberTerm-V3.0-Mono.bin) · [4.2C](build/CyberTerm-V3.0-4.2C.bin) · [SHA-256](build/README.md) · [验收记录](docs/V3.0/V3.0-M6-候选与综合验收记录.md)
 
 项目文档：
 

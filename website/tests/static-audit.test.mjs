@@ -33,7 +33,13 @@ test("Built dist/ HTML/CSS/JS contain zero external CDN, font, script, or upload
 
   assert.doesNotMatch(css, /https?:\/\//i);
 
+  const releaseLinks = [
+    "https://github.com/Shao-XianHui/CyberTerm/raw/V3.0/build/CyberTerm-V3.0-Mono.bin",
+    "https://github.com/Shao-XianHui/CyberTerm/raw/V3.0/build/CyberTerm-V3.0-4.2C.bin",
+    "https://github.com/Shao-XianHui/CyberTerm/blob/V3.0/build/README.md",
+  ];
   const allowedHtmlUrls = new Set([
+    ...releaseLinks,
     "https://github.com/Shao-XianHui/CyberTerm",
     "https://vimer.top/",
     "https://vimer.top/en/",
@@ -41,6 +47,9 @@ test("Built dist/ HTML/CSS/JS contain zero external CDN, font, script, or upload
 
   for (const h of htmlFiles) {
     const html = readDistUtf8(h);
+    for (const link of releaseLinks) {
+      assert.ok(html.includes(`href="${link}"`), `${h} missing release link ${link}`);
+    }
     // Block any external script, stylesheet, icon, img, or iframe (canonical/alternate SEO links are metadata only)
     assert.doesNotMatch(html, /<(script|img|iframe)[^>]+src\s*=\s*["']https?:/i, `${h} has external media/script`);
     assert.doesNotMatch(html, /<link[^>]+rel\s*=\s*["'](stylesheet|icon|preload|preconnect)["'][^>]+href\s*=\s*["']https?:/i, `${h} has external stylesheet/icon`);

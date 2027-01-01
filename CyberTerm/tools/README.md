@@ -2,7 +2,7 @@
 
 首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
 
-在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前为 V3.0 开发分支，测试固件标识为 V3.0，最新归档正式版为 V2.7）。Build 和 Plan 每次选一板，省略目标兼容 Mono。FlashDirect 需单独授权。自 [V2.6](../../docs/V2.6详细设计.md) 起两板统一检查 `ct_16m_ota4m_v1` 分区表和 `otadata` 的 `app0` 启动选择。不能用分区表代替板型身份核验。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前正式版为 V3.0）。Build 和 Plan 每次选一板，省略目标兼容 Mono。FlashDirect 需单独授权。自 [V2.6](../../docs/V2.6详细设计.md) 起两板统一检查 `ct_16m_ota4m_v1` 分区表和 `otadata` 的 `app0` 启动选择。不能用分区表代替板型身份核验。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
 
 | 命令 | 用途 | 操作范围 |
 |---|---|---|

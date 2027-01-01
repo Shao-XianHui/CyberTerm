@@ -1,6 +1,6 @@
 # 从克隆到第一次贡献
 
-当前正式发布固件为 [V2.7 Mono 与 4.2C](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
+当前正式发布固件为 [V3.0 Mono 与 4.2C](build/README.md)，架构与三层工程契约见 [系统架构与工程契约](docs/architecture/系统架构与工程契约.md)，模块扩展基础见 [V1.4 核心重构与测试指南](docs/history/releases/V1.4.md)。当前官方构建与测试工具仅支持 **Windows x64、PowerShell 7**（不宣称跨平台已支持）。编译和本机测试无需设备、X5、Arduino IDE、WSL 或作者的私有文件。
 
 ## 1. 获取代码
 

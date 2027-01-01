@@ -198,6 +198,22 @@ test("website accepts formal images and rejects staged candidates by default", a
     }
     assert.equal(result.ok, true, `${name} should pass validation: ${result.reason || ""}`);
     assert.equal(result.chipId, ESP32S3_CHIP_ID);
+    if (name.startsWith("CyberTerm-V3.0-")) {
+      const board = name.endsWith("-Mono.bin") ? "rlcd42-mono" : "rlcd42-tricolor";
+      assert.equal(result.ctfw1.commit, "300c0b79c0dfc1e3c514025674f8b02cb4239ba6");
+      assert.equal(result.release.board, board);
+      assert.equal(result.release.version, name.slice(10, -4));
+      for (const id of ["rlcd42-mono", "rlcd42-tricolor"]) {
+        const checked = await verifier.validateLocalImage(raw, name, BOARD_PROFILES[id]);
+        if (id !== board) {
+          assert.equal(checked.code, "BOARD_FIRMWARE_MISMATCH");
+          continue;
+        }
+        assert.equal(checked.ok, true);
+        assert.equal(verifier.verifyFirmwareLayoutCompatibility(checked, { layout: "legacy" }).code, "LAYOUT_MIGRATION_REQUIRED");
+        assert.equal(verifier.verifyFirmwareLayoutCompatibility(checked, { layout: "unified_v26" }).ok, true);
+      }
+    }
     assert.equal(result.size, raw.length);
     const nodeMd5 = crypto.createHash("md5").update(padTo4(raw)).digest("hex");
     assert.equal(result.md5, nodeMd5, `${name} local MD5 must match Node crypto`);

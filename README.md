@@ -20,7 +20,7 @@ CyberTerm is a tribute to the history of computing—to the pioneers, leaders, a
   <img src="TheHolyGrail/X4和CyberTerm.jpg" alt="CyberTerm in a real-world setup" width="800">
 </p>
 
-> **V2.7 is the current [release](build/README.md).** On the [V3.0 development branch](docs/V3.0/README.md), press F12 then `:b` to list buffers. Use `:b#` or `:b #` to return. Shell `~` now maps to `/home` on SD. Use `/connections/work` for a saved group. External GPIO, UART and I²C nodes are available only in offline tests.
+> **[V3.0 is available](build/README.md).** Press F12 then `:b` to list buffers B1–B8 and `:b#` to return. Shell `~` maps to `/home` on SD. Use `/connections/work` for saved connections. External GPIO, UART and I²C are offline test fixtures only.
 
 ## Hardware
 
@@ -54,7 +54,7 @@ CyberTerm supports two Waveshare ESP32-S3 display platforms.
 - USB CDC connectivity
 - Wi-Fi networking
 
-The three-color board has touch-capable hardware, but touch interaction is not currently implemented. Keyboard operation remains the primary interaction model.
+Both boards show eight icons per page in a 4 × 2 grid. Use `Ctrl+f` / `Ctrl+b` for full pages and `Ctrl+d` / `Ctrl+u` for half pages. On 4.2C, tap menu entries, swipe horizontally on Home to change pages, or swipe right in a submenu to go back.
 
 ### One codebase, dedicated builds
 
@@ -128,7 +128,7 @@ Many of CyberTerm's design decisions emerged from practical development and use.
 
 ## Version and project status
 
-The [V3.0 development branch](docs/V3.0/README.md) identifies its test firmware as V3.0. V2.7 remains the official release. Check the build commit together with the version. The [release table](build/README.md) lists official downloads, board-specific sizes and SHA-256 checksums. [Hardware verification](docs/V3.0/V3.0-实机待验清单.md) is pending on both boards.
+Download V3.0 · [Mono](build/CyberTerm-V3.0-Mono.bin) · [4.2C](build/CyberTerm-V3.0-4.2C.bin) · [SHA-256](build/README.md) · [Verification record](docs/V3.0/V3.0-M6-候选与综合验收记录.md)
 
 Useful project references:
 

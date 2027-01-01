@@ -27,9 +27,9 @@ Vi Mode 是设计语言，不是 Vim 兼容性承诺，也不是 Shell 的复制
 
 ## 对象组织与小屏策略
 
-V3.0 开发分支中，Local Shell 的 `~` 指向 `/home`，映射到 `/mnt/sd/cyberterm`。旧连接组使用 `/connections/work`。Vi 文件入口仍用真实路径。见[用户指南](../../../docs/独立联网终端.md)。
+V3.0中，Local Shell 的 `~` 指向 `/home`，映射到 `/mnt/sd/cyberterm`。旧连接组使用 `/connections/work`。Vi 文件入口仍用真实路径。见[用户指南](../../../docs/独立联网终端.md)。
 
-V2.2 在统一 VFS（`/`、`/connections`、`/mnt/sd`、`/dev`、`/proc`）之上实现 **Vi 与 Local Shell 严格入口分离**；V2.3 在此基础上完善语义组合与对象能力；V2.7 进一步精炼日常使用体验（提示符取消 `ct:` 前缀且路径 ≤ 14 列 / 总计 ≤ 16 列，长命令按 50 列自动换行与跨行编辑，新增 Shell 专属 `ll` 等价 `ls -l`，命令/连接树/FAT32 VFS 与 Tab 补全统一遵循大小写敏感语义，已知安全命令失败也入历史、未知命令仅本次会话内存回忆且锁屏清除，SCP 支持目录目标与 `.`）：Vi 保留设备 Buffer、Normal 按键与 `:命令`（精确优先、显式单字符别名、≥2 字符唯一前缀）；Local Shell 仅认精确命令名与显式 Shell 别名（如 `clear`/`cls`），取消自动前缀缩写、禁止前导 `:` 与 `q` 退出（退出用 `exit`），提供双端同步 4 分类 `help`、`man`/`less` 终端分页器、`ls [-la] [path]`、`ll [-a] [path]`、`cd [path|-|~]`（V3.0 开发分支空参和 `~` 均回 `/home`、`~/child` 对应 `/mnt/sd/cyberterm/child`、`-` 交换上一次目录，旧 SD 目录改用 `/mnt/sd/cyberterm`，失败明确报错不静默切换）、跨域 `cp`（同域连接保留完整口令与指纹，跨域使用 `CT-CONNECTION 1` 脱敏文本）、17 个纯数据命令的单尾部 `>`/`>>` 重定向（覆盖统一确认、禁止同路径截断）以及本机 PIN 修改 `passwd` 与 10 个查询/浏览命令（`tree`/`less`/`head`/`tail`/`df`/`free`/`uptime`/`date`/`sha256sum`/`ip`）。`ct`、`sd`、`sdrm` 在双模式均隐藏并封禁（提示迁移至 `cd /`、`cd /mnt/sd`、`rm /mnt/sd/路径`）。人工 Tab 按当前模式独立补全，机器协议拒绝 `man`、`passwd` 与重定向。脚本不能切换域或修改树，拒绝旧 `~` 且不继承 Shell 新命令。`ed` 与 `passwd` 独占输入且均不入历史。Vi 与 Local Shell 共享 100 条环形存储并按模式标签逻辑隔离（优先 PSRAM，SD 异步合批持久化为 `CTH2` 格式至 `/cyberterm/.history`，遇旧 `CTH1` 不猜测归属并重置，`history` 无参列当前模式历史，`history -c` 按当前模式确认清除）。命令表变动时对照工作区 docs/V1.9.5命令兼容矩阵.md。
+V2.2 在统一 VFS（`/`、`/connections`、`/mnt/sd`、`/dev`、`/proc`）之上实现 **Vi 与 Local Shell 严格入口分离**；V2.3 在此基础上完善语义组合与对象能力；V2.7 进一步精炼日常使用体验（提示符取消 `ct:` 前缀且路径 ≤ 14 列 / 总计 ≤ 16 列，长命令按 50 列自动换行与跨行编辑，新增 Shell 专属 `ll` 等价 `ls -l`，命令/连接树/FAT32 VFS 与 Tab 补全统一遵循大小写敏感语义，已知安全命令失败也入历史、未知命令仅本次会话内存回忆且锁屏清除，SCP 支持目录目标与 `.`）：Vi 保留设备 Buffer、Normal 按键与 `:命令`（精确优先、显式单字符别名、≥2 字符唯一前缀）；Local Shell 仅认精确命令名与显式 Shell 别名（如 `clear`/`cls`），取消自动前缀缩写、禁止前导 `:` 与 `q` 退出（退出用 `exit`），提供双端同步 4 分类 `help`、`man`/`less` 终端分页器、`ls [-la] [path]`、`ll [-a] [path]`、`cd [path|-|~]`（V3.0空参和 `~` 均回 `/home`、`~/child` 对应 `/mnt/sd/cyberterm/child`、`-` 交换上一次目录，旧 SD 目录改用 `/mnt/sd/cyberterm`，失败明确报错不静默切换）、跨域 `cp`（同域连接保留完整口令与指纹，跨域使用 `CT-CONNECTION 1` 脱敏文本）、17 个纯数据命令的单尾部 `>`/`>>` 重定向（覆盖统一确认、禁止同路径截断）以及本机 PIN 修改 `passwd` 与 10 个查询/浏览命令（`tree`/`less`/`head`/`tail`/`df`/`free`/`uptime`/`date`/`sha256sum`/`ip`）。`ct`、`sd`、`sdrm` 在双模式均隐藏并封禁（提示迁移至 `cd /`、`cd /mnt/sd`、`rm /mnt/sd/路径`）。人工 Tab 按当前模式独立补全，机器协议拒绝 `man`、`passwd` 与重定向。脚本不能切换域或修改树，拒绝旧 `~` 且不继承 Shell 新命令。`ed` 与 `passwd` 独占输入且均不入历史。Vi 与 Local Shell 共享 100 条环形存储并按模式标签逻辑隔离（优先 PSRAM，SD 异步合批持久化为 `CTH2` 格式至 `/cyberterm/.history`，遇旧 `CTH1` 不猜测归属并重置，`history` 无参列当前模式历史，`history -c` 按当前模式确认清除）。命令表变动时对照工作区 docs/V1.9.5命令兼容矩阵.md。
 
 目录只列当前层，按显示宽度保留末级和目录后缀。非根显示 ../，h 返回时选中刚离开的目录。l/Enter 进入目录、连接或查看文件，i 编辑连接或改组名，o 在当前 CT 分组加连接。单次删除需显示完整域、类型、路径，复核身份、源、会话及挂载代次。保留旧版空别名，不能把凭据作为文本文件打开。
 
@@ -38,7 +38,7 @@ V2.2 在统一 VFS（`/`、`/connections`、`/mnt/sd`、`/dev`、`/proc`）之�
 ## 先确定对象和输入归属
 
 - 一块屏只有一个 Window。终端、列表、设置、帮助都可视为逻辑 Buffer。列表一行代表一个对象，选中行就是光标。确认和输入是当前任务的临时状态。沿用现有页面与会话结构，临时内容按需生成。
-- 区分保存的 SSH 账号、活动会话和回看内容。删除账号不结束会话，结束会话不删账号。V3.0 开发分支中 `:bn`、`:bp` 遍历可用 Buffer，`:b#` 与 `:b #` 回上次对象。只有 B1～B4 对应 SSH SID，`ps`、`fg`、`kill` 不识别 B5～B8。
+- 区分保存的 SSH 账号、活动会话和回看内容。删除账号不结束会话，结束会话不删账号。V3.0中 `:bn`、`:bp` 遍历可用 Buffer，`:b#` 与 `:b #` 回上次对象。只有 B1～B4 对应 SSH SID，`ps`、`fg`、`kill` 不识别 B5～B8。
 - 实时 TTY 和 SSH 按既有终端路径原样透传（含 `cd` / `cd -` 等远端命令，禁止拦截或注入隐藏探测），只通过 F12、显式回看等已约定入口接管输入。Local Shell 提示符直接编辑命令行。锁屏、凭据、确认、表单、搜索、命令行优先处理自己的输入，禁止 Normal 键穿透。教程只操作模拟数据。
 
 ## 选择按键和命令

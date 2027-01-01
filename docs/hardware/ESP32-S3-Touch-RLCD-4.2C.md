@@ -22,7 +22,7 @@ V3.0 原候选冻结后，开发分支按维护者要求增加菜单触控，仅
 - **边界**　触控只用于首页翻页、菜单点按和相关页面的返回。实时 TTY、SSH、本地 Shell、教程、命令输入、编辑、密码、锁屏、待机及确认页仍按原有方式操作。触控不模拟打字或确认，不向会话发送字节。进入终端后仍用原有键盘操作。
 - **DSL 影响分析**　复用菜单选择和返回逻辑，保留来源、权限、状态反馈、确认及保存规则。主名、别名、前缀、脚本和输出不变。Shell 的 `touch` 仍用于创建文件或连接草稿。
 - **实现**　[菜单触控](../../CyberTerm/firmware/CyberTerm/MenuTouch.h)通过 SharedWire 访问 CST836U（0x15），按[厂商驱动](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries/esp_lcd_touch_cst836u/src/esp_lcd_touch_cst836u.c)解析单指事件。横屏不交换坐标轴，不镜像，沿用[厂商 BSP](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/arduino/libraries/board_config/src/esp32_s3_touch_rlcd_4_2c.c)左下角补偿。总线忙或读取失败取消手势，延迟重试，不重置总线。
-- **实机待验**　核对四角和左下区域、短点与滑动、设置逐级返回、键盘交替、低电量、锁屏及长时间无操作后首次触摸。检查与音频和温湿度访问共存、总线错误恢复。Mono 回归原键盘路径。
+- **实机复测要点**（[V3.0 整体验收](../V3.0/V3.0-M6-候选与综合验收记录.md)已通过）　核对四角和左下区域、短点与滑动、设置逐级返回、键盘交替、低电量、锁屏及长时间无操作后首次触摸。检查与音频和温湿度访问共存、总线错误恢复。Mono 回归原键盘路径。
 
 ## 通信
 2.4 GHz Wi-Fi、BLE、USB D−/D+ 19/20。Host 限制见[索引](README.md)。
