@@ -8,10 +8,13 @@ param(
     [switch]$Flash,
     [switch]$Monitor,
     [switch]$DefaultFeatures,
+    [ValidateSet('Client','Empty','Probe', IgnoreCase=$false)][string]$SshStudy='Client',
     [string[]]$FeatureOverride,
     [ValidateSet('Mono','4.2C')][string]$TargetBoard='Mono'
 )
 $ErrorActionPreference = "Stop"
+if ($SshStudy -ne 'Client' -and ($Flash -or $Monitor -or $ReadSeconds -or $Setup -or $Check -or $Report -or
+    (Split-Path $Sketch -Leaf) -ne 'CyberTerm')) { throw 'SSH study requires offline CyberTerm compilation' }
 $tricolor = $TargetBoard -eq '4.2C'
 if (($Flash -or $Monitor -or $ReadSeconds) -and
     ((Split-Path $Sketch.TrimEnd('/','\') -Leaf) -in 'CyberTerm','CyberTerm.ino')) {
@@ -148,11 +151,11 @@ try {
         if ($LASTEXITCODE -or !$target.directory) { throw 'Unknown board' }
         $build=Join-Path $root "build/$($target.directory)"
         $fqbn=$target.fqbn
-        # Invalidate the previous candidate before resolving features.
-        $manifest=Join-Path $build 'manifest.json'
-        if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest }
-        $ssh=Join-Path $root 'libraries/ssh-client/LibSSH_ESP32-5.10.0'
-        if (!(Test-Path "$ssh/client.ready")) { throw 'Missing SSH client. Run .\cyberterm.ps1 Init -BuildOnly' }
+        $profileTool=Join-Path $PSScriptRoot 'CyberTerm/tools/ssh_profile.py'
+        if ($SshStudy -eq 'Client') {
+            $manifest=Join-Path $build 'manifest.json'
+            if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest }
+        }
     }
     $options = @("compile","--fqbn",$fqbn,"--build-path",$build,"--jobs","8")
     if ($isCT) {
@@ -167,6 +170,16 @@ try {
             Remove-Item -LiteralPath $resolvedHeader -ErrorAction SilentlyContinue
             throw 'Feature configuration resolution failed'
         }
+        $sshMode = $SshStudy
+        if ($SshStudy -eq 'Client' -and (Select-String -LiteralPath $resolvedHeader -Pattern '^\s*#define\s+CT_FEATURE_SSHD\s+1\b' -Quiet)) {
+            $sshMode = 'Server'
+        }
+        $spec=& $py -B -X utf8 $profileTool select $sshMode $TargetBoard | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$spec.library -or !$spec.directory) { throw 'Invalid SSH profile' }
+        $ssh=Join-Path $root $spec.library
+        $build=Join-Path $root "build/$($spec.directory)"
+        $options[4]=$build
+        if ($spec.study -and (Test-Path "$build/study.json")) { Remove-Item -LiteralPath "$build/study.json" }
         $revision=& git -C $PSScriptRoot rev-parse HEAD
         $gitDirty=1
         if ($LASTEXITCODE -or !$revision) { $revision='unknown' }
@@ -176,6 +189,10 @@ try {
         }
         $gitHash=$revision.Substring(0,7)
         $flags="-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_REV=$revision -DCT_GIT_DIRTY=$gitDirty -D$($target.flag)=1"
+        if ($spec.study) {
+            $flags+=" -DCT_SSH_STUDY=1 -I$drive/CyberTerm/experiments/ssh-reuse"
+            if ($SshStudy -eq 'Probe') { $options += @('--build-property','compiler.c.elf.extra_flags=-u ct_ssh_probe') }
+        }
         $options += @('--library',$ssh,'--build-property',"upload.maximum_size=$($target.capacity)",'--build-property',"compiler.cpp.extra_flags=$flags")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
@@ -183,6 +200,11 @@ try {
     & $cli @options $Sketch 2>&1 | Tee-Object -FilePath $logPath
     if ($LASTEXITCODE) { throw "Arduino CLI failed ($LASTEXITCODE)" }
     if ($isCT) {
+        if ($spec.study) {
+            & $py -B -X utf8 $profileTool record $SshStudy $TargetBoard
+            if ($LASTEXITCODE) { throw 'SSH study validation failed' }
+            return
+        }
         $cliVersion=& $cli version
         if ($LASTEXITCODE) { throw 'Missing CLI version' }
         & $py -B -X utf8 $firmware seal $TargetBoard --cli "$cliVersion"

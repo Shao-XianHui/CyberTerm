@@ -121,7 +121,7 @@ static bool testObjects(const string &name){
     const auto saved=Profiles::db.bytes;
     int count=liveBuffers,starts=Remote::starts;
     for(int round=0;round<100;round++){
-      viText(":man ss");key(43,0,0);CHECK(!strcmp(cmdField.text,"man ssh "));
+      viText(":man ss");key(43,0,0);CHECK(!strcmp(cmdField.text,CT_FEATURE_SSHD?"man ssh":"man ssh "));
       key(41,0,0);run("man ssh");viText("Gggq");CHECK(page==Accounts);
       CT::Vfs::Target target;
       CHECK(target.resolve("/","/proc/meminfo") && CT::Vfs::snapshot(target).ok());

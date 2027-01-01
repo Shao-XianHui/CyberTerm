@@ -60,6 +60,7 @@ static void run(const std::string &line,Status expected=Status::Ok){
 #include "test_v23.h"
 #include "test_v27.h"
 #include "test_v30.h"
+#include "test_v31.h"
 #include "test_devices.h"
 
 int main(int argc,char **argv){
@@ -236,6 +237,7 @@ int main(int argc,char **argv){
   if(name.rfind("m4.",0)==0){testDevices(name);return 0;}
   if(name.rfind("v30.",0)==0 && name!="v30.core"){testM3(name);return 0;}
   if(name=="v30.core"){testV30();return 0;}
+  if(testV31(name))return 0;
   if(testV27(name))return 0;
   if(testV23(name))return 0;
   if(testV22(name))return 0;

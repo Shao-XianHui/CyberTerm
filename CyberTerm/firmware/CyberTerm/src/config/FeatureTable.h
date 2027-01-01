@@ -36,6 +36,7 @@ inline constexpr Spec list[] = {
   {"ed25519",  Level::L1_BuiltIn,  true},
   {"ping",     Level::L2_Standard, CT_FEATURE_PING != 0},
   {"scp",      Level::L3_Optional, CT_FEATURE_SCP != 0},
+  {"sshd",     Level::L3_Optional, CT_FEATURE_SSHD != 0},
 };
 
 inline constexpr size_t count = sizeof(list) / sizeof(list[0]);

@@ -9,6 +9,8 @@ import io
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 import ct
 import firmware
+import ssh_profile as ssh
+from zipfile import ZipFile
 import direct
 import release
 import json
@@ -34,6 +36,55 @@ def sample(board="Mono", commit="a"*40, extra=b"", flags="10", version="V2.1", p
 
 
 class Tools(unittest.TestCase):
+    def test_ssh_profiles(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(firmware, "LOCAL", Path(tmp)):
+            archive = Path(tmp)/"downloads"/(ssh.PACKAGE+".zip")
+            archive.parent.mkdir()
+            with ZipFile(archive, "w") as z:
+                for name in ssh.CONFIGS:
+                    z.writestr(name, "#define DEBUG_CALLTRACE 1\n#define WITH_SERVER 1\n")
+                z.writestr("library.properties", "fixture")
+                for unit in ("bind", "server", "bind_config", "channels", "scp"):
+                    z.writestr("src/"+unit+".c", "")
+                z.writestr("src/session.c", "socket_t ssh_get_fd(ssh_session session) {\n  if (session == NULL) {")
+            client, probe = ssh.profile("Client","Mono"), ssh.profile("Probe","Mono")
+            self.assertRaisesRegex(RuntimeError, "checksum", ssh.verify, client, True)
+            with patch.object(ssh, "SHA", firmware.digest(archive.read_bytes())):
+                for spec in (client,probe):
+                    ssh.verify(spec, True)
+                    src = Path(tmp)/spec["library"]/"src"
+                    self.assertFalse((src/"scp.c").exists())
+                    self.assertEqual((src/"bind.c").exists(), spec["server"])
+                    self.assertEqual("session->socket" in (src/"session.c").read_text(), spec["server"])
+                    self.assertEqual("#define WITH_SERVER" in (src/"libssh_esp32_config.h").read_text(), spec["server"])
+                (src/"bind.c").write_text("changed")
+                self.assertRaisesRegex(RuntimeError, "Modified", ssh.verify, probe)
+                (src/"scp.c").write_text("unexpected")
+                self.assertRaisesRegex(RuntimeError, "source set", ssh.verify, probe)
+                ssh.verify(client)
+            self.assertEqual(len({ssh.profile(m,b)["directory"] for m in ("Client","Empty","Probe")
+                                  for b in ("Mono","4.2C")}), 6)
+
+    def test_ssh_map_and_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            spec=ssh.profile("Client","Mono")
+            lib="/.cyberterm/"+spec["library"]+"/src"
+            db=folder/"compile_commands.json"
+            rows=[dict(file="/sketch/Remote.cpp",arguments=["-I"+lib,"-DCT_RLCD_MONO=1"]),
+                  dict(file=lib+"/channels.c",arguments=["-I"+lib])]
+            db.write_text(json.dumps(rows))
+            link=folder/"CyberTerm.ino.map"
+            clean="0x0000 ssh_bind_accept_fd\nLinker script and memory map\n0x1000 ssh_connect\n"
+            link.write_text(clean)
+            ssh.audit_build(folder,spec)
+            link.write_text(clean+"0x2000 ssh_bind_accept_fd\n")
+            self.assertRaisesRegex(RuntimeError, "profile mismatch", ssh.audit_build,folder,spec)
+            link.write_text(clean)
+            rows[0]["arguments"].append("-I"+lib.replace("ssh-client","ssh-server"))
+            db.write_text(json.dumps(rows))
+            self.assertRaisesRegex(RuntimeError,"Mixed SSH headers",ssh.audit_build,folder,spec)
+
     def test_v14_budget(self):
         import release
         release.check_v14_budget(2_032_128, 93_836)
@@ -108,6 +159,12 @@ class Tools(unittest.TestCase):
             with patch.object(firmware,"PARTITION",ct.digest(bytes(3072))), \
                  patch.object(firmware,"PARTITIONS_CSV",root/"missing.csv"):
                 _, meta=firmware.inspect(root,"Mono")
+                options=root/"build.options.json"
+                original=options.read_text()
+                options.write_text(original.replace("-DCT_RLCD_MONO", "-DCT_SSH_STUDY=1 -DCT_RLCD_MONO"))
+                self.assertRaisesRegex(RuntimeError,"SSH study",firmware.inspect,root,"Mono")
+                firmware.inspect(root,"Mono",study=True)
+                options.write_text(original)
                 self.assertEqual(meta["partition_layout"], firmware.LAYOUT_VERSION)
                 self.assertEqual(meta["capacity"], firmware.APP)
                 self.assertRaises(OSError,ct.application,root)
@@ -572,3 +629,17 @@ class Tools(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "serial", migrate.verify_backup_manifest, bdir, "4.2C", "001122334455")
             (bdir / "full-flash-16MB.bin").write_bytes(b"\x00" * 4096)
             self.assertRaisesRegex(RuntimeError, "SHA256", migrate.verify_backup_manifest, bdir, "4.2C", "AABBCCDDEEFF")
+
+    def test_v31_sshd_profile_and_identity(self):
+        import ssh_profile
+        app_v31 = sample("Mono", version="V3.1", flags="111")
+        meta = firmware.identity(app_v31, "Mono")
+        self.assertEqual(meta["version"], "V3.1")
+        self.assertEqual(meta["features"], {"CT_FEATURE_PING": 1, "CT_FEATURE_SCP": 1, "CT_FEATURE_SSHD": 1})
+        app_off = sample("4.2C", version="V3.1", flags="110")
+        meta_off = firmware.identity(app_off, "4.2C")
+        self.assertEqual(meta_off["features"]["CT_FEATURE_SSHD"], 0)
+        srv = ssh_profile.profile("Server", "Mono")
+        self.assertTrue(srv["server"] and not srv["study"])
+        self.assertEqual(srv["directory"], "CyberTerm")
+        self.assertIn("ssh-server-r", srv["library"])

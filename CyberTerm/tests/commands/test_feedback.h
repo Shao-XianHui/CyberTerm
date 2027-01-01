@@ -200,6 +200,12 @@ static bool testFeedback(const string &name){
 #else
       part="ERR: ";
 #endif
+    }else if(cmd=="sshd"){
+#if CT_FEATURE_SSHD
+      part="sshd: Off";
+#else
+      part="ERR: ";
+#endif
     }else{
       expected="";
       if(cmd=="fg")target=Shell;

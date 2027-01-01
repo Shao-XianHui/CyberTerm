@@ -13,7 +13,7 @@ function Confirm-CtHash([string]$File,[string]$Hash) {
         throw "SHA-256 mismatch. Inspect the existing file before retrying: $File"
     }
 }
-function Initialize-CtSshClient {
+function Initialize-CtSshProfiles {
     $name='LibSSH_ESP32-5.10.0'
     $archive="downloads\$name.zip"
     $sha='E1B6AB338FF2087AB4427363350849416C371F90AE675D1304C6B78721E5B9E3'
@@ -24,26 +24,10 @@ function Initialize-CtSshClient {
         Move-Item -LiteralPath "$archive.part" -Destination $archive
     }
     Confirm-CtHash $archive $sha
-    # Prepare only the client in a separate directory. Keep the verified ZIP pristine.
-    $dir="libraries\ssh-client\$name"
-    if (!(Test-Path -LiteralPath "$dir\client.ready")) {
-        Expand-Archive -LiteralPath $archive -DestinationPath 'libraries\ssh-client' -Force
-        foreach ($file in 'server.c','bind.c','bind_config.c','scp.c') {
-            Move-Item -LiteralPath "$dir\src\$file" -Destination "$dir\$file.disabled" -Force
-        }
-        foreach ($file in 'libssh_esp32_config.h','libssh\libssh_esp32_config.h') {
-            $path="$dir\src\$file"
-            $config=Get-Content -LiteralPath $path -Raw
-            foreach ($flag in 'WITH_SERVER','DEBUG_CALLTRACE') {
-                if (!$config.Contains("#define $flag 1")) { throw "Unknown SSH configuration $flag" }
-                $config=$config.Replace("#define $flag 1","#undef $flag")
-            }
-            Set-Content -LiteralPath $path -Value $config -NoNewline -Encoding utf8NoBOM
-        }
-        Set-Content -LiteralPath "$dir\client.ready" -Value $sha -Encoding ascii
-    }
-    if (!(Select-String -LiteralPath "$dir\library.properties" -Pattern '^version=5\.10\.0$' -Quiet)) {
-        throw 'Unexpected LibSSH-ESP32 version'
+    # The two libraries are board-independent. Only one is selected per build.
+    foreach ($mode in 'Client','Probe') {
+        & $Python -B -X utf8 "$PSScriptRoot/ssh_profile.py" prepare $mode Mono
+        if ($LASTEXITCODE) { throw "Invalid LibSSH $mode profile" }
     }
 }
 function Initialize-CtArmTool {
@@ -93,7 +77,7 @@ try {
         !(Select-String -LiteralPath $lib -Pattern '^version=2\.36\.18$' -Quiet)) { throw 'Unexpected ESP32 or U8g2 version' }
     $cli='tools\arduino-cli.exe'
     if (Test-Path -LiteralPath $cli) { Confirm-CtHash $cli $cliHash }
-    Initialize-CtSshClient
+    Initialize-CtSshProfiles
     & "$root\rlcd.ps1" -Setup
     Confirm-CtHash $cli $cliHash
     if (!$BuildOnly) {

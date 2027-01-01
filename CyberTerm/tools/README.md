@@ -11,7 +11,8 @@
 | `.\cyberterm.ps1 Test` | 工具、终端核心、逐命令回归与模拟模块增删验证。有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
 | `.\cyberterm.ps1 Test -Case ssh.timeout` | 只筛选命令测试部分。用 `-Case ssh` 运行整组，省略筛选才统计完整覆盖率 | 桌面模拟，无需设备或 SSH 服务器 |
 | `python.exe -B CyberTerm/tools/release.py --check-v14` | 核对 Build 产物与 ELF，检查镜像和静态 RAM 相比 V1.3 的增幅均不超过 5% | 只读检查，不发布 |
-| `.\cyberterm.ps1 SshTest` | 包含 Test，再用模拟的屏和按键驱动固件中的 SSH 客户端与本机测试服务器通信 | Windows x64，首次下载校验 MSYS2 测试库。测试只监听 127.0.0.1 |
+| `.\cyberterm.ps1 SshTest` | 包含 Test、SSH 租约与失败注入、最小入站公钥认证、两板出站和 SFTP 回归 | Windows x64，首次下载校验 MSYS2 测试库。测试只监听 127.0.0.1 |
+| `.\cyberterm.ps1 Build -Board Mono -DefaultFeatures -SshStudy Probe` | [LibSSH 离线实验](../experiments/ssh-reuse/README.md)，可换 4.2C。Empty 为空引用对照，Client 为默认应用 | 首次先执行 Init -BuildOnly。实验档仅允许 Doctor、Build 和 Plan，使用相同的 -Board 和 -SshStudy 参数。产物在 `.cyberterm/build/ssh-study/`，仅生成实验记录，不生成应用清单 |
 | `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
 | `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，标明提交和当前工作区是否匹配，不检查实物 |

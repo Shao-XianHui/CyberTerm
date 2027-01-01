@@ -30,6 +30,11 @@
 #if CT_FEATURE_SCP
 #include "src/services/Scp.h"
 #endif
+#if CT_FEATURE_SSHD
+#include "src/services/Sshd.h"
+#include "src/services/RemoteAuth.h"
+#include "src/services/RemoteShare.h"
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #define CT_NOINLINE __attribute__((noinline))
@@ -43,6 +48,9 @@ using CT::Result;
 using LocalOp=CT::Local;
 static CT::Wireless wireless;
 static CT::Operation scriptOp,fileOp;
+#if CT_FEATURE_SSHD
+static CT::RemoteAuth::UserKeyPreview remoteKeyPreview{};
+#endif
 static CT::Objects::Editor *editor;
 static CT::Objects::FileTask *fileTask;
 static CT::Shell::RedirectSink *redirSink=nullptr;
@@ -403,6 +411,9 @@ void begin(VTermAllocatorFunctions *a){
   idleMin=Profiles::idleMinutes();stbStyle=Profiles::standbyStyle();
   Battery::begin();since=millis();lastActivity=since;
   CT::History::begin(since);
+#if CT_FEATURE_SSHD
+  CT::Sshd::begin();
+#endif
 }
 static void touchActivity(){lastActivity=millis();}
 static void setStandbyPower(bool slow){
@@ -421,6 +432,10 @@ static CT::History::Target historyTarget{};
 static Page historyReturn=Home,rebootReturn=Home;
 static void go(Page p);
 static void enterStandby(Page ret){
+#if CT_FEATURE_SSHD
+  CT::Sshd::onLockOrStandby();
+  if(ret==RemoteConfirmPage){remoteConfirm=RemoteConfirmKind::None;ret=remoteReturn;}
+#endif
   if(redirSink)release(redirSink);
   if(ret==Forget)ret=deleteReturn;
   if(ret==SdDeleteConfirm)ret=sdDeleteReturn;
@@ -486,6 +501,10 @@ static void emitPcPinPrompt(){
   }
 }
 static void startPinLock(Page target){
+#if CT_FEATURE_SSHD
+  CT::Sshd::onLockOrStandby();
+  if(target==RemoteConfirmPage){remoteConfirm=RemoteConfirmKind::None;target=remoteReturn;}
+#endif
   if(redirSink)release(redirSink);
   pcFeedback.clear();
   if(target==Forget)target=deleteReturn;
@@ -1493,6 +1512,15 @@ static void printInfoToShell(){
   snprintf(b,sizeof b,"USB MSC: %s (usbd stack %uB)",
            CT::UsbExchange::statusText(),unsigned(CT::UsbExchange::usbdStackSpare()));
   shellDataWriteLn(b);
+#if CT_FEATURE_SSHD
+  {
+    auto ss=CT::Sshd::snapshot();
+    if(ss.state==CT::Sshd::State::Off)snprintf(b,sizeof b,"SSHD: Off");
+    else snprintf(b,sizeof b,"SSHD: %s %s:%u%s",CT::Sshd::stateName(ss.state),ss.bindIp,unsigned(ss.port),
+                  ss.activeUser?" (active)":"");
+    shellDataWriteLn(b);
+  }
+#endif
 }
 static void cancelScript(){
   scriptPlan.clear();
@@ -1631,6 +1659,16 @@ static void back(bool audible=true){
       }
       return;
     case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:case MoreSettings:if(audible)Sound::play(Sound::Back);go(Settings);return;
+#if CT_FEATURE_SSHD
+    case RemoteAccessPage:if(audible)Sound::play(Sound::Back);go(MoreSettings);return;
+    case RemoteIdentityPage:if(audible)Sound::play(Sound::Back);go(RemoteAccessPage);return;
+    case RemoteConfirmPage:
+      remoteConfirm=RemoteConfirmKind::None;
+      if(audible)Sound::play(Sound::Back);
+      go(remoteReturn);
+      if(remoteReturn==LocalShellPage){shellWriteLn(CT_TEXT(Cancelled));shellPrompt();}
+      return;
+#endif
     case PinResetConfirm:if(audible)Sound::play(Sound::Back);go(PinUnlock);return;
     case PinUnlock:return;
     case StandbyPage:wakeKey();return;
@@ -1949,7 +1987,15 @@ static void moreOptions(){
     case 2:menu("pin");break;
     case 3:menu("tutor");break;
     case 4:languageOpt=int(CT::I18n::language());Sound::play(Sound::Confirm);go(LanguagePage);break;
+#if CT_FEATURE_SSHD
+    case 5:
+      if(remote){diagOpt=0;Sound::play(Sound::Confirm);go(Leave);}
+      else{remoteOpt=0;Sound::play(Sound::Confirm);go(RemoteAccessPage);}
+      break;
+    case 6:if(remote){remoteOpt=0;Sound::play(Sound::Confirm);go(RemoteAccessPage);}break;
+#else
     case 5:if(remote){diagOpt=0;Sound::play(Sound::Confirm);go(Leave);}break;
+#endif
   }
 }
 static void setFields(const Profiles::Login &t){
@@ -3957,7 +4003,7 @@ static Result perform(CT::Action action,const char *args){
           if(!strcmp(n,"cat")||!strcmp(n,"less")||!strcmp(n,"head")||!strcmp(n,"tail")||
              !strcmp(n,"ed")||!strcmp(n,"sha256sum"))return 1;
           if(!strcmp(n,"ssh")||!strcmp(n,"ps")||!strcmp(n,"fg")||!strcmp(n,"bg")||!strcmp(n,"kill")||
-             !strcmp(n,"ssh-keygen")||!strcmp(n,"ssh-copy-id")||!strcmp(n,"ping")||!strcmp(n,"scp")||!strcmp(n,"ip"))return 3;
+             !strcmp(n,"ssh-keygen")||!strcmp(n,"ssh-copy-id")||!strcmp(n,"ping")||!strcmp(n,"scp")||!strcmp(n,"ip")||!strcmp(n,"sshd"))return 3;
           return 2;
         };
         const CT::I18n::TextId headers[4]={
@@ -4097,6 +4143,57 @@ static Result perform(CT::Action action,const char *args){
 #endif
 #if CT_FEATURE_SCP
     case A::Scp:return performScp(args);
+#endif
+#if CT_FEATURE_SSHD
+    case A::Sshd:{
+      if(pc && pcFeedback.protocol())return {Status::Denied,CT_TEXT(SshdLocalOnly)};
+      if(!*args || !strcmp(args,"status")){
+        auto ss=CT::Sshd::snapshot();
+        static char stBuf[96];
+        if(ss.state==CT::Sshd::State::Off){
+          if(ss.lastError)snprintf(stBuf,sizeof stBuf,"sshd: Off (last: %s)",ss.lastError);
+          else snprintf(stBuf,sizeof stBuf,"sshd: Off");
+        }else{
+          snprintf(stBuf,sizeof stBuf,"sshd: %s %s:%u  share:%s%s",
+                   CT::Sshd::stateName(ss.state),ss.bindIp,unsigned(ss.port),
+                   ss.shareEnabled?"on":"off",ss.activeUser?"  client:active":"");
+        }
+        if(shellActive){shellWriteLn(stBuf);shellPrinted=true;return {};}
+        return {Status::Ok,stBuf};
+      }
+      if(!strcmp(args,"start")){
+        if(!Profiles::hasPin())return {Status::Denied,CT_TEXT(SshdNeedPin)};
+        if(CT::RemoteAuth::damaged() || !CT::RemoteAuth::hasHostKey() || !CT::RemoteAuth::hasUserKey())
+          return {Status::Denied,CT_TEXT(SshdNeedIdentity)};
+        if(!Net::online())return {Status::Denied,CT_TEXT(OfflineConnectWiFiFirst)};
+        auto ss=CT::Sshd::snapshot();
+        if(ss.state==CT::Sshd::State::Listening || ss.state==CT::Sshd::State::Active ||
+           ss.state==CT::Sshd::State::Handshake || ss.state==CT::Sshd::State::AwaitPTY)
+          return {Status::Ok};
+        if(ss.state==CT::Sshd::State::Starting || ss.state==CT::Sshd::State::Closing)
+          return {Status::Busy,CT_TEXT(SshdBusy)};
+        strlcpy(remoteConfirmIp,WiFi.localIP().toString().c_str(),sizeof remoteConfirmIp);
+        remoteConfirmPort=22;
+        remoteReturn=page;
+        remoteConfirm=RemoteConfirmKind::Start;
+        Sound::play(Sound::Confirm);
+        go(RemoteConfirmPage);
+        return {Status::Confirm};
+      }
+      if(!strcmp(args,"stop")){
+        auto ss=CT::Sshd::snapshot();
+        if(ss.state==CT::Sshd::State::Off)return {Status::Ok};
+        if(ss.activeUser){
+          remoteReturn=page;
+          remoteConfirm=RemoteConfirmKind::Stop;
+          Sound::play(Sound::Confirm);
+          go(RemoteConfirmPage);
+          return {Status::Confirm};
+        }
+        return CT::commands.submit(LocalOp::SshdStop,context(),[]{return CT::Sshd::stop();});
+      }
+      return {Status::Invalid,shellActive?CT_TEXT(ShellUsageSshd):CT_TEXT(UsageSshd)};
+    }
 #endif
     case A::Scroll:{
       Page target=(page==LocalShellPage)?LocalShellPage:resume;
@@ -4629,7 +4726,8 @@ static bool isTextInputPage(Page p){
 static bool confirmation(Page p){
   switch(p){
     case Reconnect:case ForgetBt:case ForgetWifi:case Forget:case RegenKey:case ForgetKey:
-    case Verify:case ScriptConfirm:case SdDeleteConfirm:case SessionConfirm:case HistoryConfirm:case RebootConfirm:return true;
+    case Verify:case ScriptConfirm:case SdDeleteConfirm:case SessionConfirm:case HistoryConfirm:case RebootConfirm:
+    case RemoteConfirmPage:return true;
     default:return false;
   }
 }
@@ -5135,13 +5233,133 @@ bool key(uint8_t k,uint8_t m,char c){
       else if((resume==Cable || resume==Shell || resume==LocalShellPage) && c=='[' && !(m&0x55))menu("scroll");
       break;
     case MoreSettings:{
+#if CT_FEATURE_SSHD
+      int count=remote?7:6;
+#else
       int count=remote?6:5;
+#endif
       if(moveRow(k,m,c,moreOpt,count))break;
       if(isBackKey(k,m)){back();break;}
       if(c>='1' && c<=char('0'+count)){moreOpt=c-'1';moreOptions();}
       else if(enter || (isPlain(m) && k==15) || k==79)moreOptions();
       break;
     }
+#if CT_FEATURE_SSHD
+    case RemoteAccessPage:{
+      auto ss=CT::Sshd::snapshot();
+      const int count=4;
+      if(moveRow(k,m,c,remoteOpt,count))break;
+      if(isBackKey(k,m)){back();break;}
+      if(enter || (isPlain(m) && k==15) || k==79){
+        if(remoteOpt==0){
+          if(ss.state==CT::Sshd::State::Off){
+            Result r=menu("sshd","start");
+            if(!r.ok() && r.status!=Status::Confirm)present(r);
+          }else{
+            remoteReturn=RemoteAccessPage;
+            remoteConfirm=RemoteConfirmKind::Stop;
+            Sound::play(Sound::Confirm);
+            go(RemoteConfirmPage);
+          }
+        }else if(remoteOpt==1){
+          remoteIdOpt=0;Sound::play(Sound::Confirm);go(RemoteIdentityPage);
+        }else if(remoteOpt==2){
+          if(CT::RemoteShare::isEnabled()){
+            local(LocalOp::SshdShare,[]{CT::RemoteShare::disable();CT::Sshd::onShareChanged();return true;});
+            Sound::play(Sound::Confirm);redraw=true;
+          }else{
+            remoteReturn=RemoteAccessPage;
+            remoteConfirm=RemoteConfirmKind::Share;
+            Sound::play(Sound::Confirm);
+            go(RemoteConfirmPage);
+          }
+        }else if(remoteOpt==3){
+          CT::commands.submit(LocalOp::SshdStop,context(),[]{return CT::Sshd::stop("Stopped by user");});
+          Sound::play(Sound::Confirm);redraw=true;
+        }
+      }
+      break;
+    }
+    case RemoteIdentityPage:{
+      const int count=3;
+      if(moveRow(k,m,c,remoteIdOpt,count))break;
+      if(isBackKey(k,m)){back();break;}
+      if(enter || (isPlain(m) && k==15) || k==79){
+        if(remoteIdOpt==0){
+          if(CT::Sshd::isRunning()){notice(CT_TEXT(RemoteStopFirst),RemoteIdentityPage);break;}
+          remoteReturn=RemoteIdentityPage;
+          remoteConfirm=RemoteConfirmKind::HostKey;
+          Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+        }else if(remoteIdOpt==1){
+          if(CT::RemoteAuth::previewUserKeyFromSd(remoteKeyPreview)!=S::Error::Ok || !remoteKeyPreview.valid){
+            notice(CT_TEXT(RemoteImportFailed),RemoteIdentityPage);
+            break;
+          }
+          remoteReturn=RemoteIdentityPage;
+          remoteConfirm=RemoteConfirmKind::UserKey;
+          Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+        }else if(remoteIdOpt==2){
+          if(!CT::RemoteAuth::hasUserKey())break;
+          remoteReturn=RemoteIdentityPage;
+          remoteConfirm=RemoteConfirmKind::Revoke;
+          Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+        }
+      }
+      break;
+    }
+    case RemoteConfirmPage:{
+      if(isBackKey(k,m) || (isPlain(m) && (c=='n' || c=='N'))){back();break;}
+      if(isPlain(m) && (c=='y' || c=='Y')){
+        auto kind=remoteConfirm;
+        Page ret=remoteReturn;
+        remoteConfirm=RemoteConfirmKind::None;
+        Result r{};
+        if(kind==RemoteConfirmKind::Start){
+          r=CT::commands.submit(LocalOp::SshdStart,context(),[]{
+            if(!Net::online())return Result{Status::Denied,CT_TEXT(OfflineConnectWiFiFirst)};
+            return CT::Sshd::startLan(WiFi.localIP().toString().c_str(),remoteConfirmPort);
+          });
+        }else if(kind==RemoteConfirmKind::Stop){
+          r=CT::commands.submit(LocalOp::SshdStop,context(),[]{return CT::Sshd::stop();});
+        }else if(kind==RemoteConfirmKind::HostKey){
+          r=CT::commands.submit(LocalOp::SshdHostKey,context(),[]{
+            if(CT::Sshd::isRunning())return Result{Status::Busy,CT_TEXT(RemoteStopFirst)};
+            return CT::RemoteAuth::generateHostKey()?Result{Status::Ok,CT_TEXT(RemoteKeySaved)}
+                                                    :Result{Status::Failed,CT_TEXT(FailedToSaveToNvs)};
+          });
+        }else if(kind==RemoteConfirmKind::UserKey){
+          r=CT::commands.submit(LocalOp::SshdUserKey,context(),[]{
+            if(CT::Sshd::isRunning())CT::Sshd::onAuthRevoked();
+            return CT::RemoteAuth::commitUserKey(remoteKeyPreview)?Result{Status::Ok,CT_TEXT(RemoteKeySaved)}
+                                                                  :Result{Status::Failed,CT_TEXT(RemoteImportFailed)};
+          });
+          remoteKeyPreview=CT::RemoteAuth::UserKeyPreview{};
+        }else if(kind==RemoteConfirmKind::Revoke){
+          r=CT::commands.submit(LocalOp::SshdRevoke,context(),[]{
+            bool ok=CT::RemoteAuth::revokeUserKey();
+            CT::Sshd::onAuthRevoked();
+            return ok?Result{Status::Ok,CT_TEXT(RemoteKeyRevoked)}
+                     :Result{Status::Failed,CT_TEXT(FailedToSaveToNvs)};
+          });
+        }else if(kind==RemoteConfirmKind::Share){
+          r=CT::commands.submit(LocalOp::SshdShare,context(),[]{
+            auto err=CT::RemoteShare::enable();
+            CT::Sshd::onShareChanged();
+            return err==S::Error::Ok?Result{Status::Ok}:Result{Status::Failed,CT_TEXT(RemoteShareMissing)};
+          });
+        }
+        Sound::play(r.ok() || r.status==Status::Pending?Sound::Confirm:Sound::Error);
+        go(ret);
+        if(ret==LocalShellPage){
+          if(r.message && *r.message)shellWriteLn(r.message);
+          shellPrompt();
+        }else if(!r.ok() && r.status!=Status::Pending && r.message && *r.message){
+          notice(r.message,ret);
+        }
+      }
+      break;
+    }
+#endif
     case LanguagePage:
       if(moveRow(k,m,c,languageOpt,2))break;
       if(isBackKey(k,m)){back();break;}
@@ -5801,7 +6019,7 @@ static bool acceptsTouch(){
     case Home:case Settings:case MoreSettings:case LanguagePage:case PowerSettings:
     case Info:case Bluetooth:case Wireless:case SavedWifi:case Networks:case Network:
     case Sessions:case Details:case Help:case VersionPage:case Leave:case SdViewer:
-    case Intro:case KeyInfo:return true;
+    case Intro:case KeyInfo:case RemoteAccessPage:case RemoteIdentityPage:return true;
     default:return false;
   }
 }
@@ -5905,6 +6123,17 @@ void poll(){
     local(LocalOp::AutoNetwork,updateNetwork);
   else event=wireless.poll(false,millis());
   Clock::poll(Net::online());
+#if CT_FEATURE_SSHD
+  CT::Sshd::poll();
+  if(CT::Sshd::isRunning()){
+    CT::Sshd::onWifiState(Net::online(),Net::online()?WiFi.localIP().toString().c_str():nullptr);
+  }
+  if(page==RemoteConfirmPage && remoteConfirm==RemoteConfirmKind::Start &&
+     (!Net::online() || strcmp(remoteConfirmIp,WiFi.localIP().toString().c_str())!=0)){
+    remoteConfirm=RemoteConfirmKind::None;
+    go(remoteReturn);
+  }
+#endif
   if(Clock::consumeChanged()){
     clockChanged=true;
     if(page!=Splash && view()==Local)redraw=true;
@@ -6237,6 +6466,8 @@ void draw(U8G2 *g){
     page==Intro?CT_TEXT(Intro):page==VersionPage?CT_TEXT(VersionTitle):page==SessionConfirm || page==HistoryConfirm || page==RebootConfirm?CT_TEXT(Confirm):page==Help?(manual?manual->name:CT_TEXT(ViHelp)):page==Disconnected?CT_TEXT(Offline):
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?CT_TEXT(SdCard):
     page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?CT_TEXT(Backup):
+    page==RemoteAccessPage || page==RemoteIdentityPage?CT_TEXT(SshdTitle):
+    page==RemoteConfirmPage?CT_TEXT(Confirm):
     page>=KeyInfo && page<=ForgetKey?CT_TEXT(SshKey):"SSH";
   const char *clk=Clock::text();
   int rightX=388-g->getStrWidth(clk);
@@ -6257,6 +6488,14 @@ void draw(U8G2 *g){
     snprintf(buf,sizeof buf,"%s  %s",sd?"SD":"CT",shortPath((rightX-30)/8-4));
     CT::Text::draw(g,12,18,buf,rightX-24);
   }else{
+#if CT_FEATURE_SSHD
+  if(page!=PinUnlock && page!=StandbyPage && CT::Sshd::isRunning()){
+    const char *tag=CT::Sshd::hasActiveClient()?"SSH*":"SSHD";
+    int tw=g->getStrWidth(tag);
+    rightX-=tw+8;
+    g->drawStr(rightX,18,tag);
+  }
+#endif
   const int titleX=rightX-10-CT::Text::width(g,title);
   CT::drawDeviceLabel(g,12,18,titleX-10);
   CT::Text::draw(g,titleX,18,title);
@@ -6336,9 +6575,72 @@ void draw(U8G2 *g){
       choice(g,124,Profiles::hasPin()?CT_TEXT(SettingsPinEnabled):CT_TEXT(PinLockOff),moreOpt,2);
       choice(g,158,CT_TEXT(SettingsTutor),moreOpt,3);
       choice(g,192,CT_TEXT(SettingsLanguage),moreOpt,4);
+#if CT_FEATURE_SSHD
+      if(remote){
+        choice(g,226,CT_TEXT(SettingsDiagnostics),moreOpt,5);
+        choice(g,256,CT_TEXT(SettingsRemoteAccess),moreOpt,6);
+      }else{
+        choice(g,226,CT_TEXT(SettingsRemoteAccess),moreOpt,5);
+      }
+#else
       if(remote)choice(g,226,CT_TEXT(SettingsDiagnostics),moreOpt,5);
+#endif
       help=remote?CT_TEXT(MoreSessionKeys):CT_TEXT(MoreKeys);break;
     }
+#if CT_FEATURE_SSHD
+    case RemoteAccessPage:{
+      auto ss=CT::Sshd::snapshot();
+      if(ss.state==CT::Sshd::State::Off)label(g,48,CT_TEXT(RemoteAccessOff),true);
+      else if(ss.activeUser){
+        snprintf(buf,sizeof buf,CT_TEXT(RemoteAccessActive),ss.bindIp,unsigned(ss.port));
+        label(g,48,buf,true);
+      }else{
+        snprintf(buf,sizeof buf,CT_TEXT(RemoteAccessLan),ss.bindIp,unsigned(ss.port));
+        label(g,48,buf,true);
+      }
+      if(ss.lastError)label(g,74,ss.lastError);
+      choice(g,106,ss.state==CT::Sshd::State::Off?CT_TEXT(RemoteStartServer):CT_TEXT(RemoteStopServer),remoteOpt,0);
+      choice(g,136,CT_TEXT(RemoteIdentity),remoteOpt,1);
+      choice(g,166,CT::RemoteShare::isEnabled()?CT_TEXT(RemoteShareOn):CT_TEXT(RemoteShareOff),remoteOpt,2);
+      choice(g,196,CT_TEXT(RemoteStopServer),remoteOpt,3);
+      help=CT_TEXT(RemoteAccessKeys);break;
+    }
+    case RemoteIdentityPage:{
+      char hfp[56]{},ufp[56]{};
+      snprintf(buf,sizeof buf,CT_TEXT(RemoteHostKey),
+               CT::RemoteAuth::hostKeyFingerprint(hfp,sizeof hfp)?hfp:CT_TEXT(RemoteKeyNotSet));
+      label(g,48,buf);
+      snprintf(buf,sizeof buf,CT_TEXT(RemoteUserKey),
+               CT::RemoteAuth::userKeyFingerprint(ufp,sizeof ufp)?ufp:CT_TEXT(RemoteKeyNotSet));
+      label(g,76,buf);
+      choice(g,114,CT_TEXT(RemoteGenHostKey),remoteIdOpt,0);
+      choice(g,146,CT_TEXT(RemoteImportUserKey),remoteIdOpt,1);
+      choice(g,178,CT_TEXT(RemoteRevokeUserKey),remoteIdOpt,2);
+      help=CT_TEXT(RemoteAccessKeys);break;
+    }
+    case RemoteConfirmPage:{
+      if(remoteConfirm==RemoteConfirmKind::Start){
+        snprintf(buf,sizeof buf,CT_TEXT(RemoteConfirmStart),remoteConfirmIp,unsigned(remoteConfirmPort));
+        label(g,72,buf,true);
+        label(g,108,CT::RemoteShare::isEnabled()?CT_TEXT(RemoteShareOn):CT_TEXT(RemoteShareOff));
+      }else if(remoteConfirm==RemoteConfirmKind::Stop){
+        label(g,84,CT_TEXT(RemoteConfirmStop),true);
+      }else if(remoteConfirm==RemoteConfirmKind::HostKey){
+        label(g,84,CT_TEXT(RemoteConfirmHostKey),true);
+      }else if(remoteConfirm==RemoteConfirmKind::UserKey){
+        label(g,68,CT_TEXT(RemoteConfirmUserKey),true);
+        label(g,104,remoteKeyPreview.algo);
+        label(g,130,remoteKeyPreview.finger);
+      }else if(remoteConfirm==RemoteConfirmKind::Revoke){
+        label(g,76,CT_TEXT(RemoteConfirmRevoke),true);
+        char ufp[56]{};
+        if(CT::RemoteAuth::userKeyFingerprint(ufp,sizeof ufp))label(g,112,ufp);
+      }else if(remoteConfirm==RemoteConfirmKind::Share){
+        label(g,84,CT_TEXT(RemoteConfirmShare),true);
+      }
+      help=CT_TEXT(RemoteConfirmKeys);break;
+    }
+#endif
     case LanguagePage:{
       choice(g,70,"English",languageOpt,0);
       choice(g,104,"简体中文",languageOpt,1);

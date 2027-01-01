@@ -21,12 +21,30 @@ try {
     $env:Path="$dir\mingw64\bin;$env:Path"
     $src='../../../CyberTerm/firmware/CyberTerm'
     $tests='../../../CyberTerm/tests/ssh'
+    & g++.exe -std=c++17 -O1 -save-temps=obj -Imingw64/include "-I$src" "$tests/lease.cpp" -o ssh-lease.exe
+    if ($LASTEXITCODE) { throw 'SSH lease fixture compilation failed' }
+    & .\ssh-lease.exe
+    if ($LASTEXITCODE) { throw 'SSH lease fixture failed' }
+    Write-Output 'PASS SSH lease init failure, busy, cancellation and 100 repeated ownership cycles'
+    & g++.exe -std=c++17 -O1 -save-temps=obj -Imingw64/include "-I$src" "$tests/probe_failures.cpp" -o ssh-failures.exe
+    if ($LASTEXITCODE) { throw 'SSH ownership fixture compilation failed' }
+    & .\ssh-failures.exe
+    if ($LASTEXITCODE) { throw 'SSH ownership fixture failed' }
+    Write-Output 'PASS SSH probe failure injection, key and fd ownership'
+    & g++.exe -std=c++17 -O1 -save-temps=obj -Imingw64/include "-I$src" "$tests/inbound.cpp" -Lmingw64/lib -lssh -lws2_32 -o ssh-inbound.exe
+    if ($LASTEXITCODE) { throw 'SSH inbound fixture compilation failed' }
+    & $Python -B -X utf8 "$tests/inbound.py"
+    if ($LASTEXITCODE) { throw 'SSH inbound loopback failed' }
     $objects=Get-ChildItem -LiteralPath "$src/src/vterm" -Filter '*.c' | ForEach-Object { "../CyberTerm-host/$($_.BaseName).o" }
     $modules = @(Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' | ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) })
+    & g++.exe -std=c++17 -O1 -DCT_RLCD_MONO=1 -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-sshd-loopback.exe "$tests/sshd_loopback.cpp" "$src/Remote.cpp" @modules -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+    if ($LASTEXITCODE) { throw 'V3.1 SSHD loopback fixture compilation failed' }
+    & $Python -B -X utf8 "$tests/sshd_loopback.py"
+    if ($LASTEXITCODE) { throw 'V3.1 SSHD loopback test failed' }
     # Relative paths prevent MinGW from misreading non-ASCII folder names.
     foreach ($target in '-DCT_RLCD_MONO=1','-DCT_RLCD_42C=1') {
         Write-Output "SSH loopback $target"
-        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_SCP_LIMIT=1048576 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_SCP_LIMIT=1048576 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
         if ($LASTEXITCODE) { throw 'SSH test client compilation failed' }
         & $Python -B -X utf8 "$tests/server.py"
         if ($LASTEXITCODE) { throw 'SSH loopback test failed' }

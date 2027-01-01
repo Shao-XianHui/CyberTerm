@@ -6,6 +6,7 @@
 |---|---|
 | [firmware](firmware/README.md) | [Arduino 入口](firmware/CyberTerm/CyberTerm.ino)、屏幕驱动、键盘和终端核心 |
 | [experiments/K99Probe](experiments/K99Probe/README.md) | 独立蓝牙键盘测试固件 |
+| [experiments/ssh-reuse](experiments/ssh-reuse/README.md) | V3.1 LibSSH 可达代码测量和本机回环探针 |
 | [host/x5](host/x5/) | 配套的 udev 规则、systemd 登录模板和安装脚本 |
 | [tests](tests/) | 终端回放、输入和烧写流程测试 |
 | [tools](tools/README.md) | 初始化、构建、烧写、实机联调和发布工具 |

@@ -30,7 +30,9 @@
 │   ├── tests/                          # 桌面回归、命令测试（commands/）与本机真实 SSH/SFTP 回环（ssh/）
 │   ├── tools/                          # 初始化、构建、直连/X5 烧写、特性解析、发布校验脚本与 README.md
 │   ├── host/x5/                        # RDK X5 串口登录 udev 规则、systemd 模板与安装脚本
-│   └── experiments/K99Probe/           # BLE 键盘诊断实验固件、监听脚本与排障记录
+│   └── experiments/                    # 独立硬件及协议实验
+│       ├── K99Probe/                   # BLE 键盘诊断实验固件、监听脚本与排障记录
+│       └── ssh-reuse/                  # LibSSH 服务端离线链接与回环探针
 ├── RDK-X5-RLCD-Terminal/               # V0.1 早期主机渲染原型源码、实测 CSV/JSON 与一/二/三阶段报告
 ├── skills/cyberterm/                   # 按任务加载的 AI Agent 技能与流程参考（非唯一知识源）
 │   ├── SKILL.md                        # 技能路由入口（引用权威文档，不复制大段规范）
@@ -41,7 +43,7 @@
 │   ├── REPOSITORY_STRUCTURE.md         # 本文（仓库结构与文件归属唯一权威）
 │   ├── CHANGELOG.md                    # 全版本演进时间线
 │   ├── 产品策划书.md                    # 当前产品定位、哲学与非目标
-│   ├── 技术开发路线图.md                # 正式中期路线图（止于 V3.0，V4.0 候选，V5.0+ 未定义）
+│   ├── 技术开发路线图.md                # 中期路线图（V3.1 可行性验证、V3.2 设计，V4.0 候选，V5.0+ 未定义）
 │   ├── 探索与创意.md                    # 独立创意池（与正式路线图隔离）
 │   ├── 独立联网终端.md                  # 当前 V2.2 用户操作指南（含 #笔记本键盘模式）
 │   ├── 开发环境.md                      # 当前硬件支持矩阵、验证状态与换板铁律
@@ -49,6 +51,7 @@
 │   ├── 国际化.md                        # 双语界面与字库契约
 │   ├── 功能设计模板.md                  # 8 节功能设计与 DSL 影响分析模板
 │   ├── V3.0/                           # 基础架构重构的顶层定稿、实施总纲与按步骤拆分的详细设计
+│   ├── V3.1-V3.2/                      # 两版远程访问共用总纲、资源预算与分步设计
 │   ├── render_docs.py                  # 历史 PDF 生成脚本（按需保留）
 │   ├── V1.9.5*.md / V1.9.6详细设计.md / V1.9.7*.md / V2.0*.md / V2.1*.md / V2.2详细设计.md   # 版本契约与设计文档（其中 V1.9.5交互审计.md 与 V1.9.5命令兼容矩阵.md 为 run.py 硬编码读取路径，严禁移动）
 │   ├── hardware/                       # README 平台索引与证据规则，每种板型一份 Markdown 硬件档案
@@ -91,6 +94,7 @@
 2. **版本专属文档**：以 `V<主>.<次>[.<修>]` 开头，明确绑定具体里程碑：
    - 活跃开发/当前正式版：`docs/V<ver>详细设计.md`、`docs/V<ver>.md`、`docs/V<ver>交互审计.md`、`docs/V<ver>命令兼容矩阵.md`、`docs/V<ver>实机验收.md`、`docs/V<ver>逐步验收.md`；
    - V3.0 的多文件设计集中在 [docs/V3.0/](V3.0/README.md)。以 `README.md` 为总纲，步骤文件用 `V3.0-NN-主题.md`，每步遵循八节模板。原顶层设计路径仅作导航，避免维护两份正文；
+   - V3.1 / V3.2 的远程访问设计集中在 [docs/V3.1-V3.2/](V3.1-V3.2/README.md)。共用总纲与测量规程，按 `V3.1-NN-主题.md`、`V3.2-NN-主题.md` 连续编号，各步沿用八节模板，阶段评审记录放在同目录；
    - 已被新正式版替代的历史版本文档：按归档流程迁入 `docs/history/releases/`，文件名保持原样便于追溯。
 3. **当前规范 vs 历史记录的硬性区分**：
    - 凡位于 `docs/history/`、`docs/verification/`、`RDK-X5-RLCD-Terminal/` 或旧版 `V1.x` 的文档，均须在顶部明确标注**版本与历史状态**，严禁把旧键位、旧命令或早期规划假设当作当前操作规范；
@@ -105,6 +109,7 @@
 |---|---|---|
 | 新版本功能设计 / 详细设计 | 按 `docs/功能设计模板.md` 复制为 `docs/V<ver>详细设计.md`（或专题 `docs/<专题>.md`） | 更新 `docs/README.md`，并在设计中完成 DSL 九问与资源预算 |
 | V3.0 分步设计 | `docs/V3.0/` | 从 `docs/README.md` 进入总纲，按步骤编号交叉引用，保留当前通用规范的唯一来源 |
+| V3.1 / V3.2 联合设计 | `docs/V3.1-V3.2/` | 两版共用资源规程，分别验收。实际发布统计仍以 `build/README.md` 为准 |
 | 双板正式版及候选应用与资源记录 | 按[归档规则](../skills/cyberterm/references/releases.md)写入两份带板型的应用和 `build/README.md` | 运行 `.\cyberterm.ps1 CheckReleases`，同步 `docs/CHANGELOG.md` |
 | 架构契约、安全/存储/协议专题 | 优先更新 `docs/architecture/系统架构与工程契约.md`；独立长专题放 `docs/architecture/<专题>.md` | 更新 `docs/README.md`；避免与 `AGENTS.md` 复制重复规则 |
 | 测试方法、质量规范、未测项记录 | 优先更新 `docs/quality/测试验收与证据分级.md`；版本实机验收表放 `docs/V<ver>实机验收.md` | 更新 `docs/README.md`，严禁把离线/回环/烧写结论混作实机验收 |

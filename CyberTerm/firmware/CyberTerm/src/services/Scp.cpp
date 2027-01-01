@@ -26,6 +26,9 @@
 #include <libssh/libssh.h>
 #include <thread>
 #endif
+#if defined(ARDUINO_ARCH_ESP32) || defined(CT_REAL_LIBSSH)
+#include "SshRuntime.h"
+#endif
 
 namespace CT::Scp {
 
@@ -551,7 +554,7 @@ static void runWorker(void *) {
 
   ssh_session sess = nullptr;
   ssh_channel ch = nullptr;
-  bool libInited = false;
+  CT::Ssh::Lease lease;
   uint32_t reqId = 1;
   uint32_t lastEmit = w.startedMs;
 
@@ -560,8 +563,12 @@ static void runWorker(void *) {
       res.message = CT_TEXT(ScpNoMem);
       break;
     }
-    if (ssh_init() != SSH_OK) break;
-    libInited = true;
+    auto acquired = lease.acquire(true);
+    if (acquired != CT::Ssh::Lease::Result::Ok) {
+      res.message = acquired == CT::Ssh::Lease::Result::Busy ?
+          CT_TEXT(ScpBusy) : CT_TEXT(SshInitializationFailed);
+      break;
+    }
 
     sess = ssh_new();
     if (!sess) break;
@@ -618,6 +625,7 @@ static void runWorker(void *) {
       res.message = CT_TEXT(ScpFailed);
       break;
     }
+    lease.authenticated();
     if (!sftpInit(ch, buf, BufCap)) break;
 
     if (w.spec.dir == Direction::Upload) {
@@ -934,7 +942,7 @@ static void runWorker(void *) {
   }
   if (ch) { ssh_channel_close(ch); ssh_channel_free(ch); }
   if (sess) { ssh_disconnect(sess); ssh_free(sess); }
-  if (libInited) ssh_finalize();
+  lease.reset();
   if (buf) { Profiles::wipe(buf, BufCap); free(buf); }
 
   res.elapsedMs = uint32_t(millis() - w.startedMs);

@@ -84,7 +84,7 @@
  "pin\0Configure unlock protection in the private form. Never put a PIN on the command line.\0在专用表单设置解锁保护。不要在命令行输入 PIN。"},
 {"alias","",CT::I18n::TextId::UsageAlias,OfflineOnly|ViEntry,renameAccount,
  "alias lab test\0Rename a saved profile. Use a unique name and verify the selected account.\0修改连接别名。名称须唯一，请核对目标账户。"},
-{"ssh","connect",CT::I18n::TextId::UsageSsh,BothEntries,intent<Action::Login>,
+{"ssh","connect ss",CT::I18n::TextId::UsageSsh,BothEntries,intent<Action::Login>,
  "ssh /connections/lab\0Bare aliases work everywhere. -k selects key and -p sets port for temporary login. Verify host fingerprints independently.\0裸别名全局有效。临时登录用 -k 选密钥，-p 选端口。请独立核对主机指纹。"},
 {"ps","",CT::I18n::TextId::UsagePs,NoArgs|ShellEntry|Redirectable,intent<Action::SshPs>,
  "ps\0List SSH session IDs, host, and foreground/background status. Use with fg or kill.\0列出 SSH 会话编号、主机和前后台状态。配合 fg 或 kill 使用。"},
@@ -147,6 +147,12 @@
  "scp /mnt/sd/note lab:/tmp/note\0Transfer one file via SFTP (up to 100 MiB). Supports directory targets (. or trailing /); review overwrite prompts.\0通过 SFTP 传输单个文件（最大 100 MiB）。支持目录目标（. 或末尾 /），请核对覆盖提示。"},
 #else
 {"scp","",CT::I18n::TextId::Count,NotBuilt|ShellEntry,nullptr},
+#endif
+#if CT_FEATURE_SSHD
+{"sshd","",CT::I18n::TextId::UsageSshd,BothEntries,intent<Action::Sshd>,
+ "sshd status\0Inspect, start, or stop the LAN SSH server. Requires local PIN and configured keys.\0查看、启动或停止局域网 SSH 服务。需要本机 PIN 和已配置的密钥。"},
+#else
+{"sshd","",CT::I18n::TextId::Count,NotBuilt|BothEntries,nullptr},
 #endif
 #ifdef CT_TEST_ENV
 #include "Environment.inc"

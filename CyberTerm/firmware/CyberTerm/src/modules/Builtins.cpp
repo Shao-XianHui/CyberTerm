@@ -112,7 +112,7 @@ static Result clearHistory(const Request &r,const Context &ctx){
 const char *buildVersion(){
   // One linked DROM record. Only the suffix is exposed on screen or CDC.
 #define CT_BUILD_RECORD "CTFW1|" CT_SOFTWARE_VERSION "|" CT_BOARD_NAME "|" CT_STR(CT_GIT_REV) \
-  "|" CT_STR(CT_GIT_DIRTY) "|" CT_STR(CT_FEATURE_PING) CT_STR(CT_FEATURE_SCP) "\0"
+  "|" CT_STR(CT_GIT_DIRTY) "|" CT_STR(CT_FEATURE_PING) CT_STR(CT_FEATURE_SCP) CT_STR(CT_FEATURE_SSHD) "\0"
   static const char info[]=CT_BUILD_RECORD
 #if CT_GIT_DIRTY
     CT_VERSION " " CT_STR(CT_GIT_HASH) " (dirty) " __DATE__ " " __TIME__;

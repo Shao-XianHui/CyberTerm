@@ -37,6 +37,13 @@ ACTIONS = ("doctor", "plan", "plan-4.2c", "status", "flash", "install", "capture
 def application(folder=BUILD, *, tricolor=False, current=False):
     board = "4.2C" if tricolor else "Mono"
     app, meta = firmware.verified(folder, board, current=current)
+    if "ssh_profile" in meta:
+        import ssh_profile
+        ssh_mode = "Server" if meta["features"].get("CT_FEATURE_SSHD") else "Client"
+        spec = ssh_profile.profile(ssh_mode, board)
+        ssh_profile.verify(spec)
+        check(meta["ssh_profile"] == ssh_profile.audit_build(folder, spec), "SSH profile changed")
+        print("LibSSH", spec["kind"], spec["sha"], "r"+str(spec["revision"]), board)
     head, dirty = firmware.revision()
     same = head == meta["commit"] and not dirty and not meta["dirty"]
     print(meta["version"], board, meta["commit"], "dirty" if meta["dirty"] else "clean",

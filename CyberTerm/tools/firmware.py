@@ -30,7 +30,7 @@ TARGETS = {
     "4.2C": ("CyberTerm-4.2C", "CT_RLCD_42C", "FlashSize=16M,PSRAM=opi,FlashMode=qio,PartitionScheme=custom"),
 }
 TAG = b"CTFW1|"
-IDENTITY = re.compile(rb"CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])\x00")
+IDENTITY = re.compile(rb"CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])([01])?\x00")
 
 _PART_TYPES = {"app": 0x00, "data": 0x01}
 _PART_SUBTYPES = {
@@ -169,11 +169,13 @@ def identity(app, board):
         offset += size
     check((offset | 15) == len(app)-33 and app[-33] == checksum, "Bad segment checksum")
     check(match and app.count(TAG) == 1, "Missing, malformed or duplicate firmware identity")
-    version, actual, commit, dirty, ping, scp = [s.decode() for s in match.groups()]
+    version, actual, commit, dirty, ping, scp, sshd = [s.decode() if s is not None else None for s in match.groups()]
     check(actual == board, "Firmware target mismatch")
     check(len(app) <= expected_capacity(version), "Application exceeds partition capacity")
-    return dict(board=actual, version=version, commit=commit, dirty=dirty=="1",
-                features={"CT_FEATURE_PING": int(ping), "CT_FEATURE_SCP": int(scp)})
+    feats = {"CT_FEATURE_PING": int(ping), "CT_FEATURE_SCP": int(scp)}
+    if sshd is not None:
+        feats["CT_FEATURE_SSHD"] = int(sshd)
+    return dict(board=actual, version=version, commit=commit, dirty=dirty=="1", features=feats)
 
 
 def _parse_build_props(raw):
@@ -185,7 +187,7 @@ def _parse_build_props(raw):
     return props
 
 
-def inspect(directory, board):
+def inspect(directory, board, *, study=False):
     app = (directory / (STEM+"bin")).read_bytes()
     meta = identity(app, board)
     opts = json.loads((directory/"build.options.json").read_text(encoding="utf8"))
@@ -193,6 +195,8 @@ def inspect(directory, board):
     check(opts["fqbn"] == target["fqbn"], "Unexpected board FQBN")
     props = _parse_build_props(opts.get("customBuildProperties", ""))
     flags = props.get("compiler.cpp.extra_flags", "").split()
+    check([f for f in flags if f.startswith("-DCT_SSH_STUDY")] ==
+          (["-DCT_SSH_STUDY=1"] if study else []), "SSH study cannot be used as application firmware")
     check([f for f in flags if f.startswith("-DCT_RLCD_")] == ["-D"+target["flag"]+"=1"]
           and "-DCT_GIT_REV="+meta["commit"] in flags
           and "-DCT_GIT_DIRTY="+str(int(meta["dirty"])) in flags
@@ -216,8 +220,11 @@ def inspect(directory, board):
 
 def seal(board, cli):
     import features  # The X5 image check runs without the host feature resolver.
+    import ssh_profile
     directory = folder(board)
     _, meta = inspect(directory, board)
+    ssh_mode = "Server" if meta["features"].get("CT_FEATURE_SSHD") else "Client"
+    meta["ssh_profile"] = ssh_profile.audit_build(directory, ssh_profile.profile(ssh_mode, board))
     check((meta["commit"], meta["dirty"]) == revision(), "Source changed during build")
     resolved = features.RESOLVED_PATH.read_text(encoding="utf8")
     for key, value in meta["features"].items():

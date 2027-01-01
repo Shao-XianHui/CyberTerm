@@ -10,6 +10,7 @@ param(
     [string]$Version,
     [string]$Port,
     [switch]$DefaultFeatures,
+    [ValidateSet('Client','Empty','Probe', IgnoreCase=$false)][string]$SshStudy='Client',
     [string[]]$FeatureOverride,
     [switch]$Candidate,
     [switch]$ConfirmMigrate,
@@ -23,6 +24,9 @@ $oldPath=$env:Path
 $savedTemp=@{}
 Push-Location $PSScriptRoot
 try {
+    if ($SshStudy -ne 'Client' -and $Action -notin 'Build','Plan','Doctor') {
+        throw 'SSH experiments support offline Build, Plan and Doctor only'
+    }
     if ($Action -in 'Flash','FlashDirect','MigrateCheck','Migrate','RestoreFlash','Release' -and !$PSBoundParameters.ContainsKey('Board')) {
         throw 'Explicit -Board required for writing, migration or release'
     }
@@ -34,8 +38,8 @@ try {
         throw 'Expected one board. -Candidate requires Release, FlashDirect or Migrate'
     }
     $targetBoard=if ($Board[0] -eq '4.2C') { '4.2C' } else { 'Mono' }
-    if ($targetBoard -eq '4.2C' -and $Action -notin 'Build','Plan','FlashDirect','MigrateCheck','Migrate','RestoreFlash') {
-        throw '4.2C supports Build, Plan, registered USB FlashDirect and Migrate/RestoreFlash only'
+    if ($targetBoard -eq '4.2C' -and $Action -notin 'Build','Plan','FlashDirect','MigrateCheck','Migrate','RestoreFlash','Doctor') {
+        throw '4.2C supports Doctor, Build, Plan, registered USB FlashDirect and Migrate/RestoreFlash only'
     }
     if ($Case -and $Action -ne 'Test') { throw 'Use -Case with Test only' }
     if ($Action -ne 'Init' -and ($WithX5 -or $BuildOnly)) { throw 'Use -WithX5 or -BuildOnly only with Init' }
@@ -85,6 +89,12 @@ try {
         & $Python -B -X utf8 .\CyberTerm\tools\ct.py $Task @extra
         if ($LASTEXITCODE) { throw "CyberTerm $Task failed ($LASTEXITCODE)" }
     }
+    if ($Action -eq 'Doctor' -or ($Action -eq 'Plan' -and $SshStudy -ne 'Client')) {
+        $task=if ($Action -eq 'Doctor') { 'select' } else { 'plan' }
+        & $Python -B -X utf8 .\CyberTerm\tools\ssh_profile.py $task $SshStudy $targetBoard
+        if ($LASTEXITCODE) { throw 'SSH profile verification failed' }
+        if ($Action -eq 'Plan') { return }
+    }
     if ($Action -eq 'Doctor') {
         Invoke-CyberTermTool doctor
         try {
@@ -130,8 +140,9 @@ try {
         return
     }
     if ($Action -in 'Build','Flash') {
-        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -TargetBoard $targetBoard -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride
+        & .\rlcd.ps1 -Sketch .\CyberTerm\firmware\CyberTerm -TargetBoard $targetBoard -DefaultFeatures:$DefaultFeatures -FeatureOverride $FeatureOverride -SshStudy $SshStudy
         if (!$?) { throw 'Compilation failed' }
+        if ($SshStudy -ne 'Client') { return }
         Invoke-CyberTermTool plan
         if ($Action -eq 'Build') { return }
     }

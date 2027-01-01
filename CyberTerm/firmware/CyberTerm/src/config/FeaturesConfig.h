@@ -16,10 +16,18 @@
 #define CT_FEATURE_SCP 0
 #endif
 
+#ifndef CT_FEATURE_SSHD
+#define CT_FEATURE_SSHD 0
+#endif
+
 #if (CT_FEATURE_PING != 0) && (CT_FEATURE_PING != 1)
 #error "CT_FEATURE_PING must be 0 or 1"
 #endif
 
 #if (CT_FEATURE_SCP != 0) && (CT_FEATURE_SCP != 1)
 #error "CT_FEATURE_SCP must be 0 or 1"
+#endif
+
+#if (CT_FEATURE_SSHD != 0) && (CT_FEATURE_SSHD != 1)
+#error "CT_FEATURE_SSHD must be 0 or 1"
 #endif

@@ -24,14 +24,27 @@ static bool prefixMatches(const char *names,const char *prefix,size_t len,const 
   }
   return false;
 }
+bool isRemoteCommandAllowed(const char *name, bool shareEnabled) {
+  if (!name || !*name) return false;
+  if (!strcmp(name, "help") || !strcmp(name, "exit") ||
+      !strcmp(name, "info") || !strcmp(name, "uname") ||
+      !strcmp(name, "uptime") || !strcmp(name, "free")) {
+    return true;
+  }
+  if (!shareEnabled) return false;
+  return !strcmp(name, "df") || !strcmp(name, "pwd") ||
+         !strcmp(name, "cd") || !strcmp(name, "ls") || !strcmp(name, "cat");
+}
 static bool inOrigin(const CommandSpec &s,Origin source){
   if(s.policy&LegacyBlocked)return false;
   if(source==Origin::Vi)return (s.policy&ViEntry)!=0;
   if(source==Origin::Shell)return (s.policy&ShellEntry)!=0;
+  if(source==Origin::Remote)return isRemoteCommandAllowed(s.name, true);
   return true;
 }
 static bool matchesInOrigin(const CommandSpec &s,const char *name,size_t len,Origin source){
   if(!strcmp(s.name,name))return true;
+  if(source==Origin::Remote)return false;
   // Shared commands never copy Vi aliases (h, ?, connect, i, in) into Shell.
   if(source==Origin::Shell && (s.policy&ViEntry))return false;
   return matches(s.aliases,name,len);
@@ -45,6 +58,7 @@ static const char *usageFor(const CommandSpec &s,Origin source){
   if(source==Origin::Shell){
     if(!strcmp(s.name,"help"))return CT_TEXT(ShellUsageHelp);
     if(!strcmp(s.name,"info"))return CT_TEXT(ShellUsageInfo);
+    if(!strcmp(s.name,"sshd"))return CT_TEXT(ShellUsageSshd);
     const char *u=s.usage;
     return (*u==':')?u+1:u;
   }
@@ -95,6 +109,7 @@ Result Registry::resolve(const Request &request,const CommandSpec *&spec) const 
   if(spec)return {};
   const CommandSpec *any=find(request.name);
   if(any){
+    if(request.source==Origin::Remote)return {Status::Denied,CT_TEXT(CommandNotAllowed)};
     if(any->policy&LegacyBlocked)return {Status::Denied,legacyMessage(any->name)};
     if(request.source==Origin::Vi)return {Status::Denied,CT_TEXT(UseInShellMode)};
     if(request.source==Origin::Shell){
@@ -143,6 +158,8 @@ Result Registry::submit(Request request,const Context &ctx) const {
   const CommandSpec *spec=nullptr;
   Result resolved=resolve(request,spec);
   if(!resolved.ok())return resolved;
+  if(request.source==Origin::Remote && !isRemoteCommandAllowed(spec->name, true))
+    return {Status::Denied,CT_TEXT(CommandNotAllowed)};
   if(request.source==Origin::Script && !(spec->policy&ScriptAllowed))
     return {Status::Denied,CT_TEXT(CommandNotAllowedInScript)};
   if(spec->policy&NotBuilt)return {Status::Denied,CT_TEXT(FeatureNotBuilt)};

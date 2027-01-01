@@ -11,6 +11,10 @@
 #endif
 #include "Remote.h"
 #include "Terminal.h"
+#include "src/services/SshRuntime.h"
+#ifdef CT_SSH_STUDY
+#include <CtSshProbe.h>
+#endif
 
 namespace Remote {
 struct Slot {
@@ -29,7 +33,7 @@ struct Slot {
   uint8_t out[128]{};
   size_t outOff=0,outLen=0;
   bool pending=false;
-  bool hasLibRef=false;
+  CT::Ssh::Lease lease;
 };
 
 static Slot slots[MaxSessions];
@@ -39,8 +43,7 @@ static char authPass[97]{},authKeyPem[512]{};
 static int authOwner=-1;
 static std::atomic<unsigned> spare{0};
 static std::atomic<uint32_t> keepaliveMs{25000};
-static std::mutex sLibMutex,sWorkerMutex;
-static int sLibRefs=0;
+static std::mutex sWorkerMutex;
 static bool sWorkerRunning=false;
 
 static void wipe(void *p,size_t size){
@@ -48,17 +51,6 @@ static void wipe(void *p,size_t size){
   while(size--)*b++=0;
 }
 static bool validId(int id){return id>=0 && id<MaxSessions;}
-
-static bool acquireLibssh(){
-  std::lock_guard<std::mutex> lk(sLibMutex);
-  if(sLibRefs==0 && ssh_init()!=SSH_OK)return false;
-  ++sLibRefs;
-  return true;
-}
-static void releaseLibssh(){
-  std::lock_guard<std::mutex> lk(sLibMutex);
-  if(sLibRefs>0 && --sLibRefs==0)ssh_finalize();
-}
 
 static void sampleStack(){
 #ifdef ARDUINO_ARCH_ESP32
@@ -111,7 +103,8 @@ void authenticateKey(int id,const char *pem){
 }
 
 bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut,size_t fingerLen){
-  if(!acquireLibssh())return false;
+  CT::Ssh::Lease lease;
+  if(lease.acquire(false)!=CT::Ssh::Lease::Result::Ok)return false;
   bool ok=false;
   ssh_key priv=nullptr,pubkey=nullptr;
   char *privB64=nullptr,*pubB64=nullptr,*fpText=nullptr;
@@ -139,7 +132,6 @@ bool generateKey(char *pem,size_t pemLen,char *pub,size_t pubLen,char *fingerOut
   if(hash)ssh_clean_pubkey_hash(&hash);
   if(pubkey)ssh_key_free(pubkey);
   if(priv)ssh_key_free(priv);
-  releaseLibssh();
   return ok;
 }
 
@@ -182,7 +174,7 @@ static void closeSlotSession(Slot &sl,CT::I18n::TextId reason){
   wipe(sl.out,sizeof sl.out);
   sl.outOff=sl.outLen=0;
   sl.result=reason;
-  if(sl.hasLibRef){sl.hasLibRef=false;releaseLibssh();}
+  sl.lease.reset();
   sl.state=Finished;
 }
 
@@ -213,8 +205,12 @@ static CT::I18n::TextId classifyConnectError(ssh_session s){
 
 static void beginConnect(Slot &sl){
   if(sl.stop){closeSlotSession(sl,CT::I18n::TextId::SshCancelled);return;}
-  if(!acquireLibssh()){closeSlotSession(sl,CT::I18n::TextId::SshInitializationFailed);return;}
-  sl.hasLibRef=true;
+  const auto acquired=sl.lease.acquire(true);
+  if(acquired!=CT::Ssh::Lease::Result::Ok){
+    closeSlotSession(sl,acquired==CT::Ssh::Lease::Result::Busy ?
+                     CT::I18n::TextId::SshBusy : CT::I18n::TextId::SshInitializationFailed);
+    return;
+  }
   ssh_session s=ssh_new();
   if(!s){closeSlotSession(sl,CT::I18n::TextId::SshInitializationFailed);return;}
   sl.sess=s;
@@ -298,6 +294,7 @@ static void finishAuth(Slot &sl){
   sl.outOff=sl.outLen=0;
   sl.lastIo=sl.lastPing=millis();
   sl.written=0;sl.pending=false;
+  sl.lease.authenticated();
   sl.state=Online;
 }
 
@@ -471,11 +468,13 @@ int start(const char *name,unsigned number,const char *login){
   sl.port=number;
   sl.stop=false;sl.submitted=false;sl.useKey=false;
   sl.queued=0;sl.marker=UINT32_MAX;sl.completed=0;sl.ptyTime=0;
-  sl.sess=nullptr;sl.ch=nullptr;sl.hasLibRef=false;
+  sl.sess=nullptr;sl.ch=nullptr;
   sl.rx=xStreamBufferCreate(2048,1);
   sl.tx=xStreamBufferCreate(256,1);
-  sl.state=Connecting;
-  if(sl.rx && sl.tx && ensureWorker())return id;
+  if(sl.rx && sl.tx){
+    sl.state=Connecting;
+    if(ensureWorker())return id;
+  }
   releaseBuffers(sl);
   sl.state=Idle;
   return -1;

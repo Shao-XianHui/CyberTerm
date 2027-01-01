@@ -17,10 +17,10 @@ struct Result {
 };
 constexpr size_t CommandLimit=400;
 const char *buildVersion();
-enum class Origin : uint8_t { Vi, Menu, Script, Shell };
+enum class Origin : uint8_t { Vi, Menu, Script, Shell, Remote };
 enum class Action : uint8_t {
   Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, Version, DeviceKey,
-  SshKeygen, SshCopyId, Ping, Scp,
+  SshKeygen, SshCopyId, Ping, Scp, Sshd,
   Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
@@ -86,8 +86,10 @@ enum class Local : uint8_t {
   ForgetNetwork, JoinNetwork, CancelNetwork, ReleaseScan, AutoNetwork, DeleteAccount,
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
   LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
-  BackupSave, BackupLoad, ClearHistory, Reboot
+  BackupSave, BackupLoad, ClearHistory, Reboot,
+  SshdStart, SshdStop, SshdHostKey, SshdUserKey, SshdRevoke, SshdShare
 };
+bool isRemoteCommandAllowed(const char *name, bool shareEnabled);
 template<class Run>
 Result Registry::submit(Local op,const Context &ctx,Run run) const {
   if(ctx.locked && op!=Local::Unlock && op!=Local::Reset && op!=Local::CancelSsh &&
