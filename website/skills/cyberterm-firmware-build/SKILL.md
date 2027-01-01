@@ -7,7 +7,7 @@ description: 执行或衔接 CyberTerm 双目标（Mono 黑白屏 + 4.2C 三色�
 
 ## 1. 适用场景
 - 构建并离线检验 **Mono（黑白屏）** 与 **4.2C（三色屏）** 成对 ESP32-S3 应用固件（例如生成 V2.2 正式 `.bin` 对）；
-- 校验 `CTFW1|<ver>|<Mono|4.2C>|<commit>|<dirty>|<ping><scp>` 嵌入式身份标记、双板独立分区表与 SHA-256；
+- 校验 `CTFW1|<ver>|<Mono|4.2C>|<commit>|<dirty>|<ping><scp>` 嵌入式身份标记、版本对应的分区表与 SHA-256；
 - 将已验收的正式双板固件 SHA-256 登记同步到 `website/js/firmware.js` 白名单。
 
 ## 2. 前置条件
@@ -25,7 +25,7 @@ description: 执行或衔接 CyberTerm 双目标（Mono 黑白屏 + 4.2C 三色�
    .\cyberterm.ps1 Doctor
    .\cyberterm.ps1 Test
    ```
-2. **分别构建并离线核验双目标固件（默认特性 `+ping -scp`）**：
+2. **分别构建并离线核验双目标固件（按版本采用默认特性）**：
    ```powershell
    # 黑白屏（Mono）
    .\cyberterm.ps1 Build -Board Mono -DefaultFeatures
@@ -35,13 +35,13 @@ description: 执行或衔接 CyberTerm 双目标（Mono 黑白屏 + 4.2C 三色�
    .\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures
    .\cyberterm.ps1 Plan -Board 4.2C
    ```
-   核验每个产物均包含唯一 DROM 标记 `CTFW1|<ver>|<Mono|4.2C>|<40-hex-commit>|0|10`、大小 `<= 3 MiB`、合法 `0xE9` / `Chip ID=9` / `esp_app_desc_t` / XOR / 内置 SHA-256。
+   核验每个产物均包含唯一 DROM 标记 `CTFW1|<ver>|<Mono|4.2C>|<40-hex-commit>|0|<ping><scp>`、对应版本默认特性与大小上限（V2.6 起 4 MiB，此前 3 MiB）、合法 `0xE9` / `Chip ID=9` / `esp_app_desc_t` / XOR / 内置 SHA-256。
 3. **成对归档发布（须维护者批准）**：
    - 将审核通过的镜像对归档为 `build/CyberTerm-V<ver>-Mono.bin` 与 `build/CyberTerm-V<ver>-4.2C.bin`，并同步追加到 `build/README.md`；
    - 运行 `.\cyberterm.ps1 CheckReleases` 核验所有历史行与新行 SHA-256 一致。
-4. **同步网站校验白名单**：
+4. **双板实机通过并正式发布后同步网站校验白名单**。候选不得登记。详见[成对发布](../../../skills/cyberterm/references/releases.md)。：
    - 在 `website/js/firmware.js` 的 `KNOWN_RELEASE_IMAGES` 登记两个新镜像的精确 SHA-256、字节数与 `board`（`rlcd42-mono` / `rlcd42-tricolor`）；
-   - 核对 `website/js/core/esp32s3-constants.js` 分区表指纹未混用（Mono `ace02503...` `app0` 3 MiB；4.2C `4b2ac7db...` `factory` 8 MiB）；
+   - 核对 `website/js/core/esp32s3-constants.js`。自 V2.6 起两板共用 `ct_16m_ota4m_v1`，均要求 `app0` 启动。历史布局只用于对应旧版。参见[工程工具](../../../CyberTerm/tools/README.md)。
    - 运行 `cd website && npm run test:unit && npm run test:all` 验证通过。
 
 ## 5. 自动化测试命令
@@ -49,13 +49,13 @@ description: 执行或衔接 CyberTerm 双目标（Mono 黑白屏 + 4.2C 三色�
 .\cyberterm.ps1 CheckReleases
 Set-Location website
 npm run test:unit
-npm run test:hardware   # 只读核验 V2.2 产物已就位且哈希匹配
+# 仅 E4 V2.2 历史基线使用 npm run test:hardware，不适用于当前布局
 ```
 
 ## 6. 安全边界
 - **严禁**拿旧版镜像（如 V1.9.5、V2.1）冒充 V2.2 验收产物；
 - **严禁**把重新编译但未实测的脏提交二进制（`CT_GIT_DIRTY=1`）登记为正式发布镜像；
-- **严禁**混用 Mono `app0`（`ace02503...`）与 4.2C `factory`（`4b2ac7db...`）分区表或跨板互刷；
+- **严禁**跨板互刷或跨布局直接升降级。仅 V2.5 及以前按 Mono 3 MiB `app0` 与 4.2C 原厂 8 MiB `factory` 区分旧表。
 - **严禁**未经维护者授权修改正式固件源码或覆盖既有 `build/CyberTerm-V*.bin`。
 
 ## 7. 常见故障及恢复方法
@@ -64,7 +64,7 @@ npm run test:hardware   # 只读核验 V2.2 产物已就位且哈希匹配
 
 ## 8. 验收标准
 - `build/CyberTerm-V<ver>-Mono.bin` 与 `build/CyberTerm-V<ver>-4.2C.bin` 字节数、SHA-256、`CTFW1` 标记与 `build/README.md` 100% 一致；
-- `cd website && npm run test:unit` 全部通过（含双向跨板阻断与独立分区表用例）。
+- `cd website && npm run test:unit` 全部通过（含双向跨板阻断与版本分区匹配用例）。
 
 ## 9. 相关知识文档链接
 - [E4 V2.2 双板验收基线](../../docs/E4-ACCEPTANCE.md)

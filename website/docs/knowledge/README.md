@@ -24,7 +24,7 @@
 ### 2. 硬件与 USB 底层（`hardware/`）
 - [ESP32-S3 双 USB 模式与 1200 bps Touch](hardware/esp32s3-usb-modes.md) — TinyUSB CDC vs USB-Serial/JTAG、PID `0x1001` 碰撞、`open(1200)` `NetworkError` 判定、`UARTDEV_BUF_NO=4` 实证。
 - [ESP32-S3 复位机制与寄存器实证](hardware/usb-reset-mechanisms.md) — `RTC_CNTL_OPTION1_REG` 与 `GPIO_STRAP_REG`、RTS HardReset vs RTC RWDT 实机对比、中途关口隐式复位风险。
-- [双板硬件档案与差异](hardware/board-profiles.md) — 黑白屏与三色屏独立配置、分区表基线与三色屏当前限制。
+- [双板硬件档案与差异](hardware/board-profiles.md) — 两板独立身份、V2.6 起的统一布局与历史分区条件。
 
 ### 3. 工程实现（`engineering/`）
 - [烧写顶层状态机](engineering/flashing-state-machine.md) — 全链路状态转移、并发会话互斥与 `WrittenUnconfirmed` 诚实边界。
@@ -53,7 +53,7 @@
 | 跨模式设备身份与 MAC | `js/core/device-manager.js`, `js/core/esp32s3-constants.js` | `tests/core-modules.test.mjs` | `research/results/raw/B01-20261229-010653.json`, `B02a-20261229-014516.json` |
 | 双 USB 模式与 1200 bps | `js/core/bootloader-manager.js`, `js/core/esp32s3-constants.js` | `tests/core-modules.test.mjs`, `tests/orchestrator.test.mjs` | `research/results/b02b/raw/B02b1-Edge-20261229-021137.json`, `B02b3b2-...-step2-bounce.log` |
 | 复位机制与寄存器实证 | `js/core/reset-manager.js`, `js/core/esp32s3-constants.js` | `tests/core-modules.test.mjs` | `research/results/b02b2/raw/B02b2-Edge-20261229-022224.json`, `b02b3a/raw/B02b3a-Edge-20261229-023517.json`, `b02b3b/raw/B02b3b{1,2}-*.json` |
-| 双板档案与独立分区校验 | `js/firmware.js`, `js/core/esp32s3-constants.js`, `js/core/firmware-verifier.js` | `tests/firmware.test.mjs`, `tests/core-modules.test.mjs` | `origin/main:CyberTerm/tools/direct.py`, `origin/main:CyberTerm/tools/firmware.py`, `origin/main:docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md` |
+| 双板档案与按版本校验分区 | `js/firmware.js`, `js/core/esp32s3-constants.js`, `js/core/firmware-verifier.js` | `tests/firmware.test.mjs`, `tests/core-modules.test.mjs` | `origin/main:CyberTerm/tools/direct.py`, `origin/main:CyberTerm/tools/firmware.py`, `origin/main:docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md` |
 | 状态机、串口与错误恢复 | `js/core/orchestrator.js`, `js/core/serial-session-manager.js`, `js/main.js` | `tests/orchestrator.test.mjs`, `tests/flasher.test.mjs`, `research/playwright/e3-site-e2e.mjs` | `research/results/b02b3a/raw/*.json`, `b02b3b/raw/*.json` |
 | 本地生产等效与部署回滚 | `local-prod/{server,cli,hardware-preflight}.mjs`, `deploy/deploy-vimer.mjs` | `tests/local-prod.test.mjs`, `tests/deploy.test.mjs`, `research/playwright/e3-site-e2e.mjs` | `deploy/nginx-vimer.top.conf`, `deploy/DEPLOY.md` |
 

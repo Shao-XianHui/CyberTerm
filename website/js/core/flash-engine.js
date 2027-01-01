@@ -8,7 +8,7 @@
  * - Single open serial session at fixed 115200 bps (never calls changeBaudrate / close-reopen).
  * - Corrects upstream esptool-js UARTDEV_BUF_NO_USB=3 bug (uses ESP-IDF v5.4.1 constant 4 = USJ).
  * - Disables RWDT and enables SWD auto-feed on USJ before stub/flash write (matching esptool 5.3.1).
- * - Strictly restricts flash writes to APP_OFFSET (0x10000), eraseAll=false, <= 3 MiB.
+ * - Strictly restricts flash writes to APP_OFFSET (0x10000), eraseAll=false, 4 MiB for V2.6+, 3 MiB for legacy.
  * - Verifies device-side SPI_FLASH_MD5 and reads back 288-byte 0x10000 app header before reset.
  */
 
@@ -279,6 +279,25 @@ export class FlashEngine {
     };
   }
 
+  // Same boot_app0 signature as CyberTerm/tools/direct.py. A matching
+  // partition table alone cannot prove that app0 is selected.
+  async verifyUnifiedBootSelection() {
+    if (!this.loader) throw new FlashEngineError("NO_SESSION", "尚未建立 ROM 会话");
+    const boot = await runWithTimeout(
+      this.loader.readFlash(0xe000, 8192, null),
+      this.timeouts.checkMs,
+      () => new FlashEngineError("CHECK_TIMEOUT", "读取 OTA 启动选择超时")
+    );
+    const matches = (offset, bytes) => bytes.every((value, i) => boot[offset + i] === value);
+    if (boot?.length !== 8192 ||
+        !matches(0, [1, 0, 0, 0]) ||
+        !matches(24, [255, 255, 255, 255, 0x9a, 0x98, 0x43, 0x47]) ||
+        !matches(4096, [0, 0, 0, 0]) ||
+        !matches(4120, Array(8).fill(255))) {
+      throw new FlashEngineError("OTA_SELECTION_UNKNOWN", "未确认 app0 启动选择，已停止");
+    }
+  }
+
   /**
    * Write validated application firmware strictly to boardProfile.appOffset (0x10000),
    * never erasing whole chip or touching bootloader/partition/NVS regions.
@@ -287,7 +306,10 @@ export class FlashEngine {
     if (!this.loader) {
       throw new FlashEngineError("NO_SESSION", "尚未建立 ROM 会话");
     }
-    const cap = maxAppSize || boardProfile.unifiedAppMaxSize || boardProfile.appMaxSize;
+    const cap = Math.min(maxAppSize, boardProfile.appMaxSize);
+    if (!Number.isSafeInteger(cap) || cap <= 0) {
+      throw new FlashEngineError("INVALID_IMAGE", "无法确定应用容量，已拒绝写入。");
+    }
     if (!(bytes instanceof Uint8Array) || bytes.length === 0 || bytes.length > cap) {
       throw new FlashEngineError("INVALID_IMAGE", "固件大小超出应用分区范围，已拒绝写入。");
     }

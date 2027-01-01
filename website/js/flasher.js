@@ -1,6 +1,6 @@
 /**
  * CyberTerm Website V0.1 — Flasher state machine & Web Serial / esptool-js bridge.
- * Single source of truth for flashing state, session-guarded async callbacks,
+ * Legacy Mono state machine. The current dual-board UI uses core/orchestrator.js for
  * partition verification, MD5 device verification, and safe resource cleanup.
  */
 
@@ -696,6 +696,10 @@ export class FlashController {
         () => new Error("Partition table read timed out")
       );
       if (mySession !== this.sessionSeq) return false;
+      // This legacy controller has no dual-board selection or unified-layout flow.
+      if (this.firmware?.requiresUnifiedLayout || this.firmware?.ctfw1?.board === "4.2C") {
+        throw new FlashGuardError("PARTITION_MISMATCH", "旧版入口仅支持历史 Mono 布局", "请使用双板核验入口。");
+      }
       const partCheck = await validatePartitionTable(partBytes);
       if (!partCheck.ok) {
         this.deviceMeta = `${chipName || "ESP32-S3"} · 分区不匹配`;

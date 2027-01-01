@@ -1,5 +1,7 @@
 # 双板实机验收标准（Hardware Acceptance — Phase E4）
 
+> 本页仅记录 E4 V2.2 历史验收。V2.6 起使用[统一布局](../hardware/board-profiles.md)，不得沿用下列分区条件。
+>
 > **权威验收基线**：详见独立正式基线文档 [`website/docs/E4-ACCEPTANCE.md`](../../E4-ACCEPTANCE.md)。  
 > **当前状态**：**[D] 尚未具备启动 V2.2 实机烧写的全部前置条件**（`origin/main` 与 `website` 分支 `build/` 中均尚无 `CyberTerm-V2.2-Mono.bin` 与 `CyberTerm-V2.2-4.2C.bin`，且两块实物板均处于离线状态）。**严禁用 V1.9.5 或 V2.1 替代 V2.2 进行正式验收。**
 

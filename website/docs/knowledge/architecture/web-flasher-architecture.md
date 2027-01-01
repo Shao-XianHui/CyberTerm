@@ -35,4 +35,4 @@ website/vendor/esptool-js/bundle.js                 (官方 esptool-js@0.8.0 原
 
 - 严格 CSP `connect-src 'none'`：本地固件 `.bin` 仅在浏览器内存中读取、校验与写入，**绝不上传任何服务器** [A]。
 - 初始打开页面仅加载自有 HTML/CSS/JS（共 ~90 KiB 量级），**不加载 `337 KiB` 的 `vendor/esptool-js/bundle.js`** [A]。
-- 写范围硬锁定为 `0x10000` 应用分区（最大 `3 MiB`），严禁 `eraseAll`、严禁修改 `0x0` Bootloader、`0x8000` 分区表、`0x9000` NVS 与 eFuse [B][C]。
+- 写范围硬锁定为 `0x10000` 应用分区（V2.6 起两板均要求统一布局、`app0` 启动和 4 MiB 上限，历史版本按板型匹配旧布局，上限 3 MiB），严禁 `eraseAll`、严禁修改 `0x0` Bootloader、`0x8000` 分区表、`0x9000` NVS 与 eFuse [B][C]。

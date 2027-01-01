@@ -35,7 +35,7 @@ V1.9.4 起支持静态编译特性裁剪：`CyberTerm/firmware/CyberTerm/src/con
 
 ## 3. 选择发布镜像与恢复旧版
 
-从[资源表](build/README.md)按板型下载正式版并核对 SHA-256。V2.6 起工具要求两板使用统一布局。4.2C 原厂 factory 只适用于此前的对应历史版，AGENTS 与工具的冲突未解决前暂停写板。请按[工具说明](CyberTerm/tools/README.md)核验身份、分区和启动条件。维护者使用原始构建配套文件验证归档，单独下载的 BIN 缺少这些文件。
+从[资源表](build/README.md)按板型下载正式版并核对 SHA-256。自 [V2.6](docs/V2.6详细设计.md) 起，两板统一采用 `ct_16m_ota4m_v1`，普通升级目标均为 `0x10000` 的 4 MiB `app0`。V2.5 及以前的 Mono 3 MiB `app0` 和 4.2C 原厂 8 MiB `factory` 仅用于对应历史版本。实读布局或启动条件不匹配时停止。请按[工具说明](CyberTerm/tools/README.md)核验身份、分区和启动条件。维护者使用原始构建配套文件验证归档，单独下载的 BIN 缺少这些文件。
 
 ### 仅供历史黑白版回退（会覆盖当前应用）
 

@@ -256,7 +256,7 @@ test("CTFW1 embedded identity parser & dual-board cross-protection distinguish V
   const monoTableOn42C = await verifier.verifyDevicePartitionTable(monoTable, BOARD_PROFILES["rlcd42-tricolor"]);
   assert.equal(monoTableOn42C.ok, false);
   assert.equal(monoTableOn42C.code, "PARTITION_MISMATCH");
-  assert.equal(BOARD_PROFILES["rlcd42-tricolor"].expectedPartitionSha256, EXPECTED_42C_PARTITION_SHA256);
+  assert.equal(BOARD_PROFILES["rlcd42-tricolor"].legacy.expectedPartitionSha256, EXPECTED_42C_PARTITION_SHA256);
 
   // Verify V2.1 dual-board allowlist entries exist
   assert.equal(KNOWN_RELEASE_IMAGES["ccf757ca49f83aae359eb6c4039e1e20717c370dda2f66696f45905ad3df3d4b"].board, "rlcd42-mono");
@@ -376,6 +376,12 @@ test("V2.6 unified 4 MiB dual-OTA partition table & strict version-to-layout mat
   const v25Img = buildSyntheticAppImage({ payloadSize: 512, ctfw1Tag: `CTFW1|V2.5|Mono|${"a".repeat(40)}|0|11` });
   const v26Res = await verifier.validateLocalImage(v26Img, "v26.bin", BOARD_PROFILES["rlcd42-mono"], { allowUnlisted: true });
   const v25Res = await verifier.validateLocalImage(v25Img, "v25.bin", BOARD_PROFILES["rlcd42-mono"], { allowUnlisted: true });
+  for (const layout of [undefined, null, "", "unknown", "factory"]) {
+    for (const fw of [v26Res, v25Res]) {
+      assert.equal(verifier.verifyFirmwareLayoutCompatibility(fw, { layout }).code, "LAYOUT_UNKNOWN");
+    }
+  }
+  assert.equal(verifier.verifyFirmwareLayoutCompatibility({}, { layout: "legacy" }).code, "LAYOUT_UNKNOWN");
   assert.equal(v26Res.requiresUnifiedLayout, true);
   assert.equal(v25Res.requiresUnifiedLayout, false);
 

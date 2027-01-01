@@ -95,8 +95,8 @@ stateDiagram-v2
 ### 3.1 `DeviceManager`（`website/js/core/device-manager.js`）
 - **职责**：维护双板独立硬件档案、规范化 MAC 与跨模式身份关联、防双板误烧。
 - **双板独立配置（不强行统一）**：
-  - `rlcd42-mono`：Waveshare ESP32-S3-RLCD-4.2（黑白屏），`chipId=9`，`appOffset=0x10000`，`appMaxSize=3 MiB`，`partitionOffset=0x8000`，`partitionSize=3072 B`，`expectedPartitionSha256="ace02503447d0f470692e65fa76002f2d77a92dc81cd3813d8aa66718d716da9"`。
-  - `rlcd42-tricolor`：三色屏 ESP32-S3 独立配置项（预留独立 `expectedPartitionSha256` 与固件校验表，不复用黑白屏哈希，待 E4 三色屏实机核验后填入精确基线）。
+  - `rlcd42-mono` 与 `rlcd42-tricolor` 均为 ESP32-S3。V2.6 起共用 `ct_16m_ota4m_v1`。校验 `0x8000` 起 3072 B 的统一分区表及 `0xe000` 起 8192 B 的 `app0` 启动选择。分别核对板型与固件身份。
+  - V2.5 及以前只匹配各板历史布局。Mono 为 3 MiB `app0`，4.2C 为 8 MiB `factory`。版本和布局不匹配时停止，网页不迁移分区。
 - **核心能力**：
   - `normalizeMac(raw)`：将 `44B176A32C08`、`44:B1:76:A3:2C:08`、`44-b1-76-a3-2c-08` 统一归一化为 12 位小写十六进制 `44b176a32c08`。
   - `correlateIdentity(expectedCanonicalMac, observedRomMac)`：若此前已知预期 MAC（例如多设备记忆或同会话重连），则严格 fail-closed 拦截跨板误选；未知时记录首次读出的 ROM Base MAC 作为本会话锚点，用于复位后重连关联。
@@ -132,7 +132,7 @@ stateDiagram-v2
   - 始终固定 `115200 bps`，**严禁调用 `changeBaudrate` 导致串口关闭重开**。
   - 读 `UARTDEV_BUF_NO (0x3fcef14c)` 按实测常量 `4 = USB-Serial/JTAG`、`3 = USB-OTG` 准确识别通道。
   - 在 `UARTDEV_BUF_NO == 4` 上传 RAM Stub 前执行看门狗保护（写 `WDTWPROTECT=0x50d83aa1 → WDTCONFIG0=0 → WDTWPROTECT=0`；写 `SWD_WPROTECT=0x8f1d312a → SWD_CONF |= BIT(31) → SWD_WPROTECT=0`），防止大固件烧写超时被看门狗打断。
-  - **写范围硬约束**：仅允许写入 `offset = 0x10000`，长度 `<= 3 MiB`，4 字节对齐填充 `0xFF`，**禁止擦除全片（`eraseFlash`）、禁止写入 `0x0` Bootloader 或 `0x8000` 分区表或 NVS/eFuse**。
+  - **写范围硬约束**：仅允许写入 `offset = 0x10000`，长度上限自 V2.6 起为 4 MiB，历史版本为 3 MiB，4 字节对齐填充 `0xFF`，**禁止擦除全片（`eraseFlash`）、禁止写入 `0x0` Bootloader 或 `0x8000` 分区表或 NVS/eFuse**。
   - 实时上报节流后的真实字节进度，并挂接 30 s 无进展看门狗（`inactivityWatchdog`）。
 
 ### 3.5 `ResetManager`（`website/js/core/reset-manager.js`）

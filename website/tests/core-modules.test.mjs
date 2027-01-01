@@ -1,3 +1,4 @@
+import { FlashEngine } from "../js/core/flash-engine.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -70,14 +71,21 @@ test("DeviceManager normalizes cross-mode MACs and fails closed on cross-board m
   assert.equal(mismatch.ok, false);
   assert.equal(mismatch.code, "DEVICE_MISMATCH");
 
-  // Tricolor profile is independent with verified Waveshare 4.2C 8 MiB factory partition SHA (distinct from Mono)
+  // Unified app0 layout, separate legacy profiles and target identities.
   const monoProfile = dm.getBoardProfile();
   const tri = dm.setBoardProfile("rlcd42-tricolor");
   assert.equal(tri.id, "rlcd42-tricolor");
-  assert.equal(tri.slotLabel, "factory");
-  assert.equal(tri.slotSize, 8 * 1024 * 1024);
-  assert.equal(tri.expectedPartitionSha256, "4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9");
-  assert.notEqual(tri.expectedPartitionSha256, monoProfile.expectedPartitionSha256);
+  for (const profile of [monoProfile, tri]) {
+    assert.equal(profile.slotLabel, "app0");
+    assert.equal(profile.slotSize, 4 * 1024 * 1024);
+    assert.equal(profile.appMaxSize, profile.slotSize);
+    assert.equal(profile.appOffset, 0x10000);
+    assert.equal(profile.expectedPartitionSha256, "fa6af7e15a821c0a02e7652837367638dce3574475e03b625c08ab6014457600");
+  }
+  assert.equal(tri.legacy.slotLabel, "factory");
+  assert.equal(tri.legacy.slotSize, 8 * 1024 * 1024);
+  assert.equal(monoProfile.legacy.slotSize, 3 * 1024 * 1024);
+  assert.notEqual(tri.legacy.expectedPartitionSha256, monoProfile.legacy.expectedPartitionSha256);
 });
 
 test("SerialSessionManager blocks mid-session close and handles non-=== reconnect + RWDT transient bounce debounce", async () => {
@@ -272,4 +280,26 @@ test("ResetManager falls back ONCE to ESP-IDF v5.4.1 RWDT sequence when RTS fail
   assert.equal(res.writeAuditLog[4].valueHex, "0x80000000");
   assert.equal(res.writeAuditLog[5].valueHex, "0x00000000");
   ssm.destroy();
+});
+
+test("Unified OTA selection requires the same app0 signature as FlashDirect", async () => {
+  const engine = new FlashEngine();
+  const boot = new Uint8Array(8192).fill(255);
+  boot.set([1, 0, 0, 0]);
+  boot.set([0x9a, 0x98, 0x43, 0x47], 28);
+  boot.fill(0, 4096, 4100);
+  let data = boot;
+  engine.loader = { async readFlash(offset, size) {
+    assert.equal(offset, 0xe000);
+    assert.equal(size, 8192);
+    return data;
+  } };
+  await engine.verifyUnifiedBootSelection();
+  for (const offset of [0, 24, 28, 4096, 4120, 4127]) {
+    data = boot.slice();
+    data[offset] ^= 1;
+    await assert.rejects(engine.verifyUnifiedBootSelection(), { code: "OTA_SELECTION_UNKNOWN" });
+  }
+  data = boot.slice(0, 8191);
+  await assert.rejects(engine.verifyUnifiedBootSelection(), { code: "OTA_SELECTION_UNKNOWN" });
 });

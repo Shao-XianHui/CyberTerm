@@ -159,11 +159,14 @@ class Tools(unittest.TestCase):
              patch.object(direct,"FACTORY_TABLE",ct.digest(color)), \
              patch.object(direct,"FACTORY_BOOT",ct.digest(factory)):
             # V2.6+ unified layout accepted for both Mono and 4.2C; legacy rejected with Migrate hint
-            self.assertEqual(direct.layout("Mono",unified,ota,"V2.6"),"app0")
-            self.assertEqual(direct.layout("4.2C",unified,ota,"V2.6"),"app0")
-            self.assertRaisesRegex(RuntimeError,"Migrate",direct.layout,"Mono",mono,ota,"V2.6")
-            self.assertRaisesRegex(RuntimeError,"Migrate",direct.layout,"4.2C",color,ota,"V2.6")
-            self.assertRaises(RuntimeError,direct.layout,"Mono",unified,bytes(8192),"V2.6")
+            for version in ("V2.6", "V2.7", "V3.0"):
+                for board, legacy in (("Mono", mono), ("4.2C", color)):
+                    with self.subTest(version=version, board=board):
+                        self.assertEqual(direct.layout(board, unified, ota, version), "app0")
+                        self.assertRaisesRegex(RuntimeError, "Migrate", direct.layout, board, legacy, ota, version)
+                        self.assertRaises(RuntimeError, direct.layout, board, unified, bytes(8192), version)
+                        self.assertRaises(RuntimeError, direct.layout, board, unified, factory, version)
+                        self.assertRaises(RuntimeError, direct.layout, board, bytes(3072), ota, version)
             # Historical <= V2.5 accepted only on legacy layouts; unified layout refuses downgrade
             self.assertEqual(direct.layout("Mono",mono,ota,"V2.5"),"app0")
             self.assertEqual(direct.layout("4.2C",color,factory,"V2.5"),"factory")

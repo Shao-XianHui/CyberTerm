@@ -471,6 +471,11 @@ export class WebFlashOrchestrator {
         });
       }
 
+      if (mySeq !== this.sessionSeq) return false;
+      if (partCheck.layout === "unified_v26") {
+        await this.flashEngine.verifyUnifiedBootSelection();
+        if (mySeq !== this.sessionSeq) return false;
+      }
       this.romPort = port;
       this.romIdentity = {
         ...romInfo,
@@ -480,8 +485,8 @@ export class WebFlashOrchestrator {
       this.flashMeta = {
         flashSize: meta.flashSize,
         partitionSha256: partCheck.sha256,
-        layout: partCheck.layout || "legacy",
-        slotSize: partCheck.slotSize || profile.slotSize || profile.appMaxSize,
+        layout: partCheck.layout,
+        slotSize: partCheck.slotSize,
       };
       const layoutLabel = this.flashMeta.layout === "unified_v26" ? "统一 4 MiB 分区" : "历史分区";
       this.deviceMeta = `${romInfo.chipName} · MAC ${idCheck.colonMac} · ${meta.flashSize} · ${romInfo.usbChannel} · ${layoutLabel}已核验`;
@@ -530,6 +535,7 @@ export class WebFlashOrchestrator {
       fileName: this.firmware.fileName,
       fileSize: this.firmware.size,
       fileSha256: this.firmware.sha256,
+      partitionSha256: this.flashMeta.partitionSha256,
       versionLabel: this.firmware.versionLabel || this.firmware.appHeader?.version || "已校验镜像",
       address: profile.appOffset,
     };
@@ -571,6 +577,9 @@ export class WebFlashOrchestrator {
       !this.romIdentity ||
       !this.firmware ||
       !this.firmwareBytes ||
+      binding.boardId !== this.deviceManager.getBoardProfile().id ||
+      binding.partitionSha256 !== this.flashMeta?.partitionSha256 ||
+      !this.firmwareVerifier.verifyFirmwareLayoutCompatibility(this.firmware, this.flashMeta).ok ||
       binding.deviceSeq !== this.deviceSeq ||
       binding.fileSha256 !== this.firmware.sha256
     ) {
@@ -622,6 +631,7 @@ export class WebFlashOrchestrator {
       await this.flashEngine.writeAppImage({
         bytes: targetBytes,
         boardProfile: profile,
+        maxAppSize: targetFw.maxAppSize,
         onProgress: ({ percent, bytesSent, bytesTotal }) => {
           if (mySeq !== this.sessionSeq) return;
           this._setProgress(`正在写入固件… ${percent}%`, {

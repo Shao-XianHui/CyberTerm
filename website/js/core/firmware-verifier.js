@@ -102,32 +102,19 @@ export class FirmwareVerifier {
         detail: "需完成独立只读核验并登记分区表 SHA-256 后启用烧写。",
       };
     }
-    if (boardProfile.unifiedPartitionSha256) {
-      const unifiedCheck = await validatePartitionTable(partitionBytes, {
-        expectedSha256: boardProfile.unifiedPartitionSha256,
-        expectedSlotSize: boardProfile.unifiedSlotSize || 4 * 1024 * 1024,
-        boardDisplayName: `${boardProfile.displayName}（V2.6+ 统一 4 MiB 分区）`,
-      });
-      if (unifiedCheck.ok) {
-        return unifiedCheck;
-      }
-    }
-    const check = await validatePartitionTable(partitionBytes, {
+    const current = await validatePartitionTable(partitionBytes, {
       expectedSha256: boardProfile.expectedPartitionSha256,
-      expectedSlotSize: boardProfile.slotSize || boardProfile.appMaxSize,
-      boardDisplayName: boardProfile.displayName,
+      expectedSlotSize: boardProfile.slotSize,
+      boardDisplayName: `${boardProfile.displayName}（V2.6+ 统一 4 MiB 分区）`,
     });
-    if (!check.ok) return check;
-    if (check.sha256 !== boardProfile.expectedPartitionSha256) {
-      return {
-        ok: false,
-        code: "PARTITION_MISMATCH",
-        sha256: check.sha256,
-        reason: "设备分区表摘要与目标板型基线不一致，已拒绝写入。",
-        detail: `实测 ${check.sha256.slice(0, 12)}… ≠ 预期 ${boardProfile.expectedPartitionSha256.slice(0, 12)}…`,
-      };
-    }
-    return check;
+    if (current.ok || current.code !== "PARTITION_MISMATCH") return current;
+    const legacy = boardProfile.legacy;
+    if (!legacy?.expectedPartitionSha256) return current;
+    return validatePartitionTable(partitionBytes, {
+      expectedSha256: legacy.expectedPartitionSha256,
+      expectedSlotSize: legacy.slotSize,
+      boardDisplayName: `${boardProfile.displayName}（历史布局）`,
+    });
   }
 
   /**
@@ -136,7 +123,10 @@ export class FirmwareVerifier {
    * - <= V2.5 firmware requires legacy board layout (no downgrade onto unified layout).
    */
   verifyFirmwareLayoutCompatibility(localFirmware, flashMeta) {
-    if (!localFirmware || !flashMeta?.layout) return { ok: true };
+    if (typeof localFirmware?.requiresUnifiedLayout !== "boolean" ||
+        !["legacy", "unified_v26"].includes(flashMeta?.layout)) {
+      return { ok: false, code: "LAYOUT_UNKNOWN", reason: "无法确认固件或设备分区布局，已拒绝写入。" };
+    }
     const fwUnified = Boolean(localFirmware.requiresUnifiedLayout);
     const devUnified = flashMeta.layout === "unified_v26";
     if (fwUnified && !devUnified) {

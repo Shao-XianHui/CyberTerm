@@ -29,7 +29,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 电池电压 ADC 4，R21/R23 为 200 kΩ/100 kΩ，复用黑白板三倍换算，实物精度待测。RTC 后备电源单独核对，整机待机电流未测。
 
 ## 分区与烧录恢复
-保留原厂镜像和实际分区。厂商 FactoryOnly 整包地址 0x0，禁止套用 CT 黑白 app 和烧录脚本。
+[V2.6](../V2.6详细设计.md) 起与 Mono 共用 `ct_16m_ota4m_v1`。普通升级须核实统一分区表与 `app0` 启动选择，只用 4.2C 专用应用（`0x10000`，4 MiB）。原厂 8 MiB `factory` 仅适用旧布局，不可直接写入 V2.6+ 应用。厂商 FactoryOnly 整包与 CT 应用不可互换。
 
 **V2.1 单机核验，2026-12-29。** 维护者指认并单独授权的这块 4.2C，USB 身份与既往直连记录一致。实读为 ESP32-S3 v0.2、16 MiB Flash，安全启动与 Flash 加密均关闭。原厂引导和分区与已有校验通过的原机恢复副本匹配。3072 B 分区表 SHA-256 为 `4b2ac7dbc3675ac76721aae542453adeb8548e9ac588adc9c5c7809f1bb1ced9`，与[厂商布局](https://github.com/waveshareteam/ESP32-S3-Touch-RLCD-4.2C/blob/da661b23573c5e8ba7391aaf15f2f360e30dc11e/examples/factory/partitions.csv)一致。NVS 位于 0x9000，大小 0x6000，phy_init 位于 0xf000。唯一应用为 0x10000 的 8 MiB factory，后接 storage 和 model。
 
@@ -59,6 +59,7 @@ V2.0 开发分支从 V1.9.7 的 `d104dab` 移植。保留 400×300 横屏、顶�
 
 - [驱动](../../CyberTerm/firmware/CyberTerm/ST7306.cpp)按厂商初始化序列和 40 MHz SPI 模式 0 工作。保留 U8g2 R1 单色画布，另用 15,200 B PSRAM 标记红色区域。R1 的纵向倒序已包含厂商 BSP 的 Y 镜像。每次有变化时通过一次 RAMWR 顺序发送 50 段各 600 B，未启用面板局刷。
 - 红色用于选中条左缘、确认页顶栏、低电量和终端光标。终端保留 ANSI 红色、亮红色、256 色纯红阶和偏红 RGB 的前景或背景，其他颜色沿用黑白映射。保留反白、文字与回滚。红色不承担唯一提示。
+- V3.0 开发提交 `d19c6e1` 起，[开机画面](../../CyberTerm/firmware/CyberTerm/Display.h)在黑底上显示全红 `>_`。箭头高 13 像素，光标 10×2 像素，字标下方红线 118×1 像素。保持 3 秒展示时长，Mono 沿用原图。纯视觉调整不改变 DSL、输入或配置。实机核对两段红色笔画的对比度、横线连续性及进入首页或解锁页后是否有残留。旧开发版 `f392afa` 的箭头为白色，原候选 `514e67b` 无红色点缀。
 - [离线回归](../../CyberTerm/tests/st7306_test.cpp)按厂商四像素掩码对照整帧，覆盖三种纯色、四角、非对齐色块、宽字符和回滚。此测试不测 SPI 电气时序。
 - V2.1 正式版与当前 V2.2 源码均已在该样机完成应用写入与摘要校验，维护者确认双板键盘版实机验证通过。详见 [V2.1 验收报告](../V2.1.md) 与 [V2.2 详细设计](../V2.2详细设计.md)。
 

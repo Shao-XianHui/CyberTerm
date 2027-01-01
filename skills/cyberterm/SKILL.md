@@ -44,7 +44,7 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 - **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，每版用 `Release -Candidate -Board Mono,4.2C -Version $v` 归档同一干净提交的默认配置。保留原构建，双板分别验收后用 `Release -Board Mono,4.2C -Version $v` 正式登记并逐板复核资源，两个阶段均执行 `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
 - **烧录与安全授权**：
   - 仅在用户**明确要求更新板端**并确认退出活动终端/编辑会话后才执行 `Flash -Board Mono`（经 X5）或逐板 `FlashDirect -Board <Mono|4.2C> -Port COMx`（须按[工具说明](../../CyberTerm/tools/README.md)私下登记并复核身份）；
-  - 分版本核对[工具规则](../../CyberTerm/tools/README.md)。AGENTS 的 4.2C factory 限制与 V2.6 起工具要求的统一布局存在冲突，复核完成前停止写板，不自动迁移。X5 仅绑定黑白板。
+  - 分版本核对[工具规则](../../CyberTerm/tools/README.md)。V2.6 起双板核对 `ct_16m_ota4m_v1` 与 `otadata` 选中 4 MiB `app0`。仅 V2.5 及以前区分 Mono 3 MiB `app0` 与 4.2C 原厂 8 MiB `factory`。板型仍独立核验，布局不匹配即停止，不自动迁移。X5 仅绑定黑白板。
   - 禁止自动接受陌生 SSH 主机密钥；禁止把密码、PIN、私钥或未脱敏私有日志写入仓库或照片；禁止用清空整个 NVS 代替删除单条记录。
 
 ---

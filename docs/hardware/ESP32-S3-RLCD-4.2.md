@@ -29,7 +29,7 @@ PCF85063 系列、[SHTC3](https://files.waveshare.com/wiki/common/SHTC3_Datashee
 电池电压 ADC 4，R21/R23 为 200 kΩ/100 kΩ，软件按三倍换算。RTC 后备电源单独核对，整机待机电流未测。
 
 ## 分区与烧录恢复
-仅分区表指纹匹配的 app0 使用 0x10000、3 MiB 槽。详见[贡献指南](../../CONTRIBUTING.md)。
+[V2.6](../V2.6详细设计.md) 起使用 `ct_16m_ota4m_v1`，普通升级须核实统一分区表和 `app0` 启动选择，目标为 `0x10000`、4 MiB。旧版 3 MiB `app0` 地址相同，不能仅凭地址判断。详见[贡献指南](../../CONTRIBUTING.md)。
 
 ## SDK、依赖与示例
 CT 使用 Arduino ESP32 3.3.12。对照厂商 05_I2C_SHTC3 和 10_U8G2_Test。第一方 Apache-2.0，第三方库和字体分别核对。
