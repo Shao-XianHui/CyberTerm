@@ -211,6 +211,7 @@ static bool testV31(const std::string &name) {
     CHECK(execShellLine("cp /mnt/usb/ct-owner.pub /mnt/sd/copied.pub").ok());
     CHECK(S::sim().files.count("copied.pub") && S::sim().files["copied.pub"] == kValidPubLine);
     // File -> SD root directory (/mnt/sd and /mnt/sd/)
+    S::sim().files.erase("ct-owner.pub");
     CHECK(execShellLine("cp /mnt/usb/ct-owner.pub /mnt/sd").ok());
     CHECK(S::sim().files.count("ct-owner.pub") && S::sim().files["ct-owner.pub"] == kValidPubLine);
     // Recursive folder copy (cp -r): USB->SD and SD->SD, plus rejecting folder copy without -r and self-copy
