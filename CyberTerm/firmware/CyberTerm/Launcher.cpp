@@ -35,6 +35,10 @@
 #include "src/services/RemoteAuth.h"
 #include "src/services/RemoteShare.h"
 #endif
+#if CT_FEATURE_TUNNEL
+#include "src/services/Tunnel.h"
+#include "src/services/TunnelAuth.h"
+#endif
 
 #if defined(__GNUC__) || defined(__clang__)
 #define CT_NOINLINE __attribute__((noinline))
@@ -245,6 +249,7 @@ static uint32_t previousGeneration,previousSerial;
 static void selectMount(K k){
   location=k;
   if(k!=K::Connections)ctDir=0;
+  if(k!=K::Usb)usbDir[0]=0;
   if(k!=K::Sd && k!=K::Home)sdDir[0]=0;
   else{mountedGeneration=S::generation;mountedSerial=S::cardSerial();}
 }
@@ -292,6 +297,7 @@ static const char *cwd(){
   static V::Path full;
   const char *root=V::mount(location).path;
   if(sdContext() && *sdDir)snprintf(full,sizeof full,"%s/%s",root,location==K::Home?sdDir+10:sdDir);
+  else if(location==K::Usb && *usbDir)snprintf(full,sizeof full,"%s/%s",root,usbDir);
   else if(location==K::Connections && ctDir){
     char path[T::Path];
     if(!T::path(ctDir,path)){ctDir=0;return root;}
@@ -414,6 +420,9 @@ void begin(VTermAllocatorFunctions *a){
 #if CT_FEATURE_SSHD
   CT::Sshd::begin();
 #endif
+#if CT_FEATURE_TUNNEL
+  CT::Tunnel::begin();
+#endif
 }
 static void touchActivity(){lastActivity=millis();}
 static void setStandbyPower(bool slow){
@@ -432,8 +441,11 @@ static CT::History::Target historyTarget{};
 static Page historyReturn=Home,rebootReturn=Home;
 static void go(Page p);
 static void enterStandby(Page ret){
+#if CT_FEATURE_TUNNEL
+  CT::Tunnel::onLockOrStandby();
+#endif
 #if CT_FEATURE_SSHD
-  CT::Sshd::onLockOrStandby();
+  if(!CT::Tunnel::isRunning())CT::Sshd::onLockOrStandby(false);
   if(ret==RemoteConfirmPage){remoteConfirm=RemoteConfirmKind::None;ret=remoteReturn;}
 #endif
   if(redirSink)release(redirSink);
@@ -501,8 +513,11 @@ static void emitPcPinPrompt(){
   }
 }
 static void startPinLock(Page target){
+#if CT_FEATURE_TUNNEL
+  CT::Tunnel::onLockOrStandby();
+#endif
 #if CT_FEATURE_SSHD
-  CT::Sshd::onLockOrStandby();
+  if(!CT::Tunnel::isRunning())CT::Sshd::onLockOrStandby(false);
   if(target==RemoteConfirmPage){remoteConfirm=RemoteConfirmKind::None;target=remoteReturn;}
 #endif
   if(redirSink)release(redirSink);
@@ -1516,8 +1531,18 @@ static void printInfoToShell(){
   {
     auto ss=CT::Sshd::snapshot();
     if(ss.state==CT::Sshd::State::Off)snprintf(b,sizeof b,"SSHD: Off");
-    else snprintf(b,sizeof b,"SSHD: %s %s:%u%s",CT::Sshd::stateName(ss.state),ss.bindIp,unsigned(ss.port),
+    else snprintf(b,sizeof b,"SSHD: %s (%s) %s:%u%s",CT::Sshd::stateName(ss.state),
+                  CT::Sshd::entryModeName(ss.entryMode),ss.bindIp,unsigned(ss.port),
                   ss.activeUser?" (active)":"");
+    shellDataWriteLn(b);
+  }
+#endif
+#if CT_FEATURE_TUNNEL
+  {
+    auto ts=CT::Tunnel::snapshot();
+    if(ts.state==CT::Tunnel::State::Off)snprintf(b,sizeof b,"Tunnel: Off");
+    else snprintf(b,sizeof b,"Tunnel: %s %s:%u (%s)",CT::Tunnel::stateName(ts.state),
+                  ts.host,unsigned(ts.remotePort),ts.activeUser?"1/1":"0/1");
     shellDataWriteLn(b);
   }
 #endif
@@ -1662,6 +1687,8 @@ static void back(bool audible=true){
 #if CT_FEATURE_SSHD
     case RemoteAccessPage:if(audible)Sound::play(Sound::Back);go(MoreSettings);return;
     case RemoteIdentityPage:if(audible)Sound::play(Sound::Back);go(RemoteAccessPage);return;
+    case RemoteImportPathPage:if(audible)Sound::play(Sound::Back);go(RemoteIdentityPage);return;
+    case TunnelPage:if(audible)Sound::play(Sound::Back);go(RemoteAccessPage);return;
     case RemoteConfirmPage:
       remoteConfirm=RemoteConfirmKind::None;
       if(audible)Sound::play(Sound::Back);
@@ -2707,6 +2734,29 @@ static CT_NOINLINE Result runLsV23(const char *args,bool defaultLong=false){
     }
     shellPrinted=true;return {};
   }
+  if(src.kind==K::Usb){
+    bool isDir=true;size_t size=0;
+    auto st=CT::UsbExchange::statPath(rel,isDir,size);
+    if(st!=S::Error::Ok)return O::result(st);
+    if(!isDir){
+      if(O::trailing(pathArg))return O::result(S::Error::NotDir);
+      const char *base=strrchr(rel,'/');
+      emitLsEntryV23(longFmt,false,int32_t(size),base?base+1:rel);
+      shellPrinted=true;return {};
+    }
+    size_t cnt=0;bool trunc=false;
+    auto e=CT::UsbExchange::listDir(rel,sdEntries,S::MaxEntries,cnt,trunc,showAll);
+    if(e!=S::Error::Ok)return O::result(e);
+    if(longFmt)shellDataWriteLn("d        - ../");
+    else shellDataWriteLn("../");
+    for(size_t i=0;i<cnt;++i)
+      emitLsEntryV23(longFmt,sdEntries[i].isDir,sdEntries[i].isDir?-1:int32_t(sdEntries[i].size),sdEntries[i].name);
+    if(trunc){
+      if(redirSink)return {Status::Failed,CT_TEXT(SdTruncated)};
+      shellWriteLn(CT_TEXT(SdTruncated));
+    }
+    shellPrinted=true;return {};
+  }
   if(src.kind==K::Connections){
     int id=*rel?T::resolve(0,rel):0;
     if(id<0)return O::result(T::Error::Missing);
@@ -2775,6 +2825,9 @@ static CT_NOINLINE Result runCatV23(const char *args){
       if(direct.kind==K::Sd){
         bool d=false;size_t sz=0;
         if(*direct.relative() && S::statPath(direct.relative(),d,sz)==S::Error::Ok)exists=true;
+      }else if(direct.kind==K::Usb){
+        bool d=false;size_t sz=0;
+        if(*direct.relative() && CT::UsbExchange::statPath(direct.relative(),d,sz)==S::Error::Ok)exists=true;
       }else if(direct.kind==K::Connections){
         if(*direct.relative() && T::resolve(0,direct.relative())>0)exists=true;
       }else if(direct.kind==K::Dev || direct.kind==K::Proc){
@@ -2884,6 +2937,26 @@ static CT_NOINLINE Result runCatV23(const char *args){
         off+=i;
         if(redirSink && redirSink->overflow){release(cs);return {Status::Denied,CT_TEXT(RedirectLimit)};}
       }
+    }else if(t.kind==K::Usb){
+      const char *rel=t.relative();
+      if(!*rel || O::trailing(cs->paths[fi])){release(cs);return O::result(S::Error::NotFile);}
+      bool isDir=false;size_t fsz=0;
+      auto st=CT::UsbExchange::statPath(rel,isDir,fsz);
+      if(st!=S::Error::Ok){release(cs);return O::result(st);}
+      if(isDir){release(cs);return O::result(S::Error::NotFile);}
+      if(fsz>65536 || totalBytes>65536-fsz){release(cs);return {Status::Denied,CT_TEXT(CatLimit)};}
+      uint8_t *ubuf=static_cast<uint8_t*>(malloc(fsz?fsz:1));
+      if(!ubuf){release(cs);return {Status::Failed,CT_TEXT(OutOfMemory)};}
+      size_t got=0;
+      auto re=CT::UsbExchange::readBytes(rel,ubuf,fsz?fsz:1,got);
+      if(re!=S::Error::Ok){free(ubuf);release(cs);return O::result(re);}
+      for(size_t i=0;i<got;++i){
+        if(ubuf[i]==0){free(ubuf);release(cs);return {Status::Invalid,CT_TEXT(EdText)};}
+      }
+      emitText(reinterpret_cast<const char*>(ubuf),got);
+      free(ubuf);
+      totalBytes+=got;
+      if(redirSink && redirSink->overflow){release(cs);return {Status::Denied,CT_TEXT(RedirectLimit)};}
     }else if(t.kind==K::Connections || t.kind==K::Dev || t.kind==K::Proc){
       size_t vlen=0;
       Result vr=CT::ShellV23::readPublicVirtual(t,O::trailing(cs->paths[fi]),cs->raw,sizeof cs->raw,vlen);
@@ -2948,6 +3021,23 @@ static CT_NOINLINE Result runCopyV23(const char *args){
     if(*dst.relative()){strcpy(b,dst.relative());if(O::trailing(second))strcat(b,"/");}
     else strcpy(b,"/");
     return readObject(CT::Action::Copy,true,a,b);
+  }
+
+  if(src.kind==K::Usb && dst.kind==K::Sd){
+    if(O::trailing(first))return O::result(S::Error::NotFile);
+    bool isDir=false;size_t sz=0;
+    auto st=CT::UsbExchange::statPath(srel,isDir,sz);
+    if(st!=S::Error::Ok)return O::result(st);
+    if(isDir)return O::result(S::Error::NotFile);
+    if(sz>65536)return {Status::Denied,CT_TEXT(CatLimit)};
+    uint8_t *ubuf=static_cast<uint8_t*>(malloc(sz?sz:1));
+    if(!ubuf)return {Status::Failed,CT_TEXT(OutOfMemory)};
+    size_t got=0;
+    auto re=CT::UsbExchange::readBytes(srel,ubuf,sz?sz:1,got);
+    if(re!=S::Error::Ok){free(ubuf);return O::result(re);}
+    Result wr=CT::ShellV23::writeNewSdFromMem(dst.relative(),O::trailing(second),base,ubuf,got);
+    free(ubuf);
+    return wr;
   }
 
   if((src.kind==K::Connections || src.kind==K::Dev || src.kind==K::Proc) && dst.kind==K::Sd){
@@ -3570,6 +3660,14 @@ static CT_NOINLINE Result objects(CT::Action action,const char *args){
         if(page!=SdBrowser && page!=SdViewer)sdReturn=page;
         go(SdBrowser);
       }
+    }else if(src.kind==K::Usb){
+      bool isDir=false;size_t sz=0;
+      auto e=CT::UsbExchange::statPath(rel,isDir,sz);
+      if(e!=S::Error::Ok)return O::result(e);
+      if(!isDir)return O::result(S::Error::NotDir);
+      selectMount(K::Usb);
+      strlcpy(usbDir,rel,sizeof usbDir);
+      if(!shellActive && (page==Accounts || page==SdBrowser || page==SdViewer))go(Home);
     }else if(src.kind==K::Connections){
       int id=*rel?T::resolve(0,rel):0;
       if(id!=0 && !T::group(id))return O::result(T::Error::Missing);
@@ -4003,7 +4101,7 @@ static Result perform(CT::Action action,const char *args){
           if(!strcmp(n,"cat")||!strcmp(n,"less")||!strcmp(n,"head")||!strcmp(n,"tail")||
              !strcmp(n,"ed")||!strcmp(n,"sha256sum"))return 1;
           if(!strcmp(n,"ssh")||!strcmp(n,"ps")||!strcmp(n,"fg")||!strcmp(n,"bg")||!strcmp(n,"kill")||
-             !strcmp(n,"ssh-keygen")||!strcmp(n,"ssh-copy-id")||!strcmp(n,"ping")||!strcmp(n,"scp")||!strcmp(n,"ip")||!strcmp(n,"sshd"))return 3;
+             !strcmp(n,"ssh-keygen")||!strcmp(n,"ssh-copy-id")||!strcmp(n,"ping")||!strcmp(n,"scp")||!strcmp(n,"ip")||!strcmp(n,"sshd")||!strcmp(n,"tunnel"))return 3;
           return 2;
         };
         const CT::I18n::TextId headers[4]={
@@ -4149,13 +4247,14 @@ static Result perform(CT::Action action,const char *args){
       if(pc && pcFeedback.protocol())return {Status::Denied,CT_TEXT(SshdLocalOnly)};
       if(!*args || !strcmp(args,"status")){
         auto ss=CT::Sshd::snapshot();
-        static char stBuf[96];
+        static char stBuf[112];
         if(ss.state==CT::Sshd::State::Off){
           if(ss.lastError)snprintf(stBuf,sizeof stBuf,"sshd: Off (last: %s)",ss.lastError);
           else snprintf(stBuf,sizeof stBuf,"sshd: Off");
         }else{
-          snprintf(stBuf,sizeof stBuf,"sshd: %s %s:%u  share:%s%s",
-                   CT::Sshd::stateName(ss.state),ss.bindIp,unsigned(ss.port),
+          snprintf(stBuf,sizeof stBuf,"sshd: %s %s %s:%u  share:%s%s",
+                   CT::Sshd::stateName(ss.state),CT::Sshd::entryModeName(ss.entryMode),
+                   ss.bindIp,unsigned(ss.port),
                    ss.shareEnabled?"on":"off",ss.activeUser?"  client:active":"");
         }
         if(shellActive){shellWriteLn(stBuf);shellPrinted=true;return {};}
@@ -4167,6 +4266,7 @@ static Result perform(CT::Action action,const char *args){
           return {Status::Denied,CT_TEXT(SshdNeedIdentity)};
         if(!Net::online())return {Status::Denied,CT_TEXT(OfflineConnectWiFiFirst)};
         auto ss=CT::Sshd::snapshot();
+        if(ss.entryMode==CT::Sshd::EntryMode::Loopback)return {Status::Busy,CT_TEXT(SshdBusy)};
         if(ss.state==CT::Sshd::State::Listening || ss.state==CT::Sshd::State::Active ||
            ss.state==CT::Sshd::State::Handshake || ss.state==CT::Sshd::State::AwaitPTY)
           return {Status::Ok};
@@ -4183,6 +4283,17 @@ static Result perform(CT::Action action,const char *args){
       if(!strcmp(args,"stop")){
         auto ss=CT::Sshd::snapshot();
         if(ss.state==CT::Sshd::State::Off)return {Status::Ok};
+#if CT_FEATURE_TUNNEL
+        if(ss.entryMode==CT::Sshd::EntryMode::Loopback || CT::Tunnel::isRunning()){
+          auto ts=CT::Tunnel::snapshot();
+          tunnelStopDisableAuto=ts.autoConnect;
+          remoteReturn=page;
+          remoteConfirm=RemoteConfirmKind::TunnelStop;
+          Sound::play(Sound::Confirm);
+          go(RemoteConfirmPage);
+          return {Status::Confirm};
+        }
+#endif
         if(ss.activeUser){
           remoteReturn=page;
           remoteConfirm=RemoteConfirmKind::Stop;
@@ -4193,6 +4304,64 @@ static Result perform(CT::Action action,const char *args){
         return CT::commands.submit(LocalOp::SshdStop,context(),[]{return CT::Sshd::stop();});
       }
       return {Status::Invalid,shellActive?CT_TEXT(ShellUsageSshd):CT_TEXT(UsageSshd)};
+    }
+#endif
+#if CT_FEATURE_TUNNEL
+    case A::Tunnel:{
+      if(pc && pcFeedback.protocol())return {Status::Denied,CT_TEXT(SshdLocalOnly)};
+      if(!*args || !strcmp(args,"status")){
+        auto ts=CT::Tunnel::snapshot();
+        static char tBuf[128];
+        if(ts.state==CT::Tunnel::State::Off){
+          if(ts.lastError)snprintf(tBuf,sizeof tBuf,"tunnel: Off (last: %s)",ts.lastError);
+          else snprintf(tBuf,sizeof tBuf,"tunnel: Off");
+        }else if(ts.state==CT::Tunnel::State::Backoff){
+          snprintf(tBuf,sizeof tBuf,"tunnel: Backoff retry:%us (%s)",
+                   unsigned(ts.nextRetryInSec),ts.lastError?ts.lastError:"transient");
+        }else if(ts.state==CT::Tunnel::State::Blocked){
+          snprintf(tBuf,sizeof tBuf,"tunnel: Blocked (%s)",ts.lastError?ts.lastError:"error");
+        }else{
+          snprintf(tBuf,sizeof tBuf,"tunnel: %s %s:%u proxy:%s user:%s",
+                   CT::Tunnel::stateName(ts.state),ts.host,unsigned(ts.remotePort),
+                   ts.proxyName,ts.activeUser?"1/1":"0/1");
+        }
+        if(shellActive){shellWriteLn(tBuf);shellPrinted=true;return {};}
+        return {Status::Ok,tBuf};
+      }
+      if(!strcmp(args,"start")){
+        if(!Profiles::hasPin())return {Status::Denied,CT_TEXT(SshdNeedPin)};
+        if(CT::RemoteAuth::damaged() || !CT::RemoteAuth::hasHostKey() || !CT::RemoteAuth::hasUserKey())
+          return {Status::Denied,CT_TEXT(SshdNeedIdentity)};
+        if(CT::TunnelAuth::damaged() || !CT::TunnelAuth::hasConfig() || !CT::TunnelAuth::hasClientKey())
+          return {Status::Denied,CT_TEXT(TunnelNeedConfig)};
+        auto ss=CT::Sshd::snapshot();
+        if(ss.state!=CT::Sshd::State::Off && ss.entryMode==CT::Sshd::EntryMode::Lan)
+          return {Status::Busy,CT_TEXT(TunnelLanConflict)};
+        if(CT::Tunnel::isRunning())return {Status::Ok};
+        CT::TunnelAuth::Config cfg{};
+        if(!CT::TunnelAuth::readConfig(cfg))return {Status::Denied,CT_TEXT(TunnelNeedConfig)};
+        strlcpy(remoteConfirmIp,cfg.host,sizeof remoteConfirmIp);
+        remoteConfirmPort=cfg.remotePort;
+        remoteReturn=page;
+        remoteConfirm=RemoteConfirmKind::TunnelStart;
+        Sound::play(Sound::Confirm);
+        go(RemoteConfirmPage);
+        return {Status::Confirm};
+      }
+      if(!strcmp(args,"stop")){
+        auto ts=CT::Tunnel::snapshot();
+        if(ts.state==CT::Tunnel::State::Off)return {Status::Ok};
+        tunnelStopDisableAuto=ts.autoConnect;
+        if(ts.activeUser || ts.autoConnect){
+          remoteReturn=page;
+          remoteConfirm=RemoteConfirmKind::TunnelStop;
+          Sound::play(Sound::Confirm);
+          go(RemoteConfirmPage);
+          return {Status::Confirm};
+        }
+        return CT::commands.submit(LocalOp::TunnelStop,context(),[]{return CT::Tunnel::stop(false);});
+      }
+      return {Status::Invalid,shellActive?CT_TEXT(ShellUsageTunnel):CT_TEXT(UsageTunnel)};
     }
 #endif
     case A::Scroll:{
@@ -4721,7 +4890,7 @@ static bool handleScrollKey(Terminal *t,uint8_t k,uint8_t m,char c){
 }
 static bool isTextInputPage(Page p){
   return p==GroupName || p==Manual || p==WifiPass || p==Password || p==Address || p==PinUnlock || p==PinSetup ||
-         p==BackupSavePage || p==BackupLoadPage;
+         p==BackupSavePage || p==BackupLoadPage || p==RemoteImportPathPage;
 }
 static bool confirmation(Page p){
   switch(p){
@@ -4938,6 +5107,11 @@ bool key(uint8_t k,uint8_t m,char c){
     if(enter){
       if(local(LocalOp::Unlock,[]{return Profiles::verifyPin(secret.text);})){
         secret.clear();clearPinFailure();
+#if CT_FEATURE_TUNNEL
+        CT::Tunnel::onUnlock();
+#elif CT_FEATURE_SSHD
+        CT::Sshd::onUnlock();
+#endif
         Sound::play(Sound::Confirm);
         if(pc)pcFeedback.emitRaw(pcFeedback.protocol()?"\r\nOK Unlocked\r\n":"\r\n");
         if(unlockTarget==TutorPage)startTutor();
@@ -5247,7 +5421,11 @@ bool key(uint8_t k,uint8_t m,char c){
 #if CT_FEATURE_SSHD
     case RemoteAccessPage:{
       auto ss=CT::Sshd::snapshot();
+#if CT_FEATURE_TUNNEL
+      const int count=5;
+#else
       const int count=4;
+#endif
       if(moveRow(k,m,c,remoteOpt,count))break;
       if(isBackKey(k,m)){back();break;}
       if(enter || (isPlain(m) && k==15) || k==79){
@@ -5274,12 +5452,54 @@ bool key(uint8_t k,uint8_t m,char c){
             go(RemoteConfirmPage);
           }
         }else if(remoteOpt==3){
+#if CT_FEATURE_TUNNEL
+          if(CT::Tunnel::isRunning()){
+            CT::commands.submit(LocalOp::TunnelStop,context(),[]{return CT::Tunnel::stop(false,"Stopped by user");});
+          }else
+#endif
           CT::commands.submit(LocalOp::SshdStop,context(),[]{return CT::Sshd::stop("Stopped by user");});
           Sound::play(Sound::Confirm);redraw=true;
+#if CT_FEATURE_TUNNEL
+        }else if(remoteOpt==4){
+          tunnelOpt=0;Sound::play(Sound::Confirm);go(TunnelPage);
+#endif
         }
       }
       break;
     }
+#if CT_FEATURE_TUNNEL
+    case TunnelPage:{
+      const int count=4;
+      if(moveRow(k,m,c,tunnelOpt,count))break;
+      if(isBackKey(k,m)){back();break;}
+      if(enter || (isPlain(m) && k==15) || k==79){
+        if(tunnelOpt==0){
+          Result r=CT::Tunnel::isRunning()?menu("tunnel","stop"):menu("tunnel","start");
+          if(!r.ok() && r.status!=Status::Confirm)present(r);
+        }else if(tunnelOpt==1){
+          if(CT::Tunnel::isRunning()){notice(CT_TEXT(RemoteStopFirst),TunnelPage);break;}
+          remoteReturn=TunnelPage;
+          remoteConfirm=RemoteConfirmKind::TunnelKey;
+          Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+        }else if(tunnelOpt==2 || tunnelOpt==3){
+          CT::TunnelAuth::Config cfg{};
+          if(!CT::TunnelAuth::readConfig(cfg)){notice(CT_TEXT(TunnelNeedConfig),TunnelPage);break;}
+          if(tunnelOpt==2){
+            cfg.keepOnLock=cfg.keepOnLock?0:1;
+            if(!cfg.keepOnLock)cfg.autoConnect=0;
+          }else{
+            if(!cfg.keepOnLock)cfg.keepOnLock=1;
+            cfg.autoConnect=cfg.autoConnect?0:1;
+          }
+          Result r=CT::commands.submit(LocalOp::TunnelPolicy,context(),[&]{
+            return CT::TunnelAuth::saveConfig(cfg)?Result{Status::Ok}:Result{Status::Unsaved,CT_TEXT(FailedToSaveToNvs)};
+          });
+          Sound::play(r.ok()?Sound::Confirm:Sound::Error);redraw=true;
+        }
+      }
+      break;
+    }
+#endif
     case RemoteIdentityPage:{
       const int count=3;
       if(moveRow(k,m,c,remoteIdOpt,count))break;
@@ -5291,13 +5511,8 @@ bool key(uint8_t k,uint8_t m,char c){
           remoteConfirm=RemoteConfirmKind::HostKey;
           Sound::play(Sound::Confirm);go(RemoteConfirmPage);
         }else if(remoteIdOpt==1){
-          if(CT::RemoteAuth::previewUserKeyFromSd(remoteKeyPreview)!=S::Error::Ok || !remoteKeyPreview.valid){
-            notice(CT_TEXT(RemoteImportFailed),RemoteIdentityPage);
-            break;
-          }
-          remoteReturn=RemoteIdentityPage;
-          remoteConfirm=RemoteConfirmKind::UserKey;
-          Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+          remotePathField.set("/mnt/sd/ct-owner.pub");
+          Sound::play(Sound::Confirm);go(RemoteImportPathPage);
         }else if(remoteIdOpt==2){
           if(!CT::RemoteAuth::hasUserKey())break;
           remoteReturn=RemoteIdentityPage;
@@ -5305,6 +5520,22 @@ bool key(uint8_t k,uint8_t m,char c){
           Sound::play(Sound::Confirm);go(RemoteConfirmPage);
         }
       }
+      break;
+    }
+    case RemoteImportPathPage:{
+      if(k==41){back();break;}
+      if(enter){
+        if(CT::RemoteAuth::previewUserKeyFromPath(remotePathField.text,remoteKeyPreview)!=S::Error::Ok ||
+           !remoteKeyPreview.valid){
+          notice(CT_TEXT(RemoteImportPathBad),RemoteImportPathPage);
+          break;
+        }
+        remoteReturn=RemoteIdentityPage;
+        remoteConfirm=RemoteConfirmKind::UserKey;
+        Sound::play(Sound::Confirm);go(RemoteConfirmPage);
+        break;
+      }
+      remotePathField.edit(k,m,c,CT::Storage::MaxPath-1);
       break;
     }
     case RemoteConfirmPage:{
@@ -5347,6 +5578,24 @@ bool key(uint8_t k,uint8_t m,char c){
             CT::Sshd::onShareChanged();
             return err==S::Error::Ok?Result{Status::Ok}:Result{Status::Failed,CT_TEXT(RemoteShareMissing)};
           });
+#if CT_FEATURE_TUNNEL
+        }else if(kind==RemoteConfirmKind::TunnelStart){
+          r=CT::commands.submit(LocalOp::TunnelStart,context(),[]{
+            return CT::Tunnel::start(Net::online(),Net::online()?Net::ssid:nullptr,false,millis());
+          });
+        }else if(kind==RemoteConfirmKind::TunnelStop){
+          bool disableAuto=tunnelStopDisableAuto;
+          tunnelStopDisableAuto=false;
+          r=CT::commands.submit(LocalOp::TunnelStop,context(),[disableAuto]{
+            return CT::Tunnel::stop(disableAuto);
+          });
+        }else if(kind==RemoteConfirmKind::TunnelKey){
+          r=CT::commands.submit(LocalOp::TunnelKey,context(),[]{
+            if(CT::Tunnel::isRunning())return Result{Status::Busy,CT_TEXT(RemoteStopFirst)};
+            return CT::TunnelAuth::generateClientKey()?Result{Status::Ok,CT_TEXT(RemoteKeySaved)}
+                                                      :Result{Status::Failed,CT_TEXT(FailedToSaveToNvs)};
+          });
+#endif
         }
         Sound::play(r.ok() || r.status==Status::Pending?Sound::Confirm:Sound::Error);
         go(ret);
@@ -6019,7 +6268,7 @@ static bool acceptsTouch(){
     case Home:case Settings:case MoreSettings:case LanguagePage:case PowerSettings:
     case Info:case Bluetooth:case Wireless:case SavedWifi:case Networks:case Network:
     case Sessions:case Details:case Help:case VersionPage:case Leave:case SdViewer:
-    case Intro:case KeyInfo:case RemoteAccessPage:case RemoteIdentityPage:return true;
+    case Intro:case KeyInfo:case RemoteAccessPage:case RemoteIdentityPage:case TunnelPage:return true;
     default:return false;
   }
 }
@@ -6132,6 +6381,12 @@ void poll(){
      (!Net::online() || strcmp(remoteConfirmIp,WiFi.localIP().toString().c_str())!=0)){
     remoteConfirm=RemoteConfirmKind::None;
     go(remoteReturn);
+  }
+#endif
+#if CT_FEATURE_TUNNEL
+  CT::Tunnel::poll(Net::online(),Net::online()?Net::ssid:nullptr,millis());
+  if(CT::Tunnel::isRunning()){
+    CT::Tunnel::onWifiState(Net::online(),Net::online()?Net::ssid:nullptr,millis());
   }
 #endif
   if(Clock::consumeChanged()){
@@ -6466,7 +6721,8 @@ void draw(U8G2 *g){
     page==Intro?CT_TEXT(Intro):page==VersionPage?CT_TEXT(VersionTitle):page==SessionConfirm || page==HistoryConfirm || page==RebootConfirm?CT_TEXT(Confirm):page==Help?(manual?manual->name:CT_TEXT(ViHelp)):page==Disconnected?CT_TEXT(Offline):
     page==SdBrowser || page==SdViewer || page==ScriptConfirm || page==SdDeleteConfirm?CT_TEXT(SdCard):
     page==BackupSavePage || page==BackupListPage || page==BackupLoadPage?CT_TEXT(Backup):
-    page==RemoteAccessPage || page==RemoteIdentityPage?CT_TEXT(SshdTitle):
+    page==RemoteAccessPage || page==RemoteIdentityPage || page==RemoteImportPathPage?CT_TEXT(SshdTitle):
+    page==TunnelPage?CT_TEXT(TunnelTitle):
     page==RemoteConfirmPage?CT_TEXT(Confirm):
     page>=KeyInfo && page<=ForgetKey?CT_TEXT(SshKey):"SSH";
   const char *clk=Clock::text();
@@ -6488,6 +6744,14 @@ void draw(U8G2 *g){
     snprintf(buf,sizeof buf,"%s  %s",sd?"SD":"CT",shortPath((rightX-30)/8-4));
     CT::Text::draw(g,12,18,buf,rightX-24);
   }else{
+#if CT_FEATURE_TUNNEL
+  if(page!=PinUnlock && page!=StandbyPage && CT::Tunnel::isRunning()){
+    const char *tag=CT::Tunnel::hasActiveClient()?"TUN*":"TUN";
+    int tw=g->getStrWidth(tag);
+    rightX-=tw+8;
+    g->drawStr(rightX,18,tag);
+  }else
+#endif
 #if CT_FEATURE_SSHD
   if(page!=PinUnlock && page!=StandbyPage && CT::Sshd::isRunning()){
     const char *tag=CT::Sshd::hasActiveClient()?"SSH*":"SSHD";
@@ -6603,8 +6867,32 @@ void draw(U8G2 *g){
       choice(g,136,CT_TEXT(RemoteIdentity),remoteOpt,1);
       choice(g,166,CT::RemoteShare::isEnabled()?CT_TEXT(RemoteShareOn):CT_TEXT(RemoteShareOff),remoteOpt,2);
       choice(g,196,CT_TEXT(RemoteStopServer),remoteOpt,3);
+#if CT_FEATURE_TUNNEL
+      choice(g,226,CT_TEXT(RemoteTunnelMenu),remoteOpt,4);
+#endif
       help=CT_TEXT(RemoteAccessKeys);break;
     }
+#if CT_FEATURE_TUNNEL
+    case TunnelPage:{
+      auto ts=CT::Tunnel::snapshot();
+      CT::TunnelAuth::Config cfg{};
+      bool hasCfg=CT::TunnelAuth::readConfig(cfg);
+      if(hasCfg){
+        snprintf(buf,sizeof buf,"%s  %s:%u",CT::Tunnel::stateName(ts.state),cfg.host,unsigned(cfg.remotePort));
+      }else{
+        snprintf(buf,sizeof buf,"%s  (%s)",CT::Tunnel::stateName(ts.state),CT_TEXT(RemoteKeyNotSet));
+      }
+      label(g,46,buf,true);
+      char cfp[56]{};
+      snprintf(buf,sizeof buf,"Key: %s",CT::TunnelAuth::clientKeyFingerprint(cfp,sizeof cfp)?cfp:CT_TEXT(RemoteKeyNotSet));
+      label(g,72,buf);
+      choice(g,104,CT::Tunnel::isRunning()?CT_TEXT(TunnelStopLabel):CT_TEXT(TunnelStartLabel),tunnelOpt,0);
+      choice(g,134,CT_TEXT(TunnelGenKeyLabel),tunnelOpt,1);
+      choice(g,164,(hasCfg && cfg.keepOnLock)?CT_TEXT(TunnelKeepLockOn):CT_TEXT(TunnelKeepLockOff),tunnelOpt,2);
+      choice(g,194,(hasCfg && cfg.autoConnect)?CT_TEXT(TunnelAutoOn):CT_TEXT(TunnelAutoOff),tunnelOpt,3);
+      help=CT_TEXT(RemoteAccessKeys);break;
+    }
+#endif
     case RemoteIdentityPage:{
       char hfp[56]{},ufp[56]{};
       snprintf(buf,sizeof buf,CT_TEXT(RemoteHostKey),
@@ -6617,6 +6905,11 @@ void draw(U8G2 *g){
       choice(g,146,CT_TEXT(RemoteImportUserKey),remoteIdOpt,1);
       choice(g,178,CT_TEXT(RemoteRevokeUserKey),remoteIdOpt,2);
       help=CT_TEXT(RemoteAccessKeys);break;
+    }
+    case RemoteImportPathPage:{
+      field(g,60,CT_TEXT(RemoteImportPathLabel),remotePathField,true);
+      label(g,132,CT_TEXT(RemoteImportPathHint));
+      help=CT_TEXT(RemoteImportPathKeys);break;
     }
     case RemoteConfirmPage:{
       if(remoteConfirm==RemoteConfirmKind::Start){
@@ -6637,6 +6930,15 @@ void draw(U8G2 *g){
         if(CT::RemoteAuth::userKeyFingerprint(ufp,sizeof ufp))label(g,112,ufp);
       }else if(remoteConfirm==RemoteConfirmKind::Share){
         label(g,84,CT_TEXT(RemoteConfirmShare),true);
+#if CT_FEATURE_TUNNEL
+      }else if(remoteConfirm==RemoteConfirmKind::TunnelStart){
+        snprintf(buf,sizeof buf,CT_TEXT(TunnelConfirmStart),remoteConfirmIp,unsigned(remoteConfirmPort));
+        label(g,84,buf,true);
+      }else if(remoteConfirm==RemoteConfirmKind::TunnelStop){
+        label(g,84,tunnelStopDisableAuto?CT_TEXT(TunnelConfirmStopAuto):CT_TEXT(TunnelConfirmStop),true);
+      }else if(remoteConfirm==RemoteConfirmKind::TunnelKey){
+        label(g,84,CT_TEXT(TunnelConfirmKey),true);
+#endif
       }
       help=CT_TEXT(RemoteConfirmKeys);break;
     }

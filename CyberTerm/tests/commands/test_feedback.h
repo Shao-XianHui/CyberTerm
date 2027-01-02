@@ -206,6 +206,12 @@ static bool testFeedback(const string &name){
 #else
       part="ERR: ";
 #endif
+    }else if(cmd=="tunnel"){
+#if CT_FEATURE_TUNNEL
+      part="tunnel: Off";
+#else
+      part="ERR: ";
+#endif
     }else{
       expected="";
       if(cmd=="fg")target=Shell;

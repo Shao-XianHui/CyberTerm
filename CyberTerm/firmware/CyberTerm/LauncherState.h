@@ -34,7 +34,7 @@ enum Page { Splash, Home, Cable, Settings, Info, Bluetooth, Reconnect, ForgetBt,
             PowerSettings, PinUnlock, PinSetup, PinResetConfirm, StandbyPage, TutorPage,
             SdBrowser, SdViewer, ScriptConfirm, SdDeleteConfirm, LocalShellPage, MoreSettings,
             BackupSavePage, BackupListPage, BackupLoadPage, Intro, VersionPage, SessionConfirm, HistoryConfirm, RebootConfirm, LanguagePage, Sessions, GroupName,
-            RemoteAccessPage, RemoteIdentityPage, RemoteConfirmPage };
+            RemoteAccessPage, RemoteIdentityPage, RemoteConfirmPage, TunnelPage, RemoteImportPathPage };
 inline Page page=Splash,resume=Home,afterNotice=Home,helpReturn=Home,versionReturn=Home;
 inline const char *versionHeader="";
 inline Page unlockTarget=Home,standbyReturn=Home;
@@ -143,13 +143,19 @@ inline bool backupFromList=false;
 inline CT::Backup::Summary backupMeta{};
 inline size_t backupCount=0;
 
-// V3.1 Remote Access UI state.
-inline int remoteOpt=0,remoteIdOpt=0;
+// V3.1/V3.2 Remote Access & Tunnel UI state.
+inline int remoteOpt=0,remoteIdOpt=0,tunnelOpt=0;
 inline Page remoteReturn=MoreSettings;
-enum class RemoteConfirmKind : uint8_t { None, Start, Stop, HostKey, UserKey, Revoke, Share };
+enum class RemoteConfirmKind : uint8_t {
+  None, Start, Stop, HostKey, UserKey, Revoke, Share,
+  TunnelStart, TunnelStop, TunnelKey
+};
 inline RemoteConfirmKind remoteConfirm=RemoteConfirmKind::None;
 inline char remoteConfirmIp[20]{};
 inline uint16_t remoteConfirmPort=22;
+inline bool tunnelStopDisableAuto=false;
+inline InputField<CT::Storage::MaxPath> remotePathField;
+inline char usbDir[CT::Storage::MaxPath]{};
 
 void online();
 CT::Result execCommand(const char *raw);

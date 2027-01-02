@@ -643,3 +643,28 @@ class Tools(unittest.TestCase):
         self.assertTrue(srv["server"] and not srv["study"])
         self.assertEqual(srv["directory"], "CyberTerm")
         self.assertIn("ssh-server-r", srv["library"])
+
+    def test_v32_tunnel_feature_dependency_and_identity(self):
+        import features
+        app_v32 = sample("Mono", version="V3.2", flags="1111")
+        meta = firmware.identity(app_v32, "Mono")
+        self.assertEqual(meta["version"], "V3.2")
+        self.assertEqual(meta["features"], {
+            "CT_FEATURE_PING": 1, "CT_FEATURE_SCP": 1,
+            "CT_FEATURE_SSHD": 1, "CT_FEATURE_TUNNEL": 1
+        })
+        # Illegal combination: sshd=0, tunnel=1 must raise ValueError
+        self.assertRaisesRegex(
+            ValueError, "CT_FEATURE_SSHD",
+            features.resolve, resolved=None, use_defaults=True,
+            overrides=["CT_FEATURE_SSHD=0", "CT_FEATURE_TUNNEL=1"], init_missing=False
+        )
+        # Valid combinations: 0/0, 1/0, 1/1
+        for sshd_v, tun_v in ((0, 0), (1, 0), (1, 1)):
+            eff, _ = features.resolve(
+                resolved=None, use_defaults=True,
+                overrides=[f"CT_FEATURE_SSHD={sshd_v}", f"CT_FEATURE_TUNNEL={tun_v}"],
+                init_missing=False
+            )
+            self.assertEqual(eff["CT_FEATURE_SSHD"], sshd_v)
+            self.assertEqual(eff["CT_FEATURE_TUNNEL"], tun_v)

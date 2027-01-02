@@ -37,8 +37,9 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v22.ls", "v22.tab", "v22.history", "v22.pc.sync", "v22.cd",
          "v23.fs", "v23.cp", "v23.redir", "v23.text", "v23.sessions", "v23.edge", "v23.pc",
          "v27.prompt", "v27.wrap", "v27.history", "v27.ll", "v27.case", "v27.scp",
-         "v31.stream", "v31.auth", "v31.share", "v31.policy"]
-FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "sshd", "v31.policy", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v23.redir", "v23.cp", "v23.edge", "v27.scp"]
+         "v31.stream", "v31.auth", "v31.share", "v31.policy",
+         "v32.proto", "v32.bridge", "v32.lifecycle", "v32.policy"]
+FEATURE_CASES = ["man", "version.features", "ping.feature", "scp.feature", "scp.limits", "sshd", "tunnel", "v31.policy", "v32.policy", "cat", "ed", "cp", "v22.isolation", "v22.help", "v22.man", "v22.passwd", "v23.redir", "v23.cp", "v23.edge", "v27.scp"]
 SENSOR = ["env.temp", "env.humidity", "env.unplugged", "env.timeout", "env.help"]
 
 
@@ -87,7 +88,7 @@ def main():
             audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
             audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
                        if line.startswith("|")][2:]
-            assert len(audited) == len(set(audited)) == 70
+            assert len(audited) == len(set(audited)) == 71
             assert set(audited) == primary | {"scp"}
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):
@@ -98,11 +99,11 @@ def main():
         elif variant in ("none", "scp", "all"):
             check_matrix(variant)
             if variant == "none":
-                assert "ping" not in registry and "scp" not in registry and "sshd" not in registry
+                assert "ping" not in registry and "scp" not in registry and "sshd" not in registry and "tunnel" not in registry
             elif variant == "scp":
-                assert "ping" not in registry and "scp" in registry and "sshd" not in registry
+                assert "ping" not in registry and "scp" in registry and "sshd" not in registry and "tunnel" not in registry
             elif variant == "all":
-                assert "ping" in registry and "scp" in registry and "sshd" in registry
+                assert "ping" in registry and "scp" in registry and "sshd" in registry and "tunnel" in registry
             cases = FEATURE_CASES
         else:
             if registry != {**production, "env": "env"}:

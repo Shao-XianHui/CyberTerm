@@ -3,7 +3,7 @@
 #include "../config/ExternalPorts.h"
 
 namespace CT::Vfs {
-enum class Kind : uint8_t { Root, Connections, Dev, Proc, Mnt, Sd, Home, Unknown };
+enum class Kind : uint8_t { Root, Connections, Dev, Proc, Mnt, Sd, Home, Usb, Unknown };
 constexpr size_t Capacity=Storage::MaxPath+8;
 using Path=char[Capacity];
 struct Mount { Kind kind; const char *path; const char *children; };
@@ -12,9 +12,10 @@ constexpr Mount mounts[]={
   {Kind::Connections,"/connections",""},
   {Kind::Dev,"/dev","temperature humidity"},
   {Kind::Proc,"/proc","meminfo cpuinfo uptime version"},
-  {Kind::Mnt,"/mnt","sd/"},
+  {Kind::Mnt,"/mnt","sd/ usb/"},
   {Kind::Sd,"/mnt/sd",""},
-  {Kind::Home,"/home",""}
+  {Kind::Home,"/home",""},
+  {Kind::Usb,"/mnt/usb",""}
 };
 inline const Mount &mount(Kind k){return mounts[unsigned(k)];}
 struct Target {
@@ -76,7 +77,7 @@ struct Target {
         return true;
       }
       if(kind==Kind::Connections && strlen(rel)>=Tree::Path)return false;
-      if(kind==Kind::Sd && (*rel=='~' || strlen(rel)>=Storage::MaxPath))return false;
+      if((kind==Kind::Sd || kind==Kind::Usb) && (*rel=='~' || strlen(rel)>=Storage::MaxPath))return false;
       return true;
     }
     return false;

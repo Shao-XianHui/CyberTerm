@@ -16,7 +16,7 @@ try {
 $flags=@('-std=c++17','-O1','-DCT_FAKE_TIME',"-DCT_GIT_HASH=$gitHash","-DCT_GIT_DIRTY=$gitDirty","-I$tests/ssh/shim","-I$tests/commands","-I$src")
 $flags+=$TargetFlag
 $modules=Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' |
-    Where-Object { $_.Name -notin 'Builtins.cpp','Ping.cpp','Scp.cpp','Sshd.cpp','Storage.cpp' } |
+    Where-Object { $_.Name -notin 'Builtins.cpp','Ping.cpp','Scp.cpp','Sshd.cpp','Tunnel.cpp','Storage.cpp' } |
     ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) }
 $common=@($modules)
 $compiled=@()
@@ -28,13 +28,13 @@ foreach($file in $common){
 }
 # Build all 4 static feature combinations (ping=0/1, scp=0/1) plus sensor fixture.
 $variants=@(
-    @{Name='standard'; Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=1')},
-    @{Name='none';     Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=0')},
-    @{Name='scp';      Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=1','-DCT_FEATURE_SSHD=0')},
-    @{Name='all';      Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=1','-DCT_FEATURE_SSHD=1')},
-    @{Name='sensor';   Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=1','-DCT_TEST_ENV','-DCT_DEVICE_FIXTURE')}
+    @{Name='standard'; Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=1','-DCT_FEATURE_TUNNEL=1')},
+    @{Name='none';     Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=0','-DCT_FEATURE_TUNNEL=0')},
+    @{Name='scp';      Flags=@('-DCT_FEATURE_PING=0','-DCT_FEATURE_SCP=1','-DCT_FEATURE_SSHD=0','-DCT_FEATURE_TUNNEL=0')},
+    @{Name='all';      Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=1','-DCT_FEATURE_SSHD=1','-DCT_FEATURE_TUNNEL=1')},
+    @{Name='sensor';   Flags=@('-DCT_FEATURE_PING=1','-DCT_FEATURE_SCP=0','-DCT_FEATURE_SSHD=1','-DCT_FEATURE_TUNNEL=1','-DCT_TEST_ENV','-DCT_DEVICE_FIXTURE')}
 )
-$featSources=@("$tests/commands/runner.cpp","$src/Launcher.cpp","$src/src/modules/Builtins.cpp","$src/src/services/Ping.cpp","$src/src/services/Scp.cpp","$src/src/services/Sshd.cpp","$src/src/services/Storage.cpp")
+$featSources=@("$tests/commands/runner.cpp","$src/Launcher.cpp","$src/src/modules/Builtins.cpp","$src/src/services/Ping.cpp","$src/src/services/Scp.cpp","$src/src/services/Sshd.cpp","$src/src/services/Tunnel.cpp","$src/src/services/Storage.cpp")
 foreach($v in $variants){
     $vObjs=@()
     foreach($f in $featSources){

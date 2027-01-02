@@ -10,6 +10,7 @@
 #include <diskio_impl.h>
 #include <ff.h>
 #include <fcntl.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <atomic>
@@ -399,6 +400,84 @@ Storage::Error ensureLocal() {
   return Storage::Error::Ok;
 }
 
+static bool buildUsbPath(const char *relPath, char *full, size_t fullLen) {
+  if (!relPath || !*relPath) {
+    int n = snprintf(full, fullLen, "%s", MountPt);
+    return n > 0 && size_t(n) < fullLen;
+  }
+  char norm[Storage::MaxPath]{};
+  if (!Storage::normalizePath(relPath, norm, sizeof norm)) return false;
+  int n = norm[0] ? snprintf(full, fullLen, "%s/%s", MountPt, norm)
+                  : snprintf(full, fullLen, "%s", MountPt);
+  return n > 0 && size_t(n) < fullLen;
+}
+
+Storage::Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+  isDir = false;
+  fileSize = 0;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  char full[Storage::MaxPath + 16]{};
+  if (!buildUsbPath(relPath, full, sizeof full)) return Storage::Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) != 0) return Storage::Error::NotFound;
+  isDir = S_ISDIR(st.st_mode);
+  fileSize = isDir ? 0 : size_t(st.st_size);
+  return Storage::Error::Ok;
+}
+
+Storage::Error listDir(const char *relDir, Storage::Entry *entries, size_t maxEntries,
+                       size_t &outCount, bool &truncated, bool includeHidden) {
+  outCount = 0;
+  truncated = false;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  char full[Storage::MaxPath + 16]{};
+  if (!buildUsbPath(relDir, full, sizeof full)) return Storage::Error::InvalidPath;
+  DIR *dir = opendir(full);
+  if (!dir) return Storage::Error::NotFound;
+  struct dirent *ent = nullptr;
+  while ((ent = readdir(dir)) != nullptr) {
+    if (!strcmp(ent->d_name, ".") || !strcmp(ent->d_name, "..")) continue;
+    if (!includeHidden && ent->d_name[0] == '.') continue;
+    if (outCount >= maxEntries) { truncated = true; break; }
+    char child[Storage::MaxPath + 80]{};
+    snprintf(child, sizeof child, "%s/%s", full, ent->d_name);
+    struct stat st {};
+    if (stat(child, &st) != 0) continue;
+    auto &e = entries[outCount++];
+    strlcpy(e.name, ent->d_name, sizeof e.name);
+    e.isDir = S_ISDIR(st.st_mode);
+    e.size = e.isDir ? 0 : uint32_t(st.st_size);
+  }
+  closedir(dir);
+  return Storage::Error::Ok;
+}
+
+Storage::Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!relPath || !*relPath || !buf || !maxLen) return Storage::Error::InvalidPath;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  char full[Storage::MaxPath + 16]{};
+  if (!buildUsbPath(relPath, full, sizeof full)) return Storage::Error::InvalidPath;
+  struct stat st {};
+  if (stat(full, &st) != 0) return Storage::Error::NotFound;
+  if (S_ISDIR(st.st_mode)) return Storage::Error::NotFile;
+  if (size_t(st.st_size) > maxLen) return Storage::Error::TooLarge;
+  int fd = open(full, O_RDONLY);
+  if (fd < 0) return Storage::Error::IoError;
+  size_t total = 0;
+  while (total < size_t(st.st_size)) {
+    ssize_t r = read(fd, buf + total, size_t(st.st_size) - total);
+    if (r <= 0) { close(fd); return Storage::Error::IoError; }
+    total += size_t(r);
+  }
+  close(fd);
+  outRead = total;
+  return Storage::Error::Ok;
+}
+
 State state() { return sState; }
 bool hostOwned() { return sHostOwned.load(); }
 bool localReady() { return sState == State::LocalOwned && sLocalMounted; }
@@ -429,14 +508,112 @@ const char *statusText() {
 
 namespace CT::UsbExchange {
 static State sState = State::Off;
+static SimState sSim{};
+SimState &sim() { return sSim; }
+void simReset() { sSim = SimState{}; sState = State::Off; }
+void simPut(const char *relPath, const char *content) {
+  char norm[Storage::MaxPath]{};
+  if (Storage::normalizePath(relPath, norm, sizeof norm) && *norm) {
+    sSim.ready = true;
+    sSim.files[norm] = content ? content : "";
+  }
+}
+void simMkdir(const char *relDir) {
+  char norm[Storage::MaxPath]{};
+  if (Storage::normalizePath(relDir, norm, sizeof norm) && *norm) {
+    sSim.ready = true;
+    sSim.dirs.insert(norm);
+  }
+}
 void begin() {}
-void poll(bool locked, bool) { sState = locked ? State::Locked : State::Off; }
+void poll(bool locked, bool) {
+  if (locked) sState = State::Locked;
+  else if (sSim.hostOwned) sState = State::HostOwned;
+  else if (sSim.ready) sState = State::LocalOwned;
+  else sState = State::Off;
+}
 State state() { return sState; }
-const char *statusText() { return sState == State::Locked ? "locked" : "off"; }
-bool hostOwned() { return false; }
-bool localReady() { return false; }
+const char *statusText() {
+  return sState == State::Locked ? "locked" :
+         sState == State::HostOwned ? "host" :
+         sState == State::LocalOwned ? "local" : "off";
+}
+bool hostOwned() { return sSim.hostOwned; }
+bool localReady() { return sSim.ready && !sSim.hostOwned && sState != State::Locked; }
 bool busyIo() { return false; }
-Storage::Error ensureLocal() { return Storage::Error::NoCard; }
+Storage::Error ensureLocal() {
+  if (sState == State::Locked || sSim.hostOwned) return Storage::Error::IoError;
+  if (!sSim.ready) return Storage::Error::NoCard;
+  sState = State::LocalOwned;
+  return Storage::Error::Ok;
+}
+Storage::Error statPath(const char *relPath, bool &isDir, size_t &fileSize) {
+  isDir = false; fileSize = 0;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  if (!relPath || !*relPath) { isDir = true; return Storage::Error::Ok; }
+  char norm[Storage::MaxPath]{};
+  if (!Storage::normalizePath(relPath, norm, sizeof norm)) return Storage::Error::InvalidPath;
+  if (!*norm) { isDir = true; return Storage::Error::Ok; }
+  if (sSim.dirs.count(norm)) { isDir = true; return Storage::Error::Ok; }
+  auto it = sSim.files.find(norm);
+  if (it != sSim.files.end()) { fileSize = it->second.size(); return Storage::Error::Ok; }
+  return Storage::Error::NotFound;
+}
+Storage::Error listDir(const char *relDir, Storage::Entry *entries, size_t maxEntries,
+                       size_t &outCount, bool &truncated, bool includeHidden) {
+  outCount = 0; truncated = false;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  char norm[Storage::MaxPath]{};
+  if (relDir && *relDir) {
+    if (!Storage::normalizePath(relDir, norm, sizeof norm)) return Storage::Error::InvalidPath;
+    if (*norm && !sSim.dirs.count(norm)) return Storage::Error::NotFound;
+  }
+  std::string prefix = *norm ? std::string(norm) + "/" : std::string();
+  std::set<std::string> seen;
+  for (const auto &d : sSim.dirs) {
+    if (d.size() <= prefix.size() || d.compare(0, prefix.size(), prefix) != 0) continue;
+    std::string rest = d.substr(prefix.size());
+    if (rest.find('/') != std::string::npos) continue;
+    if (!includeHidden && !rest.empty() && rest[0] == '.') continue;
+    if (!seen.insert(rest).second) continue;
+    if (outCount >= maxEntries) { truncated = true; break; }
+    auto &e = entries[outCount++];
+    strncpy(e.name, rest.c_str(), sizeof(e.name) - 1);
+    e.name[sizeof(e.name) - 1] = 0;
+    e.isDir = true; e.size = 0;
+  }
+  for (const auto &kv : sSim.files) {
+    const auto &f = kv.first;
+    if (f.size() <= prefix.size() || f.compare(0, prefix.size(), prefix) != 0) continue;
+    std::string rest = f.substr(prefix.size());
+    if (rest.find('/') != std::string::npos) continue;
+    if (!includeHidden && !rest.empty() && rest[0] == '.') continue;
+    if (!seen.insert(rest).second) continue;
+    if (outCount >= maxEntries) { truncated = true; break; }
+    auto &e = entries[outCount++];
+    strncpy(e.name, rest.c_str(), sizeof(e.name) - 1);
+    e.name[sizeof(e.name) - 1] = 0;
+    e.isDir = false; e.size = uint32_t(kv.second.size());
+  }
+  return Storage::Error::Ok;
+}
+Storage::Error readBytes(const char *relPath, uint8_t *buf, size_t maxLen, size_t &outRead) {
+  outRead = 0;
+  if (!relPath || !*relPath || !buf || !maxLen) return Storage::Error::InvalidPath;
+  auto err = ensureLocal();
+  if (err != Storage::Error::Ok) return err;
+  char norm[Storage::MaxPath]{};
+  if (!Storage::normalizePath(relPath, norm, sizeof norm) || !*norm) return Storage::Error::InvalidPath;
+  if (sSim.dirs.count(norm)) return Storage::Error::NotFile;
+  auto it = sSim.files.find(norm);
+  if (it == sSim.files.end()) return Storage::Error::NotFound;
+  if (it->second.size() > maxLen) return Storage::Error::TooLarge;
+  memcpy(buf, it->second.data(), it->second.size());
+  outRead = it->second.size();
+  return Storage::Error::Ok;
+}
 void unmountAll() { sState = State::Off; }
 uint32_t boundsRejected() { return 0; }
 uint32_t usbdStackSpare() { return 0; }

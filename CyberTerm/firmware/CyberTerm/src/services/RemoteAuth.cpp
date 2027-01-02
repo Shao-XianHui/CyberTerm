@@ -1,4 +1,6 @@
 #include "RemoteAuth.h"
+#include "UsbExchange.h"
+#include "Vfs.h"
 #include "../../Profiles.h"
 #include "../../Remote.h"
 #include <Preferences.h>
@@ -291,21 +293,54 @@ bool readUserKey(UserKey &out) {
          blob.crypt("ukey1", out, false) && out.valid();
 }
 
-Storage::Error previewUserKeyFromSd(UserKeyPreview &out) {
+Storage::Error previewUserKeyFromPath(const char *vfsPath, UserKeyPreview &out) {
   out = UserKeyPreview{};
-  auto err = Storage::ensureMounted();
-  if (err != Storage::Error::Ok) return err;
+  if (!vfsPath || !*vfsPath) return Storage::Error::InvalidPath;
+  Vfs::Target target{};
+  bool isUsb = false;
+  char rel[Storage::MaxPath]{};
+  if (vfsPath[0] == '/' || vfsPath[0] == '~') {
+    if (!target.resolve("/", vfsPath) || !*target.relative()) return Storage::Error::InvalidPath;
+    if (target.kind == Vfs::Kind::Sd) {
+      isUsb = false;
+      strlcpy(rel, target.relative(), sizeof rel);
+    } else if (target.kind == Vfs::Kind::Usb) {
+      isUsb = true;
+      strlcpy(rel, target.relative(), sizeof rel);
+    } else {
+      return Storage::Error::InvalidPath;
+    }
+  } else {
+    if (!Storage::normalizePath(vfsPath, rel, sizeof rel) || !*rel) return Storage::Error::InvalidPath;
+  }
+
   uint8_t raw[MaxPubKeyFileBytes + 1]{};
   size_t readLen = 0;
-  err = Storage::readBytes(OwnerPubPath, raw, MaxPubKeyFileBytes + 1, readLen);
+  Storage::Error err = Storage::Error::Ok;
+  if (isUsb) {
+    err = UsbExchange::readBytes(rel, raw, MaxPubKeyFileBytes + 1, readLen);
+  } else {
+    err = Storage::ensureMounted();
+    if (err == Storage::Error::Ok) {
+      err = Storage::readBytes(rel, raw, MaxPubKeyFileBytes + 1, readLen);
+    }
+  }
   if (err != Storage::Error::Ok) return err;
   if (readLen == 0 || readLen > MaxPubKeyFileBytes) return Storage::Error::TooLarge;
   if (!parseOwnerPubKey(reinterpret_cast<const char *>(raw), readLen, out))
     return Storage::Error::InvalidPath;
-  out.mountGen = Storage::generation;
-  out.cardSerial = Storage::cardSerial();
+  out.fromUsb = isUsb;
+  strlcpy(out.sourcePath, rel, sizeof out.sourcePath);
+  if (!isUsb) {
+    out.mountGen = Storage::generation;
+    out.cardSerial = Storage::cardSerial();
+  }
   Profiles::sha256(raw, readLen, out.fileSha256);
   return Storage::Error::Ok;
+}
+
+Storage::Error previewUserKeyFromSd(UserKeyPreview &out) {
+  return previewUserKeyFromPath("/mnt/sd/ct-owner.pub", out);
 }
 
 bool saveUserKey(const char *pubB64, const char *finger) {
@@ -335,14 +370,20 @@ bool saveUserKey(const char *pubB64, const char *finger) {
 }
 
 bool commitUserKey(const UserKeyPreview &preview) {
-  if (!sReady || !preview.valid) return false;
-  if (!Storage::sameMedium(preview.mountGen, preview.cardSerial)) return false;
-  // Re-read and verify file digest before committing.
+  if (!sReady || !preview.valid || !preview.sourcePath[0]) return false;
   uint8_t raw[MaxPubKeyFileBytes + 1]{};
   size_t readLen = 0;
-  if (Storage::readBytes(OwnerPubPath, raw, MaxPubKeyFileBytes + 1, readLen) != Storage::Error::Ok ||
-      readLen == 0 || readLen > MaxPubKeyFileBytes) {
-    return false;
+  if (preview.fromUsb) {
+    if (UsbExchange::readBytes(preview.sourcePath, raw, MaxPubKeyFileBytes + 1, readLen) != Storage::Error::Ok ||
+        readLen == 0 || readLen > MaxPubKeyFileBytes) {
+      return false;
+    }
+  } else {
+    if (!Storage::sameMedium(preview.mountGen, preview.cardSerial)) return false;
+    if (Storage::readBytes(preview.sourcePath, raw, MaxPubKeyFileBytes + 1, readLen) != Storage::Error::Ok ||
+        readLen == 0 || readLen > MaxPubKeyFileBytes) {
+      return false;
+    }
   }
   uint8_t checkSha[32]{};
   Profiles::sha256(raw, readLen, checkSha);

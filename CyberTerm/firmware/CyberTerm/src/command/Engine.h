@@ -20,7 +20,7 @@ const char *buildVersion();
 enum class Origin : uint8_t { Vi, Menu, Script, Shell, Remote };
 enum class Action : uint8_t {
   Help, Intro, Quit, Home, Tty, LocalShell, Accounts, Info, Uname, Version, DeviceKey,
-  SshKeygen, SshCopyId, Ping, Scp, Sshd,
+  SshKeygen, SshCopyId, Ping, Scp, Sshd, Tunnel,
   Scroll, Tutorial, Sleep, Lock, Pin,
   Reconnect, ForgetBt, Bluetooth, Wireless, SavedWifi, Scan, WifiOff, WifiOn,
   EditAccount, Login, DeleteAccount, AccountsChanged,
@@ -87,7 +87,8 @@ enum class Local : uint8_t {
   CreateKey, EraseKey, ConfirmReconnect, ConfirmForget, Authenticate, CancelSsh,
   LoginForm, Wake, Standby, PcMode, ScriptConfirm, ScriptCancel,
   BackupSave, BackupLoad, ClearHistory, Reboot,
-  SshdStart, SshdStop, SshdHostKey, SshdUserKey, SshdRevoke, SshdShare
+  SshdStart, SshdStop, SshdHostKey, SshdUserKey, SshdRevoke, SshdShare,
+  TunnelStart, TunnelStop, TunnelKey, TunnelConfig, TunnelPolicy
 };
 bool isRemoteCommandAllowed(const char *name, bool shareEnabled);
 template<class Run>

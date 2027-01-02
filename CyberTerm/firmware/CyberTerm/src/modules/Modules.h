@@ -72,7 +72,7 @@
  "bt\0Manage the BLE keyboard. Confirm before forgetting pairing.\0管理蓝牙键盘。忘记配对前请确认。"},
 {"wifi","",CT::I18n::TextId::UsageWifi,ViEntry,wifi,
  "wifi scan\0Inspect networks or start a scan. Enter passwords only in the connection form.\0查看网络或扫描。仅在连接表单输入密码。"},
-{"tutor","vimtutor",CT::I18n::TextId::UsageTutor,NoArgs|OfflineOnly|ViEntry,intent<Action::Tutorial>,
+{"tutor","vimtutor tu",CT::I18n::TextId::UsageTutor,NoArgs|OfflineOnly|ViEntry,intent<Action::Tutorial>,
  "tutor\0Practice local navigation on simulated data. Use Esc to back out.\0用模拟数据练习本地导航。按 Esc 返回。"},
 {"clock","sleep",CT::I18n::TextId::UsageClock,NoArgs|ViEntry,intent<Action::Sleep>,
  "clock\0Enter standby. A configured PIN is required on wake.\0进入待机。设有 PIN 时唤醒需解锁。"},
@@ -153,6 +153,12 @@
  "sshd status\0Inspect, start, or stop the LAN SSH server. Requires local PIN and configured keys.\0查看、启动或停止局域网 SSH 服务。需要本机 PIN 和已配置的密钥。"},
 #else
 {"sshd","",CT::I18n::TextId::Count,NotBuilt|BothEntries,nullptr},
+#endif
+#if CT_FEATURE_TUNNEL
+{"tunnel","",CT::I18n::TextId::UsageTunnel,BothEntries,intent<Action::Tunnel>,
+ "tunnel status\0Inspect, start, or stop the reverse SSH gateway tunnel. Mutually exclusive with LAN SSHD.\0查看、启动或停止反向 SSH 网关隧道。与局域网 SSHD 互斥。"},
+#else
+{"tunnel","",CT::I18n::TextId::Count,NotBuilt|BothEntries,nullptr},
 #endif
 #ifdef CT_TEST_ENV
 #include "Environment.inc"

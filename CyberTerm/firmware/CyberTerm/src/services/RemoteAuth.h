@@ -33,9 +33,11 @@ struct UserKey {
 
 struct UserKeyPreview {
   bool valid = false;
+  bool fromUsb = false;
   char algo[16]{};
   char pubB64[128]{};
   char finger[56]{};
+  char sourcePath[Storage::MaxPath]{};
   uint32_t mountGen = 0;
   uint32_t cardSerial = 0;
   uint8_t fileSha256[32]{};
@@ -63,8 +65,10 @@ uint32_t authGeneration();
 // Parse a single-line Ed25519 public key file (<= 1 KiB).
 bool parseOwnerPubKey(const char *raw, size_t len, UserKeyPreview &out);
 
-// Preview /mnt/sd/ct-owner.pub for local user confirmation.
+// Preview /mnt/sd/ct-owner.pub or any user-specified VFS path (/mnt/sd/..., /home/..., /mnt/usb/...)
+// for local user confirmation.
 Storage::Error previewUserKeyFromSd(UserKeyPreview &out);
+Storage::Error previewUserKeyFromPath(const char *vfsPath, UserKeyPreview &out);
 
 // Commit a previewed key after re-verifying SD medium and file digest.
 bool commitUserKey(const UserKeyPreview &preview);

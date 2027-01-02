@@ -10,6 +10,7 @@
 // The local key provides automatic sign-in, not protection against a flash dump.
 // No plaintext profile, password, PIN, or key enters the firmware image or logs.
 namespace CT::RemoteAuth { bool clearAll(); }
+namespace CT::TunnelAuth { bool clearAll(); }
 namespace Profiles {
 inline void wipe(void *p,size_t n){
   volatile uint8_t *b=(volatile uint8_t*)p;
@@ -409,6 +410,7 @@ inline bool factoryReset(){
   if(!openBank(active) || !cleared || !clearProfiles())return false;
   if(!nameDb.clear())return false;
   CT::RemoteAuth::clearAll();
+  CT::TunnelAuth::clearAll();
   begin();
   return ready;
 }

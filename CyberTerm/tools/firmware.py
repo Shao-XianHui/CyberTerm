@@ -30,7 +30,7 @@ TARGETS = {
     "4.2C": ("CyberTerm-4.2C", "CT_RLCD_42C", "FlashSize=16M,PSRAM=opi,FlashMode=qio,PartitionScheme=custom"),
 }
 TAG = b"CTFW1|"
-IDENTITY = re.compile(rb"CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])([01])?\x00")
+IDENTITY = re.compile(rb"CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])([01])?([01])?\x00")
 
 _PART_TYPES = {"app": 0x00, "data": 0x01}
 _PART_SUBTYPES = {
@@ -169,12 +169,14 @@ def identity(app, board):
         offset += size
     check((offset | 15) == len(app)-33 and app[-33] == checksum, "Bad segment checksum")
     check(match and app.count(TAG) == 1, "Missing, malformed or duplicate firmware identity")
-    version, actual, commit, dirty, ping, scp, sshd = [s.decode() if s is not None else None for s in match.groups()]
+    version, actual, commit, dirty, ping, scp, sshd, tunnel = [s.decode() if s is not None else None for s in match.groups()]
     check(actual == board, "Firmware target mismatch")
     check(len(app) <= expected_capacity(version), "Application exceeds partition capacity")
     feats = {"CT_FEATURE_PING": int(ping), "CT_FEATURE_SCP": int(scp)}
     if sshd is not None:
         feats["CT_FEATURE_SSHD"] = int(sshd)
+    if tunnel is not None:
+        feats["CT_FEATURE_TUNNEL"] = int(tunnel)
     return dict(board=actual, version=version, commit=commit, dirty=dirty=="1", features=feats)
 
 

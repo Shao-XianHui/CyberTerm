@@ -45,6 +45,8 @@ static constexpr uint32_t MinLargestInternalBlock = 20 * 1024;
 static std::mutex sLock;
 static Snapshot sSnap{};
 static std::atomic<bool> sStopReq{false};
+static std::atomic<bool> sKickUser{false};
+static std::atomic<bool> sLockStatusOnly{false};
 static std::atomic<bool> sWorkerAlive{false};
 static uint32_t sNextOpId = 1;
 static uint32_t sSessionSeq = 0;
@@ -68,12 +70,24 @@ const char *stateName(State s) {
   return "Off";
 }
 
+const char *entryModeName(EntryMode m) {
+  switch (m) {
+    case EntryMode::None: return "None";
+    case EntryMode::Lan: return "LAN";
+    case EntryMode::Loopback: return "Loopback";
+  }
+  return "None";
+}
+
 void begin() {
   RemoteAuth::begin();
   std::lock_guard<std::mutex> lk(sLock);
   sSnap = Snapshot{};
   sSnap.state = State::Off;
+  sSnap.entryMode = EntryMode::None;
   sStopReq.store(false);
+  sKickUser.store(false);
+  sLockStatusOnly.store(false);
 }
 
 Snapshot snapshot() {
@@ -380,12 +394,15 @@ static void runOneClient(socket_t listenFd, socket_t clientFd,
       break;
     }
 
-    // Enter Active interactive session
-    const bool shareOk = RemoteShare::isAvailable();
+    // Enter Active interactive session.
+    // When locked (V3.2 keepOnLock), share is strictly disabled for the lifetime of this session.
+    const bool lockedSession = sLockStatusOnly.load();
+    const bool shareOk = !lockedSession && RemoteShare::isAvailable();
     const auto &sh = RemoteShare::state();
-    term->start(++sSessionSeq, sSessionSeq, shareOk, sh.mountGen, sh.cardSerial);
+    term->start(++sSessionSeq, sSessionSeq, shareOk, shareOk ? sh.mountGen : 0, shareOk ? sh.cardSerial : 0);
     term->resize(conn.ptyCols, conn.ptyRows);
     conn.lastInputMs = uint32_t(millis());
+    sKickUser.store(false);
     {
       std::lock_guard<std::mutex> lk(sLock);
       sSnap.state = State::Active;
@@ -393,11 +410,13 @@ static void runOneClient(socket_t listenFd, socket_t clientFd,
       sSnap.sessionStartMs = conn.lastInputMs;
     }
 
-    term->writeLine(term->generation, "CyberTerm Remote Shell (read-only). Type 'help' or 'exit'.");
+    term->writeLine(term->generation, lockedSession
+        ? "CyberTerm Remote Shell (locked status-only). Type 'help' or 'exit'."
+        : "CyberTerm Remote Shell (read-only). Type 'help' or 'exit'.");
     term->writePrompt();
 
     uint8_t txBuf[RemoteTerm::OutputTurnMax];
-    while (!sStopReq.load() && ssh_is_connected(sess) &&
+    while (!sStopReq.load() && !sKickUser.load() && ssh_is_connected(sess) &&
            !conn.peerClosed && !term->closeRequested &&
            !ssh_channel_is_closed(conn.channel) && !ssh_channel_is_eof(conn.channel)) {
       drainPendingPeers(listenFd);
@@ -557,6 +576,7 @@ static void workerMain() {
   {
     std::lock_guard<std::mutex> lk(sLock);
     sSnap.state = State::Off;
+    sSnap.entryMode = EntryMode::None;
     sSnap.activeUser = false;
   }
   sWorkerAlive.store(false);
@@ -572,14 +592,14 @@ static void espTaskEntry(void *) {
 
 #endif // ARDUINO_ARCH_ESP32 || CT_REAL_LIBSSH
 
-Result startLan(const char *staIpv4, uint16_t port) {
+static Result startInternal(EntryMode mode, const char *bindIp, uint16_t port, bool lockStatusOnly) {
   if (!Profiles::hasPin()) {
     return {Status::Denied, CT_TEXT(SshdNeedPin)};
   }
   if (RemoteAuth::damaged() || !RemoteAuth::hasHostKey() || !RemoteAuth::hasUserKey()) {
     return {Status::Denied, CT_TEXT(SshdNeedIdentity)};
   }
-  if (!validIpv4(staIpv4)) {
+  if (!validIpv4(bindIp)) {
     return {Status::Denied, CT_TEXT(OfflineConnectWiFiFirst)};
   }
   if (!checkResources()) {
@@ -589,14 +609,19 @@ Result startLan(const char *staIpv4, uint16_t port) {
   std::lock_guard<std::mutex> lk(sLock);
   if (sSnap.state == State::Listening || sSnap.state == State::Active ||
       sSnap.state == State::Handshake || sSnap.state == State::AwaitPTY) {
-    return {Status::Ok}; // Idempotent when already running
+    if (sSnap.entryMode == mode) return {Status::Ok}; // Idempotent for same mode
+    return {Status::Busy, CT_TEXT(SshdBusy)};          // Mutual exclusion LAN vs Loopback
   }
   if (sSnap.state == State::Starting || sSnap.state == State::Closing || sWorkerAlive.load()) {
     return {Status::Busy, CT_TEXT(SshdBusy)};
   }
 
   sStopReq.store(false);
-  strlcpy(sSnap.bindIp, staIpv4, sizeof sSnap.bindIp);
+  sKickUser.store(false);
+  sLockStatusOnly.store(lockStatusOnly);
+  sSnap.entryMode = mode;
+  sSnap.lockStatusOnly = lockStatusOnly;
+  strlcpy(sSnap.bindIp, bindIp, sizeof sSnap.bindIp);
   sSnap.port = port;
   sSnap.activeUser = false;
   sSnap.lastError = nullptr;
@@ -610,6 +635,7 @@ Result startLan(const char *staIpv4, uint16_t port) {
   if (ok != pdPASS) {
     sWorkerAlive.store(false);
     sSnap.state = State::Off;
+    sSnap.entryMode = EntryMode::None;
     sSnap.lastError = "Task creation failed";
     return {Status::Busy, CT_TEXT(SshdLowMem)};
   }
@@ -623,8 +649,17 @@ Result startLan(const char *staIpv4, uint16_t port) {
 #else
   // Deterministic offline simulation for L2 command/UI regression tests.
   sSnap.state = State::Listening;
+  if (mode == EntryMode::Loopback && sSnap.port == 0) sSnap.port = 22220;
   return {Status::Ok, nullptr, sSnap.operationId};
 #endif
+}
+
+Result startLan(const char *staIpv4, uint16_t port) {
+  return startInternal(EntryMode::Lan, staIpv4, port, false);
+}
+
+Result startLoopback(bool lockStatusOnly) {
+  return startInternal(EntryMode::Loopback, "127.0.0.1", 0, lockStatusOnly);
 }
 
 Result stop(const char *reason) {
@@ -637,6 +672,7 @@ Result stop(const char *reason) {
   if (reason) sSnap.lastError = reason;
 #if !defined(ARDUINO_ARCH_ESP32) && !defined(CT_REAL_LIBSSH)
   sSnap.state = State::Off;
+  sSnap.entryMode = EntryMode::None;
   sSnap.activeUser = false;
   return {Status::Ok};
 #else
@@ -663,13 +699,30 @@ void poll() {
 #endif
 }
 
-void onLockOrStandby() {
-  if (isRunning()) stop("Locked");
+void onLockOrStandby(bool keepTunnelOnLock) {
+  Snapshot cur = snapshot();
+  if (cur.state == State::Off) return;
+  if (cur.entryMode == EntryMode::Loopback && keepTunnelOnLock) {
+    // Disconnect any active inner user immediately and restrict new sessions to status-only.
+    sLockStatusOnly.store(true);
+    sKickUser.store(true);
+    std::lock_guard<std::mutex> lk(sLock);
+    sSnap.lockStatusOnly = true;
+    return;
+  }
+  stop("Locked");
+}
+
+void onUnlock() {
+  // Never escalate an existing locked session; only new sessions after unlock may use share.
+  sLockStatusOnly.store(false);
+  std::lock_guard<std::mutex> lk(sLock);
+  sSnap.lockStatusOnly = false;
 }
 
 void onWifiState(bool connected, const char *staIpv4) {
-  if (!isRunning()) return;
   Snapshot cur = snapshot();
+  if (cur.state == State::Off || cur.entryMode != EntryMode::Lan) return;
   if (!connected || !staIpv4 || strcmp(cur.bindIp, staIpv4) != 0) {
     stop("Wi-Fi changed");
   }

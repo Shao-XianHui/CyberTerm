@@ -37,14 +37,18 @@ try {
     if ($LASTEXITCODE) { throw 'SSH inbound loopback failed' }
     $objects=Get-ChildItem -LiteralPath "$src/src/vterm" -Filter '*.c' | ForEach-Object { "../CyberTerm-host/$($_.BaseName).o" }
     $modules = @(Get-ChildItem "$src/src" -Recurse -Filter '*.cpp' | ForEach-Object { "$src/src/" + [IO.Path]::GetRelativePath((Resolve-Path "$src/src").Path,$_.FullName) })
-    & g++.exe -std=c++17 -O1 -DCT_RLCD_MONO=1 -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-sshd-loopback.exe "$tests/sshd_loopback.cpp" "$src/Remote.cpp" @modules -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+    & g++.exe -std=c++17 -O1 -DCT_RLCD_MONO=1 -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_FEATURE_TUNNEL=1 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-sshd-loopback.exe "$tests/sshd_loopback.cpp" "$src/Remote.cpp" @modules -Lmingw64/lib -lssh -lws2_32 -lbcrypt
     if ($LASTEXITCODE) { throw 'V3.1 SSHD loopback fixture compilation failed' }
     & $Python -B -X utf8 "$tests/sshd_loopback.py"
     if ($LASTEXITCODE) { throw 'V3.1 SSHD loopback test failed' }
+    & g++.exe -std=c++17 -O1 -DCT_RLCD_MONO=1 -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_FEATURE_TUNNEL=1 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-tunnel-loopback.exe "$tests/tunnel_loopback.cpp" "$src/Remote.cpp" @modules -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+    if ($LASTEXITCODE) { throw 'V3.2 Tunnel loopback fixture compilation failed' }
+    & $Python -B -X utf8 "$tests/tunnel_loopback.py"
+    if ($LASTEXITCODE) { throw 'V3.2 Tunnel loopback test failed' }
     # Relative paths prevent MinGW from misreading non-ASCII folder names.
     foreach ($target in '-DCT_RLCD_MONO=1','-DCT_RLCD_42C=1') {
         Write-Output "SSH loopback $target"
-        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_SCP_LIMIT=1048576 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
+        & g++.exe -std=c++17 -O1 $target -DCT_FEATURE_PING=1 -DCT_FEATURE_SCP=1 -DCT_FEATURE_SSHD=1 -DCT_FEATURE_TUNNEL=1 -DCT_SCP_LIMIT=1048576 -DCT_REAL_LIBSSH=1 -save-temps=obj "-I$tests/shim" -Imingw64/include "-I$src" -o ssh-test.exe "$tests/client.cpp" "$src/Launcher.cpp" "$src/Remote.cpp" @modules @objects -Lmingw64/lib -lssh -lws2_32 -lbcrypt
         if ($LASTEXITCODE) { throw 'SSH test client compilation failed' }
         & $Python -B -X utf8 "$tests/server.py"
         if ($LASTEXITCODE) { throw 'SSH loopback test failed' }

@@ -109,9 +109,9 @@ def run_test(server):
         out = cmd("help")
         assert "info" in out and "cat" in out, out
         out = cmd("info")
-        assert "V3.1" in out and "MAC" not in out, out
+        assert "V3.2" in out and "MAC" not in out, out
         out = cmd("uname")
-        assert "CyberTerm V3.1" in out, out
+        assert "CyberTerm V3.2" in out, out
         out = cmd("pwd")
         assert "/" in out, out
         out = cmd("ls")

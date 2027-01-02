@@ -59,6 +59,7 @@ static const char *usageFor(const CommandSpec &s,Origin source){
     if(!strcmp(s.name,"help"))return CT_TEXT(ShellUsageHelp);
     if(!strcmp(s.name,"info"))return CT_TEXT(ShellUsageInfo);
     if(!strcmp(s.name,"sshd"))return CT_TEXT(ShellUsageSshd);
+    if(!strcmp(s.name,"tunnel"))return CT_TEXT(ShellUsageTunnel);
     const char *u=s.usage;
     return (*u==':')?u+1:u;
   }

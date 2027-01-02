@@ -1,5 +1,6 @@
 #pragma once
 #include "Vfs.h"
+#include "UsbExchange.h"
 #include "../../Fields.h"
 
 namespace CT::Completion {
@@ -123,6 +124,10 @@ struct Matches {
       size_t n=0;
       if(Storage::listDir(relative,entries,Storage::MaxEntries,n,incomplete,true)!=Storage::Error::Ok ||
          generation!=Storage::generation)return;
+      for(size_t i=0;i<n;++i)add(entries[i].name,entries[i].isDir);
+    }else if(parent.kind==K::Usb && !ssh && !redirectDst){
+      size_t n=0;
+      if(UsbExchange::listDir(relative,entries,Storage::MaxEntries,n,incomplete,false)!=Storage::Error::Ok)return;
       for(size_t i=0;i<n;++i)add(entries[i].name,entries[i].isDir);
 #ifdef CT_EXTERNAL_ENDPOINTS
     }else if(parent.kind==K::Dev && !*relative && !redirectDst && !strcmp(command,"cp")){

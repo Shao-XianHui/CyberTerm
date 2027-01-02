@@ -200,6 +200,35 @@ static bool testV31(const std::string &name) {
     CHECK(Profiles::factoryReset());
     RA::begin();
     CHECK(!RA::hasHostKey() && !RA::hasUserKey());
+
+    // 7. /mnt/usb VFS (cd, ls, cat, cp -> /mnt/sd) and editable import path UI
+    CT::UsbExchange::simReset();
+    CT::UsbExchange::simPut("ct-owner.pub", kValidPubLine);
+    run("shell");
+    CHECK(execShellLine("cd /mnt/usb").ok() && !strcmp(execShellLine("pwd").message, "/mnt/usb"));
+    CHECK(execShellLine("ls").ok());
+    CHECK(execShellLine("cat /mnt/usb/ct-owner.pub").ok());
+    CHECK(execShellLine("cp /mnt/usb/ct-owner.pub /mnt/sd/copied.pub").ok());
+    CHECK(S::sim().files.count("copied.pub") && S::sim().files["copied.pub"] == kValidPubLine);
+    // While Host owns MSC, /mnt/usb access must fail safely
+    CT::UsbExchange::sim().hostOwned = true;
+    CHECK(!execShellLine("ls /mnt/usb").ok());
+    CT::UsbExchange::sim().hostOwned = false;
+    CHECK(execShellLine("exit").ok());
+
+    // Preview & commit from custom SD path and directly from /mnt/usb/ct-owner.pub
+    CHECK(RA::previewUserKeyFromPath("/mnt/sd/copied.pub", prev) == S::Error::Ok && prev.valid && !prev.fromUsb);
+    CHECK(RA::previewUserKeyFromPath("/mnt/usb/ct-owner.pub", prev) == S::Error::Ok && prev.valid && prev.fromUsb);
+    // UI flow: RemoteIdentityPage -> RemoteImportPathPage (default /mnt/sd/ct-owner.pub -> edit to /mnt/usb/ct-owner.pub) -> Confirm -> y
+    page = RemoteIdentityPage;
+    remoteIdOpt = 1;
+    key(40, 0, 0); // Enter
+    CHECK(page == RemoteImportPathPage && !strcmp(remotePathField.text, "/mnt/sd/ct-owner.pub"));
+    remotePathField.set("/mnt/usb/ct-owner.pub");
+    key(40, 0, 0); // Enter -> preview -> RemoteConfirmPage
+    CHECK(page == RemoteConfirmPage && remoteConfirm == RemoteConfirmKind::UserKey);
+    key(0, 0, 'y');
+    CHECK(page == RemoteIdentityPage && RA::hasUserKey());
     return true;
   }
 
