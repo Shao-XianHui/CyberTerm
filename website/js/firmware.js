@@ -34,7 +34,7 @@ export const ESP_APP_DESC_MAGIC = 0xABCD5432;
 export const PARTITION_ENTRY_MAGIC = 0x50AA;
 
 const CTFW1_PREFIX = "CTFW1|";
-const CTFW1_REGEX = /^CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])$/;
+const CTFW1_REGEX = /^CTFW1\|(V[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-dev)?)\|(Mono|4\.2C)\|([0-9a-f]{40}|unknown)\|([01])\|([01])([01])(?:([01])([01])?)?$/;
 const CTFW1_BOARD_TO_ID = Object.freeze({
   Mono: "rlcd42-mono",
   "4.2C": "rlcd42-tricolor",
@@ -182,6 +182,17 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2238048,
     board: "rlcd42-tricolor",
   },
+  // V3.2, paired release from 1319326, ct_16m_ota4m_v1 (+ping +scp +sshd +tunnel).
+  "0c739af1cd35b4daef3576c112b19565eb89dbd60f674c863e74b09556c84e10": {
+    version: "V3.2-Mono",
+    size: 2344928,
+    board: "rlcd42-mono",
+  },
+  "1c587ddc67cc946a0bb8d5b6110856858e711391f7e35704c3fa9e480ad68068": {
+    version: "V3.2-4.2C",
+    size: 2345888,
+    board: "rlcd42-tricolor",
+  },
 });
 
 /**
@@ -221,7 +232,10 @@ export function parseCtfw1Identity(dromBytes, fullImageBytes = null) {
   const raw = new TextDecoder().decode(dromBytes.subarray(start, end));
   const m = raw.match(CTFW1_REGEX);
   if (!m) return { malformed: true, reason: "INVALID_CTFW1_FORMAT", raw };
-  const [, version, board, commit, dirty, ping, scp] = m;
+  const [, version, board, commit, dirty, ping, scp, sshd, tunnel] = m;
+  const features = { ping: ping === "1", scp: scp === "1" };
+  if (sshd !== undefined) features.sshd = sshd === "1";
+  if (tunnel !== undefined) features.tunnel = tunnel === "1";
   return {
     malformed: false,
     raw,
@@ -230,7 +244,7 @@ export function parseCtfw1Identity(dromBytes, fullImageBytes = null) {
     boardId: CTFW1_BOARD_TO_ID[board],
     commit,
     dirty: dirty === "1",
-    features: { ping: ping === "1", scp: scp === "1" },
+    features,
   };
 }
 
