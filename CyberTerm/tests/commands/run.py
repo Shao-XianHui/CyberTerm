@@ -1,5 +1,7 @@
 """Run each command in a fresh process. Keep V1.3 compatibility independent of the registry."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -68,14 +70,23 @@ def check_matrix(variant="standard"):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--case", default="")
-    selected = parser.parse_args().case
+    parser.add_argument("--variants", default="standard,none,scp,all,sensor")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 8)
+    args = parser.parse_args()
+    selected = args.case
+    wanted_variants = [v.strip() for v in args.variants.split(",") if v.strip()]
+    full_variants = set(wanted_variants) == {"standard", "none", "scp", "all", "sensor"}
     standard = {word: name for name, aliases in BASE.items() for word in [name, *aliases]}
     errors = []
-    count = 0
     primary = set()
-    passed = set()
-    passed_runs = 0
-    for variant in ("standard", "none", "scp", "all", "sensor"):
+    production = {}
+    audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
+    audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
+               if line.startswith("|")][2:]
+    assert len(audited) == len(set(audited)) == 71
+
+    tasks = []
+    for variant in wanted_variants:
         listing = invoke(variant, "--list")
         if listing.returncode:
             print(f"FAIL {variant}: invalid registry", listing.stderr)
@@ -85,10 +96,6 @@ def main():
             production = registry
             check_matrix(variant)
             primary = set(production.values())
-            audit = Path(__file__).resolve().parents[3] / "docs/V1.9.5交互审计.md"
-            audited = [line.split("|")[1] for line in audit.read_text(encoding="utf8").splitlines()
-                       if line.startswith("|")][2:]
-            assert len(audited) == len(set(audited)) == 71
             assert set(audited) == primary | {"scp"}
             for name in standard:
                 if registry.get(name) != (name if name in ("ls","rm") else standard[name]):
@@ -106,7 +113,7 @@ def main():
                 assert "ping" in registry and "scp" in registry and "sshd" in registry and "tunnel" in registry
             cases = FEATURE_CASES
         else:
-            if registry != {**production, "env": "env"}:
+            if production and registry != {**production, "env": "env"}:
                 errors.append("sensor module altered the base registry or failed to register")
             cases = SENSOR
         if variant != "sensor":
@@ -118,22 +125,42 @@ def main():
         for name in [*cases, *device_cases, "v30.core", "v30.window", "v30.route", "v30.home", "v30.review"]:
             if selected and name != selected and not name.startswith(selected + "."):
                 continue
-            count += 1
+            tasks.append((variant, name))
+
+    count = len(tasks)
+    passed = set()
+    passed_runs = 0
+    if not count:
+        errors.append(f"unknown case: {selected}")
+    else:
+        def run_one(item):
+            variant, name = item
             try:
                 r = invoke(variant, name)
             except subprocess.TimeoutExpired:
-                errors.append(f"{name}: timeout")
-                continue
+                return variant, name, f"{name}: timeout"
             if r.returncode:
-                errors.append(f"{variant}/{name}: {r.stderr.strip() or r.returncode}")
-                continue
-            passed.add(name)
-            passed_runs += 1
-            if selected:
-                print("PASS", name)
-    if not count:
-        errors.append(f"unknown case: {selected}")
-    if not selected:
+                return variant, name, f"{variant}/{name}: {r.stderr.strip() or r.returncode}"
+            return variant, name, None
+
+        workers = max(1, min(args.jobs, count))
+        if workers == 1:
+            results = [run_one(t) for t in tasks]
+        else:
+            results = []
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(run_one, t) for t in tasks]
+                for fut in as_completed(futs):
+                    results.append(fut.result())
+        for variant, name, err in results:
+            if err:
+                errors.append(err)
+            else:
+                passed.add(name)
+                passed_runs += 1
+                if selected:
+                    print("PASS", name)
+    if not selected and "standard" in wanted_variants:
         missing = set(standard) - passed
         if missing:
             errors.append("missing or failed V1.3 cases: " + ", ".join(sorted(missing)))
@@ -143,7 +170,8 @@ def main():
         print(f"Commands {len(passed & primary)}/{len(primary)}, V1.3 spellings {len(passed & standard.keys())}/{len(standard)}")
     for error in errors:
         print("FAIL", error, file=sys.stderr)
-    print(f"Command cases: {passed_runs}/{count} passed")
+    mode_tag = "" if full_variants else f" (dev: {','.join(wanted_variants)})"
+    print(f"Command cases{mode_tag}: {passed_runs}/{count} passed")
     return int(bool(errors))
 
 

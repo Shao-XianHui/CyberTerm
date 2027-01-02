@@ -39,8 +39,9 @@ def usb_port(ports, registered, request):
     return found[0]
 
 
-def source(board, candidate):
-    app, record = fw.verified(fw.folder(board), board, current=candidate is None)
+def source(board, candidate, *, allow_dirty=False):
+    check(not (allow_dirty and candidate is not None), "Archived candidate requires strict verification")
+    app, record = fw.verified(fw.folder(board), board, current=(candidate is None and not allow_dirty))
     if candidate is None:
         return app
     # Staging changes HEAD. An explicit archived pair may be used only if the
@@ -92,11 +93,14 @@ def security(text, wanted):
     check(mac and normalized(mac[1])==wanted, "Chip and USB identity differ")
 
 
-def deploy(board, requested, candidate=None):
+def deploy(board, requested, candidate=None, *, dev=False):
     check(re.fullmatch(r"COM[0-9]+", requested, re.I), "Expected COM port")
-    app = source(board,candidate)
+    check(not (dev and candidate is not None), "Archived candidate cannot use dev mode")
+    app = source(board, candidate, allow_dirty=dev) if dev else source(board, candidate)
     info = fw.identity(app,board)
-    print(board, info["version"], info["commit"], info["features"], digest(app),flush=True)
+    mode_tag = "[DEV] " if dev else ""
+    print(f"{mode_tag}{board}", info["version"], info["commit"], "dirty" if info["dirty"] else "clean",
+          info["features"], digest(app), flush=True)
     esp = fw.LOCAL/"data/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
     check(esp.is_file(), "Missing esptool 5.3.1")
     wanted = registration(board)
@@ -105,6 +109,19 @@ def deploy(board, requested, candidate=None):
 
     def match(request=""):
         return usb_port(serial.tools.list_ports.comports(), wanted, request)
+
+    def wait_port(timeout_s, min_wait=0.4):
+        time.sleep(min_wait)
+        deadline = time.monotonic() + timeout_s
+        last_err = None
+        while True:
+            try:
+                return match()
+            except RuntimeError as exc:
+                last_err = exc
+                if time.monotonic() >= deadline:
+                    raise last_err
+                time.sleep(0.2)
 
     initial = match(requested)
     logs = fw.LOCAL/"CyberTerm/verification"/datetime.now().strftime(f"direct-{board}-%Y%m%d-%H%M%S-%f")
@@ -117,6 +134,24 @@ def deploy(board, requested, candidate=None):
         # TinyUSB can disappear in the middle of Windows SetCommState.
         if "433" not in str(exc):
             raise
+    if dev:
+        loader = wait_port(5.0, min_wait=0.6)
+        with tempfile.TemporaryDirectory(dir=logs) as work:
+            image = Path(work)/"application.bin"
+            image.write_bytes(app)
+            match(loader)
+            print(f"[DEV] Verified USB identity ({board}). Writing app only at 0x10000", flush=True)
+            cmd = [str(esp),"--chip","esp32s3","--port",loader,"--baud","921600",
+                   "--before","usb-reset","--after","hard-reset",
+                   "write-flash","0x10000",str(image)]
+            result = subprocess.run(cmd,cwd=logs,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=150)
+            (logs/"flash.log").write_bytes(result.stdout)
+            text = result.stdout.decode(errors="replace")
+            check(result.returncode==0, "esptool failed at dev flash. Inspect local evidence, do not retry automatically")
+            check("Hash of data verified" in text and image.read_bytes()==app, "Write verification missing")
+        returned = wait_port(6.0, min_wait=1.0)
+        print("[DEV] Flashed", board, "app0", digest(app), "USB returned on", returned)
+        return
     time.sleep(2)
     loader = match()
 
@@ -169,8 +204,9 @@ if __name__=="__main__":
     parser.add_argument("board",choices=fw.TARGETS)
     parser.add_argument("port")
     parser.add_argument("--candidate")
+    parser.add_argument("--dev",action="store_true",help="Fast dev flash (allows dirty tree, keeps USB identity and app-only 0x10000 guards)")
     args=parser.parse_args()
     try:
-        deploy(args.board,args.port,args.candidate)
+        deploy(args.board,args.port,args.candidate,dev=args.dev)
     except (OSError,RuntimeError,ValueError,KeyError,subprocess.SubprocessError) as exc:
         sys.exit(f"Direct update stopped: {exc}")

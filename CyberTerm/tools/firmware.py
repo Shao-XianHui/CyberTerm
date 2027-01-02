@@ -199,9 +199,11 @@ def inspect(directory, board, *, study=False):
     flags = props.get("compiler.cpp.extra_flags", "").split()
     check([f for f in flags if f.startswith("-DCT_SSH_STUDY")] ==
           (["-DCT_SSH_STUDY=1"] if study else []), "SSH study cannot be used as application firmware")
+    has_build_info = "-DCT_USE_BUILD_INFO=1" in flags
+    has_legacy_git = ("-DCT_GIT_REV=" + meta["commit"] in flags
+                      and "-DCT_GIT_DIRTY=" + str(int(meta["dirty"])) in flags)
     check([f for f in flags if f.startswith("-DCT_RLCD_")] == ["-D"+target["flag"]+"=1"]
-          and "-DCT_GIT_REV="+meta["commit"] in flags
-          and "-DCT_GIT_DIRTY="+str(int(meta["dirty"])) in flags
+          and (has_build_info or has_legacy_git)
           and "-DCT_USE_RESOLVED_FEATURES=1" in flags, "Build flags mismatch")
     check(props.get("upload.maximum_size") == str(APP), "Unexpected upload.maximum_size property")
     args = (directory/"flash_args").read_text().split()
@@ -228,9 +230,19 @@ def seal(board, cli):
     ssh_mode = "Server" if meta["features"].get("CT_FEATURE_SSHD") else "Client"
     meta["ssh_profile"] = ssh_profile.audit_build(directory, ssh_profile.profile(ssh_mode, board))
     check((meta["commit"], meta["dirty"]) == revision(), "Source changed during build")
-    resolved = features.RESOLVED_PATH.read_text(encoding="utf8")
+    gen_dir = LOCAL / "gen" / directory.name
+    resolved_path = gen_dir / "FeatureResolved.h"
+    if not resolved_path.is_file():
+        resolved_path = features.RESOLVED_PATH
+    resolved = resolved_path.read_text(encoding="utf8")
     for key, value in meta["features"].items():
         check(f"#define {key} {value}" in resolved.splitlines(), "Resolved features differ from image")
+    build_info_path = gen_dir / "BuildInfo.h"
+    if build_info_path.is_file():
+        bi_lines = build_info_path.read_text(encoding="utf8").splitlines()
+        check(f"#define CT_GIT_REV {meta['commit']}" in bi_lines
+              and f"#define CT_GIT_DIRTY {int(meta['dirty'])}" in bi_lines,
+              "BuildInfo.h differs from image")
     core = LOCAL/"data/packages/esp32/hardware/esp32/3.3.12/platform.txt"
     check(core.is_file(), "Missing ESP32 platform")
     meta.update(cli=cli, core="3.3.12", platform=digest(core.read_bytes()))

@@ -42,7 +42,9 @@ description: 用于 CyberTerm 的 Vi 交互设计与评审、Buffer 按键和命
 - **双远端推送**：每次获准推送 CyberTerm 时，将同一组获准的分支和标签同时推送到 GitHub 与 CNB，逐端核验对象 ID。按[双远端操作规则](references/releases.md#双远端推送)检查配置与处理单端失败。仅本地提交不触发推送。
 
 - **平台限制**：仅支持 Windows x64 + PowerShell 7 + Python 3.12 x64。本机依赖与产物统一隔离于 `.cyberterm/`；正式镜像与唯一资源表在根目录 `build/`。清理缓存只清 `.cyberterm/build/`，勿删 `.cyberterm/`。
-- **无设备验证**：仅编译用 `.\cyberterm.ps1 Init -BuildOnly`；一般开发用 `Init`；X5 联调用 `Init -WithX5`。随后执行 `Doctor`、`Test`（涉 SSH/网络/输入分流用 `SshTest`）与两次 `Build -Board Mono -DefaultFeatures`、`Build -Board 4.2C -DefaultFeatures`，逐板 Plan。Test 和 SshTest 自动覆盖两板。板型仅在 Board.h、显示边界及驱动选择，禁止作为 Feature 或在应用中判断。切勿以 `Flash` 或 `Install` 验证新检出。
+- **日常 Dev 极速模式（默认）与正式发布 `-Strict` 门禁分离**：
+  - **日常开发/调 bug**：默认走 Dev 快车道——`.\cyberterm.ps1 Test`（默认单板 Mono + `standard` 变体，增量多线程编译与并发运行；加 `-Case xxx` 极速直跑目标用例）、`.\cyberterm.ps1 SshTest`（默认单板独立增量运行）、`.\cyberterm.ps1 Build`（单板增量，或 `-Board Mono,4.2C` 并行双板）、`.\cyberterm.ps1 FlashDirect -Board <Mono|4.2C> -Port COMx`（允许脏工作区直接写入 `0x10000`，仍核对 USB 序列号防混刷与 MD5 校验），或直接用 `.\cyberterm.ps1 Dev -Board <Mono|4.2C> [-Port COMx] [-WithTest]` 一键完成“编+刷”。
+  - **正式发版前验证**：加 `-Strict` 跑完整门禁——`.\cyberterm.ps1 Test -Strict`（双板 × 5 变体）、`.\cyberterm.ps1 SshTest -Strict`（含全量 `Test` 与双板回环）、`.\cyberterm.ps1 Build -Board Mono,4.2C -DefaultFeatures`、`.\cyberterm.ps1 FlashDirect -Strict`（或 `-Candidate -Version $v`）。板型仅在 Board.h、显示边界及驱动选择，禁止作为 Feature 或在应用中判断。切勿以 `Flash` 或 `Install` 验证新检出。
 - **发布纪律**：按 [releases.md](references/releases.md) 复核两板 Plan，每版用 `Release -Candidate -Board Mono,4.2C -Version $v` 归档同一干净提交的默认配置。保留原构建，双板分别验收后用 `Release -Board Mono,4.2C -Version $v` 正式登记并逐板复核资源，两个阶段均执行 `CheckReleases`。严禁以重编镜像冒充历史实测版本；严禁将离线通过或烧写校验宣称为实机交互验收通过。
 - **烧录与安全授权**：
   - 仅在用户**明确要求更新板端**并确认退出活动终端/编辑会话后才执行 `Flash -Board Mono`（经 X5）或逐板 `FlashDirect -Board <Mono|4.2C> -Port COMx`（须按[工具说明](../../CyberTerm/tools/README.md)私下登记并复核身份）；

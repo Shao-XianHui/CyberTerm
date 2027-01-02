@@ -2,29 +2,27 @@
 
 首次检出或更换 Windows 电脑时，先读 [Windows 初始化指南](../../skills/cyberterm/references/windows-setup.md)。初始化只准备电脑，不会触发烧写、SSH 登录或 X5 系统配置。
 
-在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前正式版为 V3.0）。Build 和 Plan 每次选一板，省略目标兼容 Mono。FlashDirect 需单独授权。自 [V2.6](../../docs/V2.6详细设计.md) 起两板统一检查 `ct_16m_ota4m_v1` 分区表和 `otadata` 的 `app0` 启动选择。不能用分区表代替板型身份核验。X5 只绑定 Mono。Test 和 SshTest 自动覆盖两板。
+在工作区根目录用 PowerShell 7 运行 [cyberterm.ps1](../../cyberterm.ps1)。不带参数只检查本机。自 V2.1 起共用一套源码（当前正式版为 V3.2）。**日常开发默认采用极速 Dev 模式**（单板增量并行编译/测试、独立 SSH 回环、`FlashDirect` 允许脏工作区快速写入 `0x10000` 同时保留 USB 序列号防混刷与 MD5 校验）；**正式发布前加 `-Strict`（或执行 `Release` / `-Candidate`）触发完整双板严格门禁**。自 [V2.6](../../docs/V2.6详细设计.md) 起两板统一检查 `ct_16m_ota4m_v1` 分区表和 `otadata` 的 `app0` 启动选择。不能用分区表代替板型身份核验。X5 只绑定 Mono。
 
 | 命令 | 用途 | 操作范围 |
 |---|---|---|
 | `.\cyberterm.ps1 Init` | 准备微雪源码、Arduino CLI、ESP32 工具链及 Python 环境。仅编译加 -BuildOnly，另备 X5 工具加 -WithX5 | Windows 本机下载和解压 |
 | `.\cyberterm.ps1 Doctor` | 检查开发文件、可选存档哈希、Python 依赖、MinGW 和 RNDIS 地址 | 仅本机，不修改网络 |
-| `.\cyberterm.ps1 Test` | 工具、终端核心、逐命令回归与模拟模块增删验证。有本地采样时一并回放 | 本机 .cyberterm/build 目录 |
-| `.\cyberterm.ps1 Test -Case ssh.timeout` | 只筛选命令测试部分。用 `-Case ssh` 运行整组，省略筛选才统计完整覆盖率 | 桌面模拟，无需设备或 SSH 服务器 |
+| `.\cyberterm.ps1 Dev -Board Mono -Port COMx` | **日常一键开发闭环**：增量单板编译 + Dev 快速直刷（可选 `-WithTest` 或 `-Case xxx` 先跑增量单测；不带 `-Port` 则仅编译） | 本机缓存 + 指定开发板 `0x10000` |
+| `.\cyberterm.ps1 Test` | **Dev 默认**：单板（默认 Mono，可 `-Board 4.2C`）+ `standard` 变体 + 增量多线程编译与并发用例执行。正式发版加 `-Strict` 跑双板 × 5 变体全量回归 | 本机 .cyberterm/build/CyberTerm-host |
+| `.\cyberterm.ps1 Test -Case ssh.timeout` | 极速定向测试：跳过无关套件，仅增量编译受影响文件并跑匹配用例（`env.*`/`m4.*` 自动切 `sensor` 变体）；加 `-Strict` 覆盖双板 × 5 变体 | 桌面模拟，无需设备或 SSH 服务器 |
 | `python.exe -B CyberTerm/tools/release.py --check-v14` | 核对 Build 产物与 ELF，检查镜像和静态 RAM 相比 V1.3 的增幅均不超过 5% | 只读检查，不发布 |
-| `.\cyberterm.ps1 SshTest` | 包含 Test、SSH 租约与失败注入、最小入站公钥认证、两板出站和 SFTP 回归 | Windows x64，首次下载校验 MSYS2 测试库。测试只监听 127.0.0.1 |
-| `.\cyberterm.ps1 Build -Board Mono -DefaultFeatures -SshStudy Probe` | [LibSSH 离线实验](../experiments/ssh-reuse/README.md)，可换 4.2C。Empty 为空引用对照，Client 为默认应用 | 首次先执行 Init -BuildOnly。实验档仅允许 Doctor、Build 和 Plan，使用相同的 -Board 和 -SshStudy 参数。产物在 `.cyberterm/build/ssh-study/`，仅生成实验记录，不生成应用清单 |
-| `.\cyberterm.ps1 Replay` | 包含 Test，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
-| `.\cyberterm.ps1 Build` | 编译正式 sketch，检查镜像、偏移、ESP32-S3 芯片标识和分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
-| `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256，未构建时先运行 Build | 离线，标明提交和当前工作区是否匹配，不检查实物 |
-| `.\cyberterm.ps1 Build -Board 4.2C -DefaultFeatures` | 编译[三色屏](../../docs/hardware/ESP32-S3-Touch-RLCD-4.2C.md)，当前开发版支持菜单点按和右滑返回 | 仅写本机 `.cyberterm/build/CyberTerm-4.2C/` 等开发缓存 |
-| `.\cyberterm.ps1 Plan -Board 4.2C` | 检查三色屏镜像、编译分区和 SHA256 | 仅离线，不能确认板上实际分区 |
+| `.\cyberterm.ps1 SshTest` | **Dev 默认**：独立运行单板增量 SSH/SSHD/Tunnel/SFTP 回环（不强绑全量 `Test`）。正式发版加 `-Strict` 串跑完整 `Test -Strict` 与双板回环 | Windows x64，仅监听 127.0.0.1 |
+| `.\cyberterm.ps1 Build -Board Mono,4.2C -DefaultFeatures` | 增量编译单板或**并行编译双板**（Git 版本信息隔离在每板 `gen/BuildInfo.h`，不破坏 `arduino-cli` 缓存），校验镜像、偏移与分区表 | 写本机 .cyberterm/build 目录，不替换存档 |
+| `.\cyberterm.ps1 Plan` | 查看现有构建结果及 SHA256（支持 `-Board Mono,4.2C`） | 离线，标明提交和当前工作区是否匹配，不检查实物 |
+| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx` | **Dev 默认**：允许脏工作区直接写 `0x10000`（仍强制核对 USB 序列号防混刷 + 写入 MD5 校验）。正式验收加 `-Strict` 或 `-Candidate -Version $v` 启用完整干净提交 + 分区/`otadata` 只读复核 + `verify-flash` | 获授权后写板，仅写 `0x10000` |
+| `.\cyberterm.ps1 Build -Board Mono -DefaultFeatures -SshStudy Probe` | [LibSSH 离线实验](../experiments/ssh-reuse/README.md)，可换 4.2C。Empty 为空引用对照，Client 为默认应用 | 离线实验产物在 `.cyberterm/build/ssh-study/`，不生成应用清单 |
+| `.\cyberterm.ps1 Replay` | 包含 `Test -Strict`，并在本机 WSL Ubuntu 模拟烧写流程、校验服务配置、捕获一次真实 top 再回放 | 本地伪终端，无实物操作 |
 | `.\cyberterm.ps1 Release -Candidate -Board Mono,4.2C -Version $v` | `$v` 为经批准的新版本，校验同一干净提交的默认配置镜像，向[资源表](../../build/README.md)追加两行 | 仅归档候选，不重编、不发布、不连接设备 |
 | `.\cyberterm.ps1 Release -Board Mono,4.2C -Version $v` | 两板验收后按[发布流程](../../skills/cyberterm/references/releases.md)核对原始 BIN 和 ELF，逐板统计并一起转为正式版 | 仅更新资源表的两行，不重新编译或操作硬件，不推送 |
 | `.\cyberterm.ps1 CheckReleases` | 复核全部版本的镜像、哈希、大小、版本顺序、增量与百分比 | 只读，详见[发布规范](../../skills/cyberterm/references/releases.md) |
 | `.\cyberterm.ps1 Status` | 查看主机运行时长、设备、getty 状态、进程名和终端尺寸 | 只读 SSH，无拍照或串口监听 |
 | `.\cyberterm.ps1 Flash -Board Mono` | 重新构建，通过 X5 更新应用区并做双向光标应答测试 | 写板端，临时暂停空闲的项目 getty |
-| `.\cyberterm.ps1 FlashDirect -Board Mono -Port COMx` | 黑白板，当前干净提交的本机应用，按版本强匹配 `app0`（V2.6+ 统一布局或 <=V2.5 历史布局） | 获授权后才可写板，仅写 `0x10000` |
-| `.\cyberterm.ps1 FlashDirect -Board 4.2C -Port COMy -Candidate -Version V2.6` | 三色板，指定原始归档应用，按版本强匹配布局（V2.6+ `app0` 或 <=V2.5 `factory`） | 获授权后才可写板，仅写 `0x10000` |
 | `.\cyberterm.ps1 MigrateCheck -Board <Mono\|4.2C> -Port COMx` | 只读预检设备身份、安全状态、16 MiB Flash 与当前分区布局（`legacy_*` / `unified_v26`） | 仅只读核验，不写入任何字节 |
 | `.\cyberterm.ps1 Migrate -Board <Mono\|4.2C> -Port COMx -ConfirmMigrate [-ConfirmCtbakBackup]` | 一次性分区迁移至统一 4 MiB 双 OTA 布局（`ct_16m_ota4m_v1`），前置完整 16 MiB 私有备份校验 | 高风险写板，须维护者单独授权；4.2C 须先完成 `.ctbak` 备份 |
 | `.\cyberterm.ps1 RestoreFlash -Board <Mono\|4.2C> -Port COMx -BackupDir <私有备份目录> -ConfirmRestore` | 校验完整 16 MiB 备份清单与 SHA-256 后回写恢复全盘 Flash | 仅用于迁移失败恢复，须维护者单独授权 |
@@ -34,13 +32,10 @@
 
 ## 双板构建与核验
 
-在工作区根目录执行。`-DefaultFeatures` 采用受版本控制的示例，不覆盖本机 Features.h。日常开发仍可用 `-FeatureOverride`。两板共用生成头 FeatureResolved.h，因此 Build 使用独占锁。若 build.lock 被占用，等已有构建结束后重试。
+在工作区根目录执行。`-DefaultFeatures` 采用受版本控制的示例，不覆盖本机 Features.h。日常开发仍可用 `-FeatureOverride`。每板生成头隔离在各自构建目录下的 `gen/FeatureResolved.h` 与 `gen/BuildInfo.h`，并使用按板型独立的构建锁，因此支持 `Build -Board Mono,4.2C` 并行构建两板且跨提交保持增量缓存。
 
 ~~~powershell
-foreach ($board in 'Mono','4.2C') {
-    .\cyberterm.ps1 Build -Board $board -DefaultFeatures
-    .\cyberterm.ps1 Plan -Board $board
-}
+.\cyberterm.ps1 Build -Board Mono,4.2C -DefaultFeatures
 ~~~
 
 [firmware.py](firmware.py) 定义目标与 FQBN。输出在 `.cyberterm/build/` 下的 CyberTerm 和 CyberTerm-4.2C。镜像有效应用段中的 CTFW1 记录包含软件版本、板型、完整 Git 提交、dirty、ping 和 scp。manifest.json 绑定应用、ELF、MAP、构建选项、flash_args、分区和工具信息。Plan 验证配套文件并显示来源。仅提交报告或归档也会改变 HEAD，之后 Plan 可复核旧产物，但不会将其报告为当前提交。摘要用于防误配，不提供签名认证。

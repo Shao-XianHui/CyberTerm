@@ -668,3 +668,69 @@ class Tools(unittest.TestCase):
             )
             self.assertEqual(eff["CT_FEATURE_SSHD"], sshd_v)
             self.assertEqual(eff["CT_FEATURE_TUNNEL"], tun_v)
+
+    def test_build_info_header_inspect_and_feature_mtime(self):
+        import features
+        import os
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. features.resolve preserves mtime when output content is unchanged
+            ex = root / "Features.h.example"
+            ex.write_text("#define CT_FEATURE_PING 1\n", encoding="utf-8")
+            out = root / "gen" / "FeatureResolved.h"
+            features.resolve(ex, root / "missing.h", out, use_defaults=True)
+            os.utime(out, (1_700_000_000, 1_700_000_000))
+            features.resolve(ex, root / "missing.h", out, use_defaults=True)
+            self.assertEqual(int(out.stat().st_mtime), 1_700_000_000)
+
+            # 2. firmware.inspect accepts cache-stable -DCT_USE_BUILD_INFO=1 without git hash in build.options.json
+            part = root / "CyberTerm.ino.partitions.bin"
+            part.write_bytes(bytes(3072))
+            (root / "flash_args").write_text("0x10000 CyberTerm.ino.bin")
+            (root / "CyberTerm.ino.bin").write_bytes(sample("Mono"))
+            (root / "CyberTerm.ino.elf").write_bytes(b"elf")
+            (root / "CyberTerm.ino.map").write_bytes(b"map")
+            (root / "build.options.json").write_text(json.dumps({
+                "fqbn": firmware.config("Mono")["fqbn"],
+                "customBuildProperties": f"upload.maximum_size={firmware.APP},compiler.cpp.extra_flags=-DCT_USE_RESOLVED_FEATURES=1 -DCT_USE_BUILD_INFO=1 -DCT_RLCD_MONO=1 -IZ:/gen"
+            }))
+            with patch.object(firmware, "PARTITION", ct.digest(bytes(3072))), \
+                 patch.object(firmware, "PARTITIONS_CSV", root / "missing.csv"):
+                _, meta = firmware.inspect(root, "Mono")
+                self.assertEqual(meta["commit"], "a" * 40)
+                self.assertFalse(meta["dirty"])
+
+    def test_dev_direct_flash_keeps_identity_guard_and_single_write(self):
+        import types
+        serial = MagicMock()
+        modules = {"serial": serial, "serial.tools": serial.tools, "serial.tools.list_ports": serial.tools.list_ports}
+        port = SimpleNamespace(vid=0x303a, device="COM9", serial_number="01:02:03:04:05:06")
+        serial.tools.list_ports.comports.return_value = [port]
+        app = sample("Mono")
+        trace = []
+        def tool(cmd, **kwargs):
+            action = cmd[cmd.index("--after") + 2]
+            trace.append(action)
+            self.assertEqual(action, "write-flash")
+            self.assertEqual(cmd[-2], "0x10000")
+            self.assertEqual(Path(cmd[-1]).read_bytes(), app)
+            return types.SimpleNamespace(returncode=0, stdout=b"Hash of data verified.")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, modules), \
+             patch.object(firmware, "LOCAL", Path(tmp)), \
+             patch.object(direct, "source", return_value=app) as src_mock, \
+             patch.object(direct.time, "sleep"), \
+             patch.object(direct.subprocess, "run", side_effect=tool), \
+             patch("sys.stdout", new_callable=io.StringIO):
+            esp = Path(tmp) / "data/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
+            esp.parent.mkdir(parents=True)
+            esp.touch()
+            (Path(tmp) / "mono-usb.txt").write_text(port.serial_number)
+            # Candidate cannot combine with dev=True
+            self.assertRaisesRegex(RuntimeError, "Archived candidate", direct.deploy, "Mono", "COM9", "V3.2", dev=True)
+            # Wrong COM port still rejected before touching serial
+            self.assertRaises(RuntimeError, direct.deploy, "Mono", "COM8", dev=True)
+            serial.Serial.assert_not_called()
+            # Valid dev flash runs a single write-flash at 0x10000 with allow_dirty=True
+            direct.deploy("Mono", "COM9", dev=True)
+            src_mock.assert_called_with("Mono", None, allow_dirty=True)
+            self.assertEqual(trace, ["write-flash"])

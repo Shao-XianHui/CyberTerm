@@ -64,6 +64,9 @@
 ## 三、工程实事求是与安全边界
 
 - **五级证据不可互替**：静态审查、桌面离线模拟（`Test`）、本机真实回环（`SshTest`）、直连烧写校验（`FlashDirect`）与真机实测分属不同证据等级，详见 [测试验收与证据分级](docs/quality/测试验收与证据分级.md)。不得以重编镜像冒充历史实测镜像，不得把离线通过宣称为实机验收完成。
+- **开发迭代态（Dev 默认）与正式发布态（Strict / Release）分层**：
+  - **日常开发默认走极速 Dev 模式**：`Test`（默认单板 + `standard` 变体 + 增量并行编译与运行，指定 `-Case` 时直跑目标用例）、`SshTest`（默认单板独立运行，不强绑全量 `Test`）、`Build`（按板型隔离 `gen/FeatureResolved.h` 与 `gen/BuildInfo.h` 保持增量缓存，支持 `-Board Mono,4.2C` 并行双板构建）、`FlashDirect`（默认允许脏工作区直接写入 `0x10000` 并保留 USB 序列号防混刷与写入 MD5 校验）、以及一键闭环 `.\cyberterm.ps1 Dev -Board <Mono|4.2C> [-Port COMx] [-WithTest]`。日常内部修复、UI 调整或显式无 DSL 影响的改动无需撰写长篇设计文档，仅在变更说明中一句话确认无 DSL 影响即可；调试阶段默认优先在当前开发板单板闭环，不再反复走发布级全量流程。
+  - **正式发布前 / 发版触发严格流程（`-Strict` / `Release`）**：准备合入发版或归档候选时，须显式执行 `Test -Strict`（双板 × 5 变体全量回归）、`SshTest -Strict`（含全量 `Test` 与双板 SSH/SFTP 回环）、`Build -Board Mono,4.2C -DefaultFeatures`（干净提交默认 Feature）、`FlashDirect -Strict`（或 `-Candidate -Version $v`，强制干净提交 + 完整分区/`otadata`/安全只读复核 + `verify-flash`）、`Release` 与 `CheckReleases`。
 - **双目标开发**：V2.1 共用源码，按[工具说明](CyberTerm/tools/README.md)分别构建 Mono 与 4.2C。只在配置与显示适配边界选择目标，不将板型写成 Feature。自 V2.1 起每版必须[成对发布](skills/cyberterm/references/releases.md)，两板使用同一干净提交与默认 Feature，独立统计资源。双板分别实机验收通过后才可将原候选转为正式版。归档不授权烧录。
 - **平台与硬件诚实边界**：官方工程脚本仅支持 **Windows x64 + PowerShell 7**。开发环境已接入[黑白 Mono 和三色 4.2C](docs/hardware/README.md)。V2.1 起允许按明确授权使用 FlashDirect 分别写入对应专用应用。自 [V2.6](docs/V2.6详细设计.md) 起，Mono 与 4.2C 均使用 `ct_16m_ota4m_v1`（16 MiB Flash，两个 4 MiB OTA 槽）。普通升级须核对统一分区表摘要和 `otadata` 选中 `app0`，仅写 `0x10000` 的对应板型应用，保留引导、分区表、NVS 和 `app1`。V2.5 及以前才按历史规则区分 Mono 的 3 MiB `app0` 和 4.2C 原厂 8 MiB `factory`。共享布局不代表固件通用，板型、版本、布局或启动状态未知或不匹配时停止，禁止混刷、自动迁移或直接跨布局降级。X5 和至 V1.9.5 的历史正式应用只适用黑白板。
 - **烧录与破坏性操作授权**：`Init`、`Build`、`Test`、`SshTest`、`Plan`、`CheckReleases` 绝不触发烧录或连接板卡；仅在用户明确授权、确认退出活动会话并核对板型/端口/分区表后才可执行 `Flash` 或 `FlashDirect`。分区迁移与整盘恢复须另行明确授权，按[工具说明](CyberTerm/tools/README.md)分别核对身份与备份。

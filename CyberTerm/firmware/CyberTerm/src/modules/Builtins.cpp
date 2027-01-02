@@ -93,6 +93,9 @@ static Result bluetooth(const Request &r,const Context &ctx){
 
 #define CT_STR_IMPL(x) #x
 #define CT_STR(x) CT_STR_IMPL(x)
+#ifdef CT_USE_BUILD_INFO
+#include "BuildInfo.h"
+#endif
 #ifndef CT_GIT_HASH
 #define CT_GIT_HASH unknown
 #endif

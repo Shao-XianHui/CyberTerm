@@ -155,6 +155,8 @@ def run_test(proc):
                 client_sock, peer = proxy_sock.accept()
             except socket.timeout:
                 continue
+            except OSError:
+                break
             fwd = t.open_forwarded_tcpip_channel(peer, ("127.0.0.1", 80))
             if fwd is None:
                 client_sock.close()
@@ -218,6 +220,7 @@ def run_test(proc):
     proc.stdin.write("STOP\n")
     proc.stdin.flush()
     assert proc.wait(timeout=10) == 0
+    gt.join(timeout=3)
     gw_sock.close()
     proxy_sock.close()
 

@@ -10,7 +10,8 @@ param(
     [switch]$DefaultFeatures,
     [ValidateSet('Client','Empty','Probe', IgnoreCase=$false)][string]$SshStudy='Client',
     [string[]]$FeatureOverride,
-    [ValidateSet('Mono','4.2C')][string]$TargetBoard='Mono'
+    [ValidateSet('Mono','4.2C')][string]$TargetBoard='Mono',
+    [ValidateRange(1,64)][int]$Jobs = 0
 )
 $ErrorActionPreference = "Stop"
 if ($SshStudy -ne 'Client' -and ($Flash -or $Monitor -or $ReadSeconds -or $Setup -or $Check -or $Report -or
@@ -79,18 +80,43 @@ function Read-RlcdSerial {
     } finally { $serial.Dispose() }
 }
 if ($ReadSeconds -and !$Flash -and !$Monitor) { Read-RlcdSerial; return }
-# Serialize shared generated headers, build folders and drive mapping.
+# Per-board lock so Mono and 4.2C can compile in parallel without colliding.
 $buildLock=$null
 try {
 if ((Split-Path $Sketch.TrimEnd('/','\') -Leaf) -in 'CyberTerm','CyberTerm.ino') {
-    $buildLock=[IO.File]::Open((Join-Path $localHome 'build.lock'),'OpenOrCreate','ReadWrite','None')
+    New-Item -ItemType Directory -Path $localHome -Force | Out-Null
+    $lockName = if ($SshStudy -ne 'Client') { "build-$TargetBoard-$SshStudy.lock" } else { "build-$TargetBoard.lock" }
+    $buildLock=[IO.File]::Open((Join-Path $localHome $lockName),'OpenOrCreate','ReadWrite','None')
 }
-# Keep all compiler and linker paths ASCII, including paths inside response files.
-$drive = 90..68 | ForEach-Object { "$([char]$_):" } | Where-Object { !(Test-Path "$_\") } | Select-Object -First 1
-if (!$drive) { throw "No free drive letter" }
+# Keep all compiler and linker paths ASCII, reusing an existing subst drive for this workspace when present.
+New-Item -ItemType Directory -Path $localHome -Force | Out-Null
+$substMarkerFile = Join-Path $localHome '.subst-marker'
+if (!(Test-Path -LiteralPath $substMarkerFile)) {
+    [guid]::NewGuid().ToString('N') | Set-Content -LiteralPath $substMarkerFile -NoNewline -Encoding ascii
+}
+$substMarker = (Get-Content -LiteralPath $substMarkerFile -Raw).Trim()
+$drive = $null
+$ownsDrive = $false
+$freeDrive = $null
+foreach ($code in 90..68) {
+    $cand = "$([char]$code):"
+    if (Test-Path "$cand\") {
+        $candMarker = "$cand\.cyberterm\.subst-marker"
+        if (!$drive -and (Test-Path -LiteralPath $candMarker) -and ((Get-Content -LiteralPath $candMarker -Raw -ErrorAction SilentlyContinue).Trim() -eq $substMarker)) {
+            $drive = $cand
+        }
+    } elseif (!$freeDrive) {
+        $freeDrive = $cand
+    }
+}
 $subst = "$env:SystemRoot\System32\subst.exe"
-& $subst $drive $PSScriptRoot
-if ($LASTEXITCODE) { throw "Cannot map $drive" }
+if (!$drive) {
+    if (!$freeDrive) { throw "No free drive letter" }
+    $drive = $freeDrive
+    & $subst $drive $PSScriptRoot
+    if ($LASTEXITCODE) { throw "Cannot map $drive" }
+    $ownsDrive = $true
+}
 $previous = @{}
 foreach ($key in 'ARDUINO_DIRECTORIES_DATA','ARDUINO_DIRECTORIES_DOWNLOADS','ARDUINO_DIRECTORIES_USER','ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS','ARDUINO_NETWORK_CONNECTION_TIMEOUT','ARDUINO_BUILD_CACHE_PATH','TEMP','TMP','TMPDIR') {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -157,21 +183,28 @@ try {
             if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest }
         }
     }
-    $options = @("compile","--fqbn",$fqbn,"--build-path",$build,"--jobs","8")
+    $jobCount = if ($Jobs -gt 0) { $Jobs } else { [Math]::Max(8, [Environment]::ProcessorCount) }
+    $options = @("compile","--fqbn",$fqbn,"--build-path",$build,"--jobs","$jobCount")
     if ($isCT) {
-        $featArgs = @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'CyberTerm\tools\features.py'), '--resolve')
-        if ($DefaultFeatures) { $featArgs += '--use-defaults' }
-        foreach ($ov in $FeatureOverride) {
-            if ($ov) { $featArgs += @('--override', $ov) }
+        # Remove any legacy shared FeatureResolved.h so per-board gen/ always wins.
+        $legacyResolved = Join-Path $PSScriptRoot 'CyberTerm\firmware\CyberTerm\src\config\FeatureResolved.h'
+        if (Test-Path -LiteralPath $legacyResolved) {
+            Remove-Item -LiteralPath $legacyResolved -ErrorAction SilentlyContinue
         }
-        $resolvedHeader = Join-Path $PSScriptRoot 'CyberTerm\firmware\CyberTerm\src\config\FeatureResolved.h'
-        & $py @featArgs
+        # First resolve into a temp path to determine sshMode, then write into final per-board gen/ without touching mtime if unchanged.
+        $featBaseArgs = @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'CyberTerm\tools\features.py'), '--resolve')
+        if ($DefaultFeatures) { $featBaseArgs += '--use-defaults' }
+        foreach ($ov in $FeatureOverride) {
+            if ($ov) { $featBaseArgs += @('--override', $ov) }
+        }
+        $probeHeader = Join-Path $root "gen/$($target.directory)/FeatureResolved.h"
+        & $py @featBaseArgs --output $probeHeader
         if ($LASTEXITCODE) {
-            Remove-Item -LiteralPath $resolvedHeader -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $probeHeader -ErrorAction SilentlyContinue
             throw 'Feature configuration resolution failed'
         }
         $sshMode = $SshStudy
-        if ($SshStudy -eq 'Client' -and (Select-String -LiteralPath $resolvedHeader -Pattern '^\s*#define\s+CT_FEATURE_SSHD\s+1\b' -Quiet)) {
+        if ($SshStudy -eq 'Client' -and (Select-String -LiteralPath $probeHeader -Pattern '^\s*#define\s+CT_FEATURE_SSHD\s+1\b' -Quiet)) {
             $sshMode = 'Server'
         }
         $spec=& $py -B -X utf8 $profileTool select $sshMode $TargetBoard | ConvertFrom-Json
@@ -179,6 +212,14 @@ try {
         $ssh=Join-Path $root $spec.library
         $build=Join-Path $root "build/$($spec.directory)"
         $options[4]=$build
+        # Keep generated headers outside arduino-cli --build-path so cache resets never wipe them.
+        $genDir = Join-Path $root "gen/$($spec.directory)"
+        New-Item -ItemType Directory -Path $genDir -Force | Out-Null
+        $resolvedHeader = Join-Path $genDir 'FeatureResolved.h'
+        if ($resolvedHeader -ne $probeHeader) {
+            & $py @featBaseArgs --output $resolvedHeader
+            if ($LASTEXITCODE) { throw 'Feature configuration resolution failed' }
+        }
         if ($spec.study -and (Test-Path "$build/study.json")) { Remove-Item -LiteralPath "$build/study.json" }
         $revision=& git -C $PSScriptRoot rev-parse HEAD
         $gitDirty=1
@@ -188,7 +229,15 @@ try {
             if (!$LASTEXITCODE -and !$changes.Count) { $gitDirty=0 }
         }
         $gitHash=$revision.Substring(0,7)
-        $flags="-DCT_USE_RESOLVED_FEATURES=1 -DCT_GIT_HASH=$gitHash -DCT_GIT_REV=$revision -DCT_GIT_DIRTY=$gitDirty -D$($target.flag)=1"
+        # Keep Git revision/dirty out of global compiler.cpp.extra_flags so arduino-cli keeps full incremental cache across commits.
+        $buildInfoPath = Join-Path $genDir 'BuildInfo.h'
+        $buildInfoContent = "// Auto-generated by rlcd.ps1. Do not commit.`n#pragma once`n#define CT_GIT_HASH $gitHash`n#define CT_GIT_REV $revision`n#define CT_GIT_DIRTY $gitDirty`n"
+        $oldBuildInfo = if (Test-Path -LiteralPath $buildInfoPath) { [IO.File]::ReadAllText($buildInfoPath) } else { $null }
+        if ($oldBuildInfo -ne $buildInfoContent) {
+            [IO.File]::WriteAllText($buildInfoPath, $buildInfoContent, [Text.UTF8Encoding]::new($false))
+        }
+        $genInclude = "$drive/.cyberterm/gen/$($spec.directory)"
+        $flags="-DCT_USE_RESOLVED_FEATURES=1 -DCT_USE_BUILD_INFO=1 -D$($target.flag)=1 -I$genInclude"
         if ($spec.study) {
             $flags+=" -DCT_SSH_STUDY=1 -I$drive/CyberTerm/experiments/ssh-reuse"
             if ($SshStudy -eq 'Probe') { $options += @('--build-property','compiler.c.elf.extra_flags=-u ct_ssh_probe') }
@@ -196,9 +245,12 @@ try {
         $options += @('--library',$ssh,'--build-property',"upload.maximum_size=$($target.capacity)",'--build-property',"compiler.cpp.extra_flags=$flags")
     }
     if ($Flash) { $options += @("--upload","--port",$Port) }
-    $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } else { 'build.log' })
+    $logPath = Join-Path $localHome $(if ($Flash) { 'flash.log' } elseif ($isCT) { "build-$TargetBoard.log" } else { 'build.log' })
     & $cli @options $Sketch 2>&1 | Tee-Object -FilePath $logPath
     if ($LASTEXITCODE) { throw "Arduino CLI failed ($LASTEXITCODE)" }
+    if ($isCT -and !$Flash) {
+        Copy-Item -LiteralPath $logPath -Destination (Join-Path $localHome 'build.log') -Force -ErrorAction SilentlyContinue
+    }
     if ($isCT) {
         if ($spec.study) {
             & $py -B -X utf8 $profileTool record $SshStudy $TargetBoard
@@ -214,7 +266,7 @@ try {
     if ($ReadSeconds) { Read-RlcdSerial }
     if ($Monitor) { & $cli monitor -p $Port --config baudrate=115200 }
 } finally {
-    & $subst $drive /D
+    if ($ownsDrive) { & $subst $drive /D }
     foreach ($key in $previous.Keys) {
         if ($null -eq $previous[$key]) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
         else { [Environment]::SetEnvironmentVariable($key, $previous[$key]) }

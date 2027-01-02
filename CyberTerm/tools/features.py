@@ -130,7 +130,10 @@ def resolve(
         for name, val in effective.items():
             lines.append(f"#define {name} {val}")
         lines.append("")
-        resolved.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+        content = "\n".join(lines)
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+        if not resolved.exists() or resolved.read_text(encoding="utf-8") != content:
+            resolved.write_text(content, encoding="utf-8", newline="\n")
 
     return effective, notes
 
@@ -150,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="Validate and print summary without writing")
     parser.add_argument("--use-defaults", action="store_true", help="Ignore local Features.h and use defaults")
     parser.add_argument("--override", action="append", default=[], help="Override feature NAME=0|1")
+    parser.add_argument("--output", type=Path, default=None, help="Output path for generated FeatureResolved.h")
     args = parser.parse_args(argv)
 
     try:
@@ -160,8 +164,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"Kept existing {LOCAL_PATH.relative_to(ROOT)}")
         if args.resolve or args.check or not args.init:
+            out_path = (args.output or RESOLVED_PATH) if args.resolve else None
             eff, notes = resolve(
-                resolved=RESOLVED_PATH if args.resolve else None,
+                resolved=out_path,
                 use_defaults=args.use_defaults,
                 overrides=args.override,
                 init_missing=not args.check,

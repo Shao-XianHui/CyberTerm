@@ -222,7 +222,8 @@ def main():
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
         listener.settimeout(12)
-        args = [str(Path("ssh-test.exe").resolve()), str(listener.getsockname()[1]), fingerprint]
+        client_exe = os.environ.get("CT_SSH_CLIENT_EXE", "ssh-test.exe")
+        args = [str(Path(client_exe).resolve()), str(listener.getsockname()[1]), fingerprint]
         proc = subprocess.Popen(args)
         try:
             with tempfile.TemporaryDirectory() as sftp_root:
