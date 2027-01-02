@@ -30,7 +30,11 @@ static bool testLanguage(const string &name){
     Profiles::db.bytes["lang1"]=string(1,char(255));L::init();CHECK(L::language()==en);
     CHECK(L::setLanguage(zh) && Profiles::factoryReset() && L::language()==en);
   }else if(name=="language.ui"){
+#if CT_FEATURE_SSHD
+    viText("46");CHECK(page==MoreSettings && shows("Language: English"));
+#else
     viText("45");CHECK(page==MoreSettings && shows("Language: English"));
+#endif
     viText("5");CHECK(page==LanguagePage && shows("English") && shows("简体中文"));
     viText("jh");CHECK(page==MoreSettings && L::language()==en);
     viText("5j\r");CHECK(page==MoreSettings && shows("语言: 简体中文"));
@@ -38,7 +42,11 @@ static bool testLanguage(const string &name){
     run("hostname Vimer");run("info");CHECK(shows("设备标识") && shows("节点标识") && shows("Vimer"));
     run("help");CHECK(shows("普通模式"));viText("/:language\r");CHECK(shows("界面语言"));
     viText("q");run("tutor");CHECK(shows("快速入门"));viText("\r");CHECK(shows("移动"));
+#if CT_FEATURE_SSHD
+    viText("q465k\r");CHECK(page==MoreSettings && L::language()==en);
+#else
     viText("q455k\r");CHECK(page==MoreSettings && L::language()==en);
+#endif
   }else if(name=="language.script"){
     sdSetupHome();run("language zh_CN");
     CT::Storage::simPut("cyberterm/.ctrc","\" preferences\nlanguage en_US.UTF-8\n");
@@ -56,7 +64,11 @@ static bool testLanguage(const string &name){
     run("language en_US");L::init();CHECK(L::language()==en);
   }else if(name=="language.ssh"){
     onlineWifi();saveAccount("live");int slot=openFakeSsh("live");
+#if CT_FEATURE_SSHD
+    key(69,0,0);viText("65j\r");CHECK(L::language()==zh && shows("SSH 诊断"));
+#else
     key(69,0,0);viText("55j\r");CHECK(L::language()==zh && shows("SSH 诊断"));
+#endif
     CHECK(sshSlots[slot].sess.isLive() && slot==fgSlot);
     viText("hh");CHECK(page==Shell);checkLiveKeys(*remote);finishFakeSsh(slot);
   }else if(name=="language.backup"){

@@ -82,11 +82,20 @@ static bool testIdentity(const std::string &name){
   }else if(name=="hostname.settings"){
     key(69,0,0);CHECK(page==Settings && option==0);
     U8G2 screen;draw(&screen);
+#if CT_FEATURE_SSHD
+    CHECK(screen.text.find("1   Device Name: CyberTerm2   Wi-Fi3   Bluetooth keyboard4   Remote Access5   System information6   More settings >")!=string::npos);
+    viText("2");CHECK(page==Wireless);
+    viText("h3");CHECK(page==Bluetooth);
+    viText("h4");CHECK(page==RemoteAccessPage);
+    viText("h5");CHECK(page==Info);
+    viText("h6");CHECK(page==MoreSettings);
+#else
     CHECK(screen.text.find("1   Device Name: CyberTerm2   Wi-Fi3   Bluetooth keyboard4   System information5   More settings >")!=string::npos);
     viText("2");CHECK(page==Wireless);
     viText("h3");CHECK(page==Bluetooth);
     viText("h4");CHECK(page==Info);
     viText("h5");CHECK(page==MoreSettings);
+#endif
     viText("hgg");CHECK(page==Settings && option==0);
     Terminal input;input.begin();
     uint8_t data[8]={0,0,12}; // hold i to enter, no extra character

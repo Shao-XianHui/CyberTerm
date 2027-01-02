@@ -1685,7 +1685,7 @@ static void back(bool audible=true){
       return;
     case Leave:case Info:case Bluetooth:case Wireless:case PowerSettings:case PinSetup:case MoreSettings:if(audible)Sound::play(Sound::Back);go(Settings);return;
 #if CT_FEATURE_SSHD
-    case RemoteAccessPage:if(audible)Sound::play(Sound::Back);go(MoreSettings);return;
+    case RemoteAccessPage:if(audible)Sound::play(Sound::Back);go(Settings);return;
     case RemoteIdentityPage:if(audible)Sound::play(Sound::Back);go(RemoteAccessPage);return;
     case RemoteImportPathPage:if(audible)Sound::play(Sound::Back);go(RemoteIdentityPage);return;
     case TunnelPage:if(audible)Sound::play(Sound::Back);go(RemoteAccessPage);return;
@@ -2003,8 +2003,14 @@ static void options(){
     case 0:editDeviceName();break;
     case 1:menu("wifi");break;
     case 2:menu("bt");break;
+#if CT_FEATURE_SSHD
+    case 3:remoteOpt=0;Sound::play(Sound::Confirm);go(RemoteAccessPage);break;
+    case 4:menu("info");break;
+    case 5:moreOpt=0;Sound::play(Sound::Confirm);go(MoreSettings);break;
+#else
     case 3:menu("info");break;
     case 4:moreOpt=0;Sound::play(Sound::Confirm);go(MoreSettings);break;
+#endif
   }
 }
 static void moreOptions(){
@@ -2014,15 +2020,7 @@ static void moreOptions(){
     case 2:menu("pin");break;
     case 3:menu("tutor");break;
     case 4:languageOpt=int(CT::I18n::language());Sound::play(Sound::Confirm);go(LanguagePage);break;
-#if CT_FEATURE_SSHD
-    case 5:
-      if(remote){diagOpt=0;Sound::play(Sound::Confirm);go(Leave);}
-      else{remoteOpt=0;Sound::play(Sound::Confirm);go(RemoteAccessPage);}
-      break;
-    case 6:if(remote){remoteOpt=0;Sound::play(Sound::Confirm);go(RemoteAccessPage);}break;
-#else
     case 5:if(remote){diagOpt=0;Sound::play(Sound::Confirm);go(Leave);}break;
-#endif
   }
 }
 static void setFields(const Profiles::Login &t){
@@ -5415,20 +5413,22 @@ bool key(uint8_t k,uint8_t m,char c){
       }else moveRow(k,m,c,selected,Grid::count);
       break;
     }
-    case Settings:
-      if(moveRow(k,m,c,option,5))break;
+    case Settings:{
+#if CT_FEATURE_SSHD
+      constexpr int count=6;
+#else
+      constexpr int count=5;
+#endif
+      if(moveRow(k,m,c,option,count))break;
       if(isBackKey(k,m)){back();break;}
-      if(c>='1' && c<='5'){option=c-'1';options();}
+      if(c>='1' && c<=char('0'+count)){option=c-'1';options();}
       else if(option==0 && isPlain(m) && c=='i'){activateSettings();editDeviceName();}
       else if(enter || (isPlain(m) && k==15) || k==79)options();
       else if((resume==Cable || resume==Shell || resume==LocalShellPage) && c=='[' && !(m&0x55))menu("scroll");
       break;
+    }
     case MoreSettings:{
-#if CT_FEATURE_SSHD
-      int count=remote?7:6;
-#else
       int count=remote?6:5;
-#endif
       if(moveRow(k,m,c,moreOpt,count))break;
       if(isBackKey(k,m)){back();break;}
       if(c>='1' && c<=char('0'+count)){moreOpt=c-'1';moreOptions();}
@@ -6838,15 +6838,35 @@ void draw(U8G2 *g){
       choice(g,48,buf,option,0);
       choice(g,78,CT_TEXT(SettingsWifi),option,1);
       choice(g,108,CT_TEXT(SettingsBluetooth),option,2);
-      choice(g,138,CT_TEXT(SettingsInfo),option,3);
-      choice(g,168,CT_TEXT(SettingsMore),option,4);
+#if CT_FEATURE_SSHD
+      constexpr int count=6;
+      choice(g,138,CT_TEXT(SettingsRemoteAccess),option,3);
+      snprintf(buf,sizeof buf,CT_TEXT(SettingsInfo),5);
+      choice(g,168,buf,option,4);
+      snprintf(buf,sizeof buf,CT_TEXT(SettingsMore),6);
+      choice(g,198,buf,option,5);
+      if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,228,CT_TEXT(ScrollbackLinesVim));
+      if(remote && shortcut && resume==Shell){
+        snprintf(buf,sizeof buf,CT_TEXT(SessionShortcuts),onlineCount(),Remote::MaxSessions);
+        label(g,252,buf);
+        if(saveFailed)hint=CT_TEXT(AccountNotSavedCheckStorage);
+      }
+#else
+      constexpr int count=5;
+      snprintf(buf,sizeof buf,CT_TEXT(SettingsInfo),4);
+      choice(g,138,buf,option,3);
+      snprintf(buf,sizeof buf,CT_TEXT(SettingsMore),5);
+      choice(g,168,buf,option,4);
       if(resume==Cable || resume==Shell || resume==LocalShellPage)label(g,198,CT_TEXT(ScrollbackLinesVim));
       if(remote && shortcut && resume==Shell){
         snprintf(buf,sizeof buf,CT_TEXT(SessionShortcuts),onlineCount(),Remote::MaxSessions);
         label(g,232,buf);
         if(saveFailed)hint=CT_TEXT(AccountNotSavedCheckStorage);
       }
-      help=option==0?CT_TEXT(NameKeys):CT_TEXT(SettingsKeys);break;
+#endif
+      static char settingsHelp[96];
+      snprintf(settingsHelp,sizeof settingsHelp,option==0?CT_TEXT(NameKeys):CT_TEXT(SettingsKeys),count);
+      help=settingsHelp;break;
     }
     case MoreSettings:{
       choice(g,56,Sound::isEnabled()?CT_TEXT(SoundOn):CT_TEXT(SoundOff),moreOpt,0);
@@ -6856,16 +6876,7 @@ void draw(U8G2 *g){
       choice(g,124,Profiles::hasPin()?CT_TEXT(SettingsPinEnabled):CT_TEXT(PinLockOff),moreOpt,2);
       choice(g,158,CT_TEXT(SettingsTutor),moreOpt,3);
       choice(g,192,CT_TEXT(SettingsLanguage),moreOpt,4);
-#if CT_FEATURE_SSHD
-      if(remote){
-        choice(g,226,CT_TEXT(SettingsDiagnostics),moreOpt,5);
-        choice(g,256,CT_TEXT(SettingsRemoteAccess),moreOpt,6);
-      }else{
-        choice(g,226,CT_TEXT(SettingsRemoteAccess),moreOpt,5);
-      }
-#else
       if(remote)choice(g,226,CT_TEXT(SettingsDiagnostics),moreOpt,5);
-#endif
       help=remote?CT_TEXT(MoreSessionKeys):CT_TEXT(MoreKeys);break;
     }
 #if CT_FEATURE_SSHD

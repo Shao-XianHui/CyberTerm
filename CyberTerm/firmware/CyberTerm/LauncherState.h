@@ -145,7 +145,7 @@ inline size_t backupCount=0;
 
 // V3.1/V3.2 Remote Access & Tunnel UI state.
 inline int remoteOpt=0,remoteIdOpt=0,tunnelOpt=0;
-inline Page remoteReturn=MoreSettings;
+inline Page remoteReturn=Settings;
 enum class RemoteConfirmKind : uint8_t {
   None, Start, Stop, HostKey, UserKey, Revoke, Share,
   TunnelStart, TunnelStop, TunnelKey

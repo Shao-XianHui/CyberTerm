@@ -174,7 +174,11 @@ int main(int argc,char **argv){
     draw(&panel);swipe();CHECK(selected==0 && page==Home);draw(&panel);
     up();point(350,80);up();CHECK(page==Settings);draw(&panel);
     up();point(100,72);point(135,72);up();CHECK(page==Settings);
+#if CT_FEATURE_SSHD
+    tap(190);CHECK(page==MoreSettings);draw(&panel);
+#else
     tap(160);CHECK(page==MoreSettings);draw(&panel);
+#endif
     tap(85);CHECK(page==PowerSettings);draw(&panel);
     swipe();CHECK(page==MoreSettings);draw(&panel);
     tap(186);CHECK(page==LanguagePage);draw(&panel);
@@ -193,7 +197,11 @@ int main(int argc,char **argv){
     U8G2 panel;
     page=Home;draw(&panel);
     key(0,0,'4');CHECK(page==Settings);
+#if CT_FEATURE_SSHD
+    key(0,0,'6');CHECK(page==MoreSettings);
+#else
     key(0,0,'5');CHECK(page==MoreSettings);
+#endif
     key(41,0,0);CHECK(page==Settings);
     return 0;
   }

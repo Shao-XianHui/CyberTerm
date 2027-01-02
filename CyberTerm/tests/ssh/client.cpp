@@ -95,7 +95,11 @@ int main(int argc,char **argv){
   assert(!strcmp(secret.text,"a!") && !usb.pending());
   assert(setPcMode(false) && !*secret.text && page==Home);
   puts("PASS PC mode interlock, F12 menu, Wi-Fi editing and password cleanup");
+#if CT_FEATURE_SSHD
+  tap(69);tap(34);assert(page==Info);tap(77);draw(&screen);
+#else
   tap(69);tap(33);assert(page==Info);tap(77);draw(&screen);
+#endif
   assert(screen.text.find("PSRAM")!=string::npos && screen.text.find("Generic BLE KB")!=string::npos);
   tap(41);tap(32);assert(page==Bluetooth);tap(40);assert(page==Reconnect);
   tap(28);assert(page==Bluetooth);tap(13);tap(40);assert(page==ForgetBt);
@@ -150,7 +154,11 @@ int main(int argc,char **argv){
   for(const auto &kv:Profiles::db.bytes){
     assert(kv.second.find("loopback-only")==string::npos && kv.second.find("example-test")==string::npos);
   }
+#if CT_FEATURE_SSHD
+  pcType("\x1b[24~");assert(page==Settings);pcType("6");assert(page==MoreSettings);pcType("6");assert(page==Leave);draw(&screen);
+#else
   pcType("\x1b[24~");assert(page==Settings);pcType("5");assert(page==MoreSettings);pcType("6");assert(page==Leave);draw(&screen);
+#endif
   assert(screen.text.find("largest 32")!=string::npos);
   assert(screen.text.find("stack minimum")!=std::string::npos);
   assert(screen.text.find("Key to RX")!=std::string::npos);
@@ -335,7 +343,11 @@ int main(int argc,char **argv){
   assert(!Sound::isEnabled() && !Sound::inited);
   Launcher::page=Launcher::Home;
   tap(69);assert(page==Settings);
+#if CT_FEATURE_SSHD
+  tap(35);assert(page==MoreSettings);
+#else
   tap(34);assert(page==MoreSettings);
+#endif
   draw(&screen);assert(screen.text.find("1   Sound: Off")!=string::npos);
   tap(30); // '1' -> enable sound, plays Confirm audition and saves to NVS
   assert(Sound::isEnabled() && Sound::inited && Sound::lastTone==Sound::Confirm && Sound::playCount==1);

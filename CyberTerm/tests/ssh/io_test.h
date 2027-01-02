@@ -177,7 +177,11 @@ static void testConsoleRouting(){
   Serial.in=":sound off\r";pollConsole();
   assert(Serial.out.find("OK")==std::string::npos && !Sound::isEnabled());
   Serial.out.clear();
+#if CT_FEATURE_SSHD
+  Serial.in="1\x1b[6n\x1b[24~5";
+#else
   Serial.in="1\x1b[6n\x1b[24~4";
+#endif
   pollConsole();
   assert(Serial.out.empty() && Launcher::page==Launcher::Info);
   Serial.attached=false;pollConsole();Sleep(270);pollConsole();

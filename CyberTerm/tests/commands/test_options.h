@@ -57,7 +57,11 @@ static bool testOptions(const std::string &name){
     run("se idle=0",Status::Denied);run("set",Status::Denied);
     CHECK(idleMin==5 && !Profiles::db.isKey("pwr1"));
   }else if(name=="set.menu"){
+#if CT_FEATURE_SSHD
+    viText("462");CHECK(page==PowerSettings);
+#else
     viText("452");CHECK(page==PowerSettings);
+#endif
     viText("\rj\r");
     expect("set","idle=10 standby=blank nosound language=en_US.UTF-8 hostname=CyberTerm");
     run("set standby=clock");run("set idle=3");
@@ -71,7 +75,11 @@ static bool testOptions(const std::string &name){
     Profiles::db.failWrite=true;
     run("set idle=3");run("set standby=blank");
     run("set idle=10",Status::Failed);run("set standby=clock",Status::Failed);
+#if CT_FEATURE_SSHD
+    viText("462\rj\r");
+#else
     viText("452\rj\r");
+#endif
     CHECK(page==PowerSettings && idleMin==3 && stbStyle==1);
     Profiles::db.failWrite=false;
     Launcher::begin(nullptr);expect("set","idle=3 standby=blank nosound language=en_US.UTF-8 hostname=CyberTerm");
@@ -105,7 +113,11 @@ static bool testOptions(const std::string &name){
   }else if(name=="set.ssh"){
     run("set wifimode?",Status::Denied);run("set blemode=fast",Status::Denied);
     onlineWifi();saveAccount("live");int slot=openFakeSsh("live");
+#if CT_FEATURE_SSHD
+    key(69,0,0);viText("66");CHECK(page==Leave);
+#else
     key(69,0,0);viText("56");CHECK(page==Leave);
+#endif
     run("set wifimode=save");run("set blemode=fast");
     expect("set wifimode?","wifimode=save");expect("set blemode?","blemode=fast");
     viText("\rj\r");
