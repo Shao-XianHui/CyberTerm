@@ -62,6 +62,7 @@ uint32_t BackoffTracker::remainingSec(uint32_t nowMs) const {
 #include <esp_random.h>
 #include <atomic>
 #include <mutex>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -244,7 +245,12 @@ static void runOuterSession(uint32_t myGen, const TunnelAuth::Config &cfg,
   ssh_channel ctrlCh = nullptr;
   ssh_channel fwdCh = nullptr;
   socket_t localFd = SSH_INVALID_SOCKET;
+#ifdef ARDUINO_ARCH_ESP32
+  void *pumpMem = ps_calloc(1, sizeof(TunnelBridge::BidirectionalPump));
+  auto *pump = pumpMem ? new (pumpMem) TunnelBridge::BidirectionalPump() : nullptr;
+#else
   auto *pump = new (std::nothrow) TunnelBridge::BidirectionalPump();
+#endif
 
   ErrorKind errKind = ErrorKind::Transient;
   const char *errMsg = "Disconnected";
@@ -499,7 +505,14 @@ static void runOuterSession(uint32_t myGen, const TunnelAuth::Config &cfg,
     if (ssh_is_connected(sess)) ssh_disconnect(sess);
     ssh_free(sess);
   }
-  delete pump;
+  if (pump) {
+#ifdef ARDUINO_ARCH_ESP32
+    pump->~BidirectionalPump();
+    free(pump);
+#else
+    delete pump;
+#endif
+  }
   lease.reset();
 
   if (!sStopReq.load() && sGeneration.load() == myGen) {
@@ -657,7 +670,7 @@ Result start(bool wifiOnline, const char *ssid, bool locked, uint32_t nowMs) {
 
 #if defined(ARDUINO_ARCH_ESP32)
   sWorkerAlive.store(true);
-  BaseType_t ok = xTaskCreatePinnedToCore(espWorkerEntry, "ct_tunnel", 24 * 1024,
+  BaseType_t ok = xTaskCreatePinnedToCore(espWorkerEntry, "ct_tunnel", 16 * 1024,
                                           reinterpret_cast<void *>(uintptr_t(gen)), 1, &sTask, 0);
   if (ok != pdPASS) {
     sWorkerAlive.store(false);

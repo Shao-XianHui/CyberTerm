@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include <atomic>
 #include <mutex>
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -39,8 +40,12 @@ static constexpr uint32_t PtyTimeoutMs = 10000;
 static constexpr uint32_t IdleTimeoutMs = 10u * 60u * 1000u;
 static constexpr uint8_t MaxInvalidSigs = 3;
 static constexpr uint8_t MaxPubkeyProbes = 8;
-static constexpr uint32_t MinFreeInternalHeap = 40 * 1024;
-static constexpr uint32_t MinLargestInternalBlock = 20 * 1024;
+static constexpr uint32_t MinStartFreeInternalHeap = 32 * 1024;
+static constexpr uint32_t MinStartLargestInternalBlock = 18 * 1024;
+static constexpr uint32_t MinAcceptFreeInternalHeap = 20 * 1024;
+static constexpr uint32_t MinAcceptLargestInternalBlock = 10 * 1024;
+static constexpr uint32_t MinFreePsram = 128 * 1024;
+static char sErrBuf[48]{};
 
 static std::mutex sLock;
 static Snapshot sSnap{};
@@ -115,11 +120,18 @@ static bool validIpv4(const char *ip) {
   return a <= 255 && b <= 255 && c <= 255 && d <= 255;
 }
 
-static bool checkResources() {
+static bool checkResources(bool forAccept = false) {
 #ifdef ARDUINO_ARCH_ESP32
   size_t freeInt = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
   size_t maxBlk = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (freeInt < MinFreeInternalHeap || maxBlk < MinLargestInternalBlock) return false;
+  size_t minFree = forAccept ? MinAcceptFreeInternalHeap : MinStartFreeInternalHeap;
+  size_t minBlk = forAccept ? MinAcceptLargestInternalBlock : MinStartLargestInternalBlock;
+  if (freeInt < minFree || maxBlk < minBlk || ESP.getFreePsram() < MinFreePsram) {
+    snprintf(sErrBuf, sizeof sErrBuf, "Low mem %uK/%uK", unsigned(freeInt / 1024), unsigned(maxBlk / 1024));
+    return false;
+  }
+#else
+  (void)forAccept;
 #endif
   return true;
 }
@@ -310,7 +322,12 @@ static void runOneClient(socket_t listenFd, socket_t clientFd,
   conn.expectedAuthGen = uk.generation;
   conn.lease = &lease;
 
+#ifdef ARDUINO_ARCH_ESP32
+  void *termMem = ps_calloc(1, sizeof(RemoteTerm::SessionContext));
+  RemoteTerm::SessionContext *term = termMem ? new (termMem) RemoteTerm::SessionContext() : nullptr;
+#else
   RemoteTerm::SessionContext *term = new (std::nothrow) RemoteTerm::SessionContext();
+#endif
   conn.term = term;
 
   {
@@ -475,7 +492,12 @@ static void runOneClient(socket_t listenFd, socket_t clientFd,
 
   if (term) {
     term->close();
+#ifdef ARDUINO_ARCH_ESP32
+    term->~SessionContext();
+    free(term);
+#else
     delete term;
+#endif
     term = nullptr;
   }
   if (attached) ssh_event_remove_session(event, sess);
@@ -550,10 +572,10 @@ static void workerMain() {
       sleepMs(40);
       continue;
     }
-    if (!checkResources()) {
+    if (!checkResources(true)) {
       closeSock(clientFd);
       std::lock_guard<std::mutex> lk(sLock);
-      sSnap.lastError = "Low memory: connection rejected";
+      sSnap.lastError = sErrBuf[0] ? sErrBuf : "Low memory: connection rejected";
       continue;
     }
     RemoteAuth::HostKey hk{};
@@ -630,7 +652,7 @@ static Result startInternal(EntryMode mode, const char *bindIp, uint16_t port, b
 #if defined(ARDUINO_ARCH_ESP32)
   sSnap.state = State::Starting;
   sWorkerAlive.store(true);
-  BaseType_t ok = xTaskCreatePinnedToCore(espTaskEntry, "ct_sshd", 24 * 1024,
+  BaseType_t ok = xTaskCreatePinnedToCore(espTaskEntry, "ct_sshd", 16 * 1024,
                                           nullptr, 1, &sTask, 0);
   if (ok != pdPASS) {
     sWorkerAlive.store(false);
