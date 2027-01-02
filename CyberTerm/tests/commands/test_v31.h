@@ -210,6 +210,19 @@ static bool testV31(const std::string &name) {
     CHECK(execShellLine("cat /mnt/usb/ct-owner.pub").ok());
     CHECK(execShellLine("cp /mnt/usb/ct-owner.pub /mnt/sd/copied.pub").ok());
     CHECK(S::sim().files.count("copied.pub") && S::sim().files["copied.pub"] == kValidPubLine);
+    // File -> SD root directory (/mnt/sd and /mnt/sd/)
+    CHECK(execShellLine("cp /mnt/usb/ct-owner.pub /mnt/sd").ok());
+    CHECK(S::sim().files.count("ct-owner.pub") && S::sim().files["ct-owner.pub"] == kValidPubLine);
+    // Recursive folder copy (cp -r): USB->SD and SD->SD, plus rejecting folder copy without -r and self-copy
+    CT::UsbExchange::simMkdir("bundle");
+    CT::UsbExchange::simPut("bundle/a.txt", "alpha");
+    CHECK(!execShellLine("cp /mnt/usb/bundle /mnt/sd").ok()); // requires -r
+    CHECK(execShellLine("cp -r /mnt/usb/bundle /mnt/sd").ok());
+    CHECK(S::sim().files.count("bundle/a.txt") && S::sim().files["bundle/a.txt"] == "alpha");
+    S::simMkdir("dest");
+    CHECK(execShellLine("cp -r /mnt/sd/bundle /mnt/sd/dest").ok());
+    CHECK(S::sim().files.count("dest/bundle/a.txt") && S::sim().files["dest/bundle/a.txt"] == "alpha");
+    CHECK(!execShellLine("cp -r /mnt/sd/dest /mnt/sd/dest/sub").ok()); // self-descendant blocked
     // While Host owns MSC, /mnt/usb access must fail safely
     CT::UsbExchange::sim().hostOwned = true;
     CHECK(!execShellLine("ls /mnt/usb").ok());

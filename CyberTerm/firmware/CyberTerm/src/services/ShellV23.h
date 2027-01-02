@@ -3,6 +3,7 @@
 #include "Nodes.h"
 #include "ShellRedirect.h"
 #include "Editor.h"
+#include "UsbExchange.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
@@ -165,21 +166,26 @@ inline Result readPublicVirtual(const V::Target &src, bool trailingSlash,
   return O::result(S::Error::NotFile);
 }
 
-// Atomic SD write for small payloads (cross-domain cp from Connections/dev/proc -> SD).
-// Refuses overwrite, supports existing SD directory target (appends basename).
+// Atomic SD write for small payloads (cross-domain cp from USB/Connections/dev/proc -> SD).
+// Refuses overwrite, supports existing SD directory target (including SD root /mnt/sd).
 inline Result writeNewSdFromMem(const char *dstRelRaw, bool dstTrailing,
                                 const char *srcBasename,
                                 const uint8_t *data, size_t len) {
   O::Path dst{};
-  if (!O::sdPath("", dstRelRaw, dst)) return O::result(S::Error::InvalidPath);
-  if (S::isProtectedPath(dst)) return {Status::Denied, CT_TEXT(ProtectedFile)};
+  if (!dstRelRaw || !*dstRelRaw) {
+    dst[0] = 0; // SD root /mnt/sd
+  } else if (!O::sdPath("", dstRelRaw, dst)) {
+    return O::result(S::Error::InvalidPath);
+  }
+  if (*dst && S::isProtectedPath(dst)) return {Status::Denied, CT_TEXT(ProtectedFile)};
   auto m = S::ensureMounted();
   if (m != S::Error::Ok) return O::result(m);
   uint32_t gen = S::generation;
 
   bool isDir = false;
   size_t sz = 0;
-  auto st = S::statPath(dst, isDir, sz);
+  auto st = *dst ? S::statPath(dst, isDir, sz) : S::Error::Ok;
+  if (!*dst) isDir = true;
   if (st == S::Error::Ok) {
     if (!isDir) return O::result(S::Error::AlreadyExists);
     if (!srcBasename || !*srcBasename) return O::result(S::Error::InvalidPath);
@@ -223,6 +229,168 @@ inline Result writeNewSdFromMem(const char *dstRelRaw, bool dstTrailing,
     return O::result(re);
   }
   return {};
+}
+
+// Stream-copy one SD file to a new SD path (<= 1 MiB, no overwrite).
+inline Result copySdFileAtomic(const char *srcRel, const char *dstRel, uint32_t gen) {
+  if (!srcRel || !*srcRel || !dstRel || !*dstRel) return O::result(S::Error::InvalidPath);
+  if (S::isProtectedPath(srcRel) || S::isProtectedPath(dstRel))
+    return {Status::Denied, CT_TEXT(ProtectedFile)};
+  if (!strcasecmp(srcRel, dstRel)) return O::result(S::Error::AlreadyExists);
+  bool isDir = false;
+  size_t fsz = 0;
+  auto st = S::statPath(srcRel, isDir, fsz);
+  if (st != S::Error::Ok) return O::result(st);
+  if (isDir) return O::result(S::Error::NotFile);
+  if (fsz > 1048576) return {Status::Denied, CT_TEXT(FileTooLarge)};
+  bool dDir = false;
+  size_t dSz = 0;
+  auto dstSt = S::statPath(dstRel, dDir, dSz);
+  if (dstSt == S::Error::Ok) return O::result(S::Error::AlreadyExists);
+  if (dstSt != S::Error::NotFound) return O::result(dstSt);
+
+  char temp[S::MaxPath]{};
+  if (!S::tempName(dstRel, "tmp", temp)) return O::result(S::Error::InvalidPath);
+  S::WriteStream ws;
+  auto oe = S::openWrite(temp, ws);
+  if (oe != S::Error::Ok) return O::result(oe);
+
+  char chunk[512];
+  size_t off = 0;
+  while (off < fsz) {
+    size_t want = fsz - off;
+    if (want > sizeof chunk) want = sizeof chunk;
+    size_t got = 0, curSz = 0;
+    auto re = S::readChunk(srcRel, off, chunk, want, got, curSz);
+    if (re != S::Error::Ok || got != want || curSz != fsz || S::generation != gen) {
+      S::closeWrite(ws, false);
+      S::removePath(temp, gen);
+      return {Status::Failed, CT_TEXT(EdStale)};
+    }
+    auto we = S::writeChunk(ws, reinterpret_cast<const uint8_t *>(chunk), got);
+    if (we != S::Error::Ok) {
+      S::closeWrite(ws, false);
+      S::removePath(temp, gen);
+      return O::result(we);
+    }
+    off += got;
+  }
+  auto ce = S::closeWrite(ws, true);
+  if (ce != S::Error::Ok) {
+    S::removePath(temp, gen);
+    return O::result(ce);
+  }
+  auto re = S::renamePath(temp, dstRel);
+  if (re != S::Error::Ok) {
+    S::removePath(temp, gen);
+    return O::result(re);
+  }
+  return {};
+}
+
+// Linux-style recursive folder copy (cp -r): SD->SD or USB->SD.
+// Bounded depth (6) and file count (64), rejects self-descendant copy and protected paths.
+inline Result copyDirRecursive(bool fromUsb, const char *srcRel, const char *dstRelRaw,
+                               bool dstTrailing, const char *srcBasename) {
+  auto m = S::ensureMounted();
+  if (m != S::Error::Ok) return O::result(m);
+  uint32_t gen = S::generation;
+
+  O::Path dstRoot{};
+  if (!dstRelRaw || !*dstRelRaw) {
+    dstRoot[0] = 0;
+  } else if (!O::sdPath("", dstRelRaw, dstRoot)) {
+    return O::result(S::Error::InvalidPath);
+  }
+  if (*dstRoot && S::isProtectedPath(dstRoot)) return {Status::Denied, CT_TEXT(ProtectedFile)};
+
+  bool dDir = false;
+  size_t dSz = 0;
+  auto dstSt = *dstRoot ? S::statPath(dstRoot, dDir, dSz) : S::Error::Ok;
+  if (!*dstRoot) dDir = true;
+  if (dstSt == S::Error::Ok) {
+    if (!dDir) return O::result(S::Error::NotDir);
+    if (!srcBasename || !*srcBasename) return O::result(S::Error::InvalidPath);
+    O::Path joined{};
+    if (!S::joinPath(dstRoot, srcBasename, joined, sizeof joined))
+      return O::result(S::Error::InvalidPath);
+    strcpy(dstRoot, joined);
+    if (S::isProtectedPath(dstRoot)) return {Status::Denied, CT_TEXT(ProtectedFile)};
+    dstSt = S::statPath(dstRoot, dDir, dSz);
+    if (dstSt == S::Error::Ok) return O::result(S::Error::AlreadyExists);
+    if (dstSt != S::Error::NotFound) return O::result(dstSt);
+  } else if (dstSt == S::Error::NotFound) {
+    if (dstTrailing) return O::result(S::Error::NotDir);
+    auto pe = O::checkParent(dstRoot);
+    if (pe != S::Error::Ok) return O::result(pe);
+  } else {
+    return O::result(dstSt);
+  }
+
+  // Prevent copying an SD directory into itself or its own descendant.
+  if (!fromUsb && srcRel && *srcRel) {
+    size_t slen = strlen(srcRel);
+    if (!strncasecmp(dstRoot, srcRel, slen) &&
+        (dstRoot[slen] == 0 || dstRoot[slen] == '/')) {
+      return O::result(S::Error::InvalidPath);
+    }
+  }
+
+  static constexpr int MaxDepth = 6;
+  static constexpr size_t MaxFiles = 64;
+  size_t fileCount = 0;
+
+  auto walk = [&](auto &&self, const char *curSrc, const char *curDst, int depth) -> Result {
+    if (depth > MaxDepth) return O::result(S::Error::InvalidPath);
+    if (S::generation != gen) return O::result(S::Error::NoCard);
+    if (S::isProtectedPath(curDst)) return {Status::Denied, CT_TEXT(ProtectedFile)};
+    auto mk = S::makeDir(curDst);
+    if (mk != S::Error::Ok) return O::result(mk);
+
+    S::Entry *ents = static_cast<S::Entry *>(malloc(sizeof(S::Entry) * S::MaxEntries));
+    if (!ents) return {Status::Failed, CT_TEXT(OutOfMemory)};
+    size_t cnt = 0;
+    bool trunc = false;
+    auto le = fromUsb
+        ? UsbExchange::listDir(curSrc, ents, S::MaxEntries, cnt, trunc, false)
+        : S::listDir(curSrc, ents, S::MaxEntries, cnt, trunc, false, false);
+    if (le != S::Error::Ok) { free(ents); return O::result(le); }
+
+    for (size_t i = 0; i < cnt; ++i) {
+      O::Path childSrc{}, childDst{};
+      if (!S::joinPath(curSrc, ents[i].name, childSrc, sizeof childSrc) ||
+          !S::joinPath(curDst, ents[i].name, childDst, sizeof childDst)) {
+        free(ents);
+        return O::result(S::Error::InvalidPath);
+      }
+      if (!fromUsb && S::isProtectedPath(childSrc)) continue;
+      if (S::isProtectedPath(childDst)) continue;
+      if (ents[i].isDir) {
+        Result r = self(self, childSrc, childDst, depth + 1);
+        if (!r.ok()) { free(ents); return r; }
+      } else {
+        if (++fileCount > MaxFiles) { free(ents); return {Status::Failed, CT_TEXT(TreeLimit)}; }
+        if (fromUsb) {
+          if (ents[i].size > 65536) { free(ents); return {Status::Denied, CT_TEXT(CatLimit)}; }
+          uint8_t *ubuf = static_cast<uint8_t *>(malloc(ents[i].size ? ents[i].size : 1));
+          if (!ubuf) { free(ents); return {Status::Failed, CT_TEXT(OutOfMemory)}; }
+          size_t got = 0;
+          auto re = UsbExchange::readBytes(childSrc, ubuf, ents[i].size ? ents[i].size : 1, got);
+          if (re != S::Error::Ok) { free(ubuf); free(ents); return O::result(re); }
+          Result wr = writeNewSdFromMem(childDst, false, ents[i].name, ubuf, got);
+          free(ubuf);
+          if (!wr.ok()) { free(ents); return wr; }
+        } else {
+          Result cr = copySdFileAtomic(childSrc, childDst, gen);
+          if (!cr.ok()) { free(ents); return cr; }
+        }
+      }
+    }
+    free(ents);
+    return {};
+  };
+
+  return walk(walk, srcRel, dstRoot, 0);
 }
 
 // Validate UTF-8 text and normalize CRLF -> LF into dst (rejects NUL / invalid UTF-8).

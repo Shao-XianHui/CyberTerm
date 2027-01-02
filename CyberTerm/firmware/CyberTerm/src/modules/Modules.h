@@ -56,7 +56,7 @@
 {"cat","",CT::I18n::TextId::UsageCat,ShellEntry|Redirectable,intent<Action::Cat>,
  "cat /dev/temperature\0Print public connection text, /dev or /proc snapshots, or SD text (64 KiB cap). Supports -n, multiple files, and > or >>. See also: less, head, tail.\0输出公开连接文本、/dev 或 /proc 快照及卡上文本（上限 64 KiB）。支持 -n、多文件及 > / >>。相关: less、head、tail。"},
 {"cp","",CT::I18n::TextId::UsageCp,ShellEntry,intent<Action::Copy>,
- "cp /connections/lab /connections/test\0Copy objects within or across backends (public text across domains, full protected copy within /connections). Supports directory target; no overwrite.\0同域或跨域复制对象（跨域使用公开文本，/connections 同域保留完整凭据与信任）。支持目录目标，不覆盖。"},
+ "cp /connections/lab /connections/test\0Copy files or folders (-r). Supports directory targets (including /mnt/sd), cross-domain public text, and full /connections copy; no overwrite.\0复制文件或目录（目录用 -r）。支持目录目标（含 /mnt/sd）、跨域公开文本与 /connections 完整复制，不覆盖已有文件。"},
 {"ed","",CT::I18n::TextId::UsageEd,ShellEntry,intent<Action::Ed>,
  "ed /connections/lab\0Line editor. Use passwd for protected input, w to save, q to quit or Q to discard changes.\0行编辑。用 passwd 安全输入口令，w 保存，q 退出，Q 放弃更改。"},
 {"sdrm","",CT::I18n::TextId::Count,LegacyBlocked,nullptr},

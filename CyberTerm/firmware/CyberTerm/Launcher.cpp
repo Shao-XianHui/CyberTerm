@@ -2976,8 +2976,16 @@ static CT_NOINLINE Result runCatV23(const char *args){
 }
 
 static CT_NOINLINE Result runCopyV23(const char *args){
+  bool recursive=false;
+  const char *p=args?args:"";
+  while(*p==' ')++p;
+  if((!strncmp(p,"-r",2) || !strncmp(p,"-R",2)) && (p[2]==' ' || p[2]==0)){
+    recursive=true;
+    p+=2;
+    while(*p==' ')++p;
+  }
   V::Path first{},second{};
-  if(!args || !*args || !O::parse(args,first,&second))
+  if(!*p || !O::parse(p,first,&second))
     return {Status::Invalid,CT_TEXT(UsageCp)};
   V::Target src,dst;
   if(!src.resolve(cwd(),first) || !dst.resolve(cwd(),second))
@@ -3016,6 +3024,12 @@ static CT_NOINLINE Result runCopyV23(const char *args){
   }
 
   if(src.kind==K::Sd && dst.kind==K::Sd){
+    bool sDir=false;size_t sSz=0;
+    auto sst=S::statPath(srel,sDir,sSz);
+    if(sst==S::Error::Ok && sDir){
+      if(!recursive)return O::result(S::Error::NotFile);
+      return CT::ShellV23::copyDirRecursive(false,srel,dst.relative(),O::trailing(second),base);
+    }
     V::Path a{},b{};
     strcpy(a,srel);if(O::trailing(first))strcat(a,"/");
     if(*dst.relative()){strcpy(b,dst.relative());if(O::trailing(second))strcat(b,"/");}
@@ -3024,11 +3038,14 @@ static CT_NOINLINE Result runCopyV23(const char *args){
   }
 
   if(src.kind==K::Usb && dst.kind==K::Sd){
-    if(O::trailing(first))return O::result(S::Error::NotFile);
     bool isDir=false;size_t sz=0;
     auto st=CT::UsbExchange::statPath(srel,isDir,sz);
     if(st!=S::Error::Ok)return O::result(st);
-    if(isDir)return O::result(S::Error::NotFile);
+    if(isDir){
+      if(!recursive)return O::result(S::Error::NotFile);
+      return CT::ShellV23::copyDirRecursive(true,srel,dst.relative(),O::trailing(second),base);
+    }
+    if(O::trailing(first))return O::result(S::Error::NotFile);
     if(sz>65536)return {Status::Denied,CT_TEXT(CatLimit)};
     uint8_t *ubuf=static_cast<uint8_t*>(malloc(sz?sz:1));
     if(!ubuf)return {Status::Failed,CT_TEXT(OutOfMemory)};
