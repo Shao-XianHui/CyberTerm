@@ -193,6 +193,17 @@ export const KNOWN_RELEASE_IMAGES = Object.freeze({
     size: 2345888,
     board: "rlcd42-tricolor",
   },
+  // V3.2.1, paired release from 9382b77, ct_16m_ota4m_v1 (+ping +scp +sshd +tunnel).
+  "0bdf9f82356ab50dbf0d22a57a4caec52a7c2a88e544e4b150eaed8bf948adb4": {
+    version: "V3.2.1-Mono",
+    size: 2345040,
+    board: "rlcd42-mono",
+  },
+  "1233152592710486c73130bdbc0f20985894f1276ceb2a840e6bd790c0a3eacf": {
+    version: "V3.2.1-4.2C",
+    size: 2345968,
+    board: "rlcd42-tricolor",
+  },
 });
 
 /**
