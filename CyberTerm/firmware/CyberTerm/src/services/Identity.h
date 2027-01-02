@@ -10,4 +10,5 @@ bool setName(const char *value);
 bool formatHardwareId(char *out,size_t size);
 bool formatNodeId(char *out,size_t size);
 bool formatShortId(char *out,size_t size);
+bool formatNetworkHostname(char *out,size_t size);
 }

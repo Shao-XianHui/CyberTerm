@@ -75,10 +75,58 @@ static bool testIdentity(const std::string &name){
   }else if(name=="hostname.unavailable"){
     char out[20];
     CHECK(!Id::formatNodeId(out,sizeof out) && !Id::formatHardwareId(out,sizeof out));
+    CHECK(Id::formatNetworkHostname(out,sizeof out) && !strcmp(out,"CyberTerm"));
+    CHECK(!strcmp(WiFi.getHostname(),"CyberTerm"));
+    run("hostname ct_mono");
+    CHECK(Id::formatNetworkHostname(out,sizeof out) && !strcmp(out,"ct-mono"));
+    CHECK(!strcmp(WiFi.getHostname(),"ct-mono"));
+    run("hostname ___");
+    CHECK(Id::formatNetworkHostname(out,sizeof out) && !strcmp(out,"CyberTerm"));
+    run("hostname CyberTerm");
     run("info");U8G2 screen;draw(&screen);
     CHECK(screen.text.find("unavailable")!=string::npos && screen.text.find("CT-")==string::npos);
     testMacStatus=ESP_OK;memset(testBaseMac,0,6);CHECK(!Id::init());
     testBaseMac[0]=2;CHECK(Id::init() && Id::nodeId()!=0x1bdd2551d1cb3f83ULL);
+    CHECK(Id::formatNetworkHostname(out,sizeof out) && !strcmp(out,"CyberTerm-000000"));
+  }else if(name=="hostname.dhcp"){
+    char host[32];
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"CyberTerm-334455"));
+    CHECK(!Id::formatNetworkHostname(nullptr,sizeof host) && !Id::formatNetworkHostname(host,0));
+    CHECK(!Id::formatNetworkHostname(host,16) && !*host);
+    CHECK(Id::formatNetworkHostname(host,17) && !strcmp(host,"CyberTerm-334455"));
+    CHECK(!strcmp(WiFi.getHostname(),"CyberTerm-334455"));
+    CHECK(Net::radio());
+    CHECK(!strcmp(WiFi.STA.getHostname(),"CyberTerm-334455"));
+    onlineWifi();
+    run("hostname ct_42c");
+    CHECK(Net::online());
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"ct-42c"));
+    CHECK(!strcmp(WiFi.getHostname(),"ct-42c") && !strcmp(WiFi.STA.getHostname(),"ct-42c"));
+    run("hostname _Office_2_");
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"Office-2"));
+    CHECK(!strcmp(WiFi.STA.getHostname(),"Office-2"));
+    run("hostname ---lab---");
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"lab"));
+    run("hostname ___");
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"CyberTerm-334455"));
+    CHECK(!strcmp(WiFi.STA.getHostname(),"CyberTerm-334455"));
+    run("hostname -_-");
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"CyberTerm-334455"));
+    constexpr char longest[]="Abc-0123456789_abcdefghJ";
+    run(std::string("hostname ")+longest);
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"Abc-0123456789-abcdefghJ"));
+    CHECK(!strcmp(WiFi.STA.getHostname(),"Abc-0123456789-abcdefghJ"));
+    Profiles::nameDb.failWrite=true;
+    run("hostname Other",Status::Failed);
+    CHECK(!strcmp(WiFi.STA.getHostname(),"Abc-0123456789-abcdefghJ"));
+    Profiles::nameDb.failWrite=false;
+    run("hostname CyberTerm");
+    CHECK(Id::formatNetworkHostname(host,sizeof host) && !strcmp(host,"CyberTerm-334455"));
+    CHECK(!strcmp(WiFi.STA.getHostname(),"CyberTerm-334455"));
+    run("hostname Vimer");
+    CHECK(Profiles::factoryReset());
+    CHECK(Net::radio() && !strcmp(WiFi.getHostname(),"CyberTerm-334455") &&
+          !strcmp(WiFi.STA.getHostname(),"CyberTerm-334455"));
   }else if(name=="hostname.settings"){
     key(69,0,0);CHECK(page==Settings && option==0);
     U8G2 screen;draw(&screen);

@@ -31,7 +31,7 @@ EXTRA = ["objects.repeat", "objects.pc", "objects.safety", "backup.compat", "bac
          "ssh.multi.4", "ssh.multi.altscreen", "ssh.multi.bgflood",
          "ssh.multi.isolate", "ssh.multi.churn", "ssh.multi.pin", "ssh.multi.f12bg",
          "backup.roundtrip", "backup.tamper",
-         "hostname.id", "hostname.unavailable", "hostname.settings", "hostname.pc", "hostname.shell", "hostname.header",
+         "hostname.id", "hostname.unavailable", "hostname.dhcp", "hostname.settings", "hostname.pc", "hostname.shell", "hostname.header",
          "language.ui", "language.script", "language.ssh", "language.backup", "language.render", "language.pc",
          "vi.accounts", "vi.wifi", "vi.tutor", "vi.repeat", "vi.pc", "vi.files", "vi.backups", "vi.terminals",
          "version.features", "ping.feature", "scp.feature", "ed.guards", "ed.sessions", "cp.guards", "scp.limits",

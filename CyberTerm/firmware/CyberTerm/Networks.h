@@ -1,5 +1,6 @@
 #pragma once
 #include "src/services/I18n.h"
+#include "src/services/Identity.h"
 #include <WiFi.h>
 #include "Profiles.h"
 
@@ -30,10 +31,18 @@ inline void off(){
   if(state!=Off){WiFi.scanDelete();WiFi.disconnect(true,false);WiFi.mode(WIFI_OFF);}
   ssid[0]=0;set(Off);
 }
+inline void syncHostname(){
+  char host[32]{};
+  if(!CT::Identity::formatNetworkHostname(host,sizeof host))return;
+  WiFi.setHostname(host);
+  WiFi.STA.setHostname(host);
+}
 inline bool radio(){
   WiFi.persistent(false);
+  syncHostname();
   if(!WiFi.mode(WIFI_STA))return false;
   WiFi.setAutoReconnect(false);
+  syncHostname();
   return true;
 }
 inline void idle(){

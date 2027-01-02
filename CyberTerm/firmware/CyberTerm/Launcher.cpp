@@ -413,6 +413,7 @@ void begin(VTermAllocatorFunctions *a){
   shellPrevDir[0]=0;
   lastFgSlot=-1;
   allocator=a;port.set("22");Profiles::begin();CT::Identity::init();
+  Net::syncHostname();
   Sound::begin(Profiles::soundEnabled());
   idleMin=Profiles::idleMinutes();stbStyle=Profiles::standbyStyle();
   Battery::begin();since=millis();lastActivity=since;
@@ -2074,17 +2075,11 @@ static void launch(){
   const auto &tile=Grid::tiles[selected];
   switch(tile.icon){
     case Grid::Icon::Settings:openSettings(false);return;
-    case Grid::Icon::Power:powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);break;
-    case Grid::Icon::Language:
-      languageOpt=int(CT::I18n::language());Sound::play(Sound::Confirm);go(LanguagePage);break;
-    default:menu(tile.command,tile.icon==Grid::Icon::Saved?"saved":"");break;
-  }
-  // Direct dashboard shortcuts return to the launching page. Keep the
-  // normal parent for the same screens reached through Settings.
-  switch(page){
-    case Info:case Bluetooth:case Wireless:case SavedWifi:case KeyInfo:
-    case PowerSettings:case LanguagePage:gridReturn=page;break;
-    default:break;
+    case Grid::Icon::Power:
+      powerOpt=0;Sound::play(Sound::Confirm);go(PowerSettings);
+      gridReturn=PowerSettings;
+      return;
+    default:menu(tile.command,"");break;
   }
 }
 static void turnHome(int delta){
@@ -4187,6 +4182,7 @@ static Result perform(CT::Action action,const char *args){
       if(!*args)return {Status::Ok,CT::Identity::name()};
       if(!Profiles::validDeviceName(args))return {Status::Invalid,CT_TEXT(DeviceNameRules)};
       if(!CT::Identity::setName(args))return {Status::Failed,CT_TEXT(CannotSaveDeviceName)};
+      Net::syncHostname();
       return {};
     case A::Uname:{
       if(!*args){
@@ -5094,6 +5090,7 @@ bool key(uint8_t k,uint8_t m,char c){
     if(page==PinResetConfirm){
       if(isPlain(m) && k==28){
         if(local(LocalOp::Reset,[]{return Profiles::factoryReset();})){
+          Net::syncHostname();
           ctDir=0;listedDir=-1;row=0;
           pinFails=0;pinLockUntil=0;
           Sound::play(Sound::Confirm);
@@ -5404,7 +5401,7 @@ bool key(uint8_t k,uint8_t m,char c){
       // the viewers and scrollback that already support them.
       int step=Vi::viPageStep(k,m,Grid::perPage);
       if(step==Grid::perPage || step==-Grid::perPage){turnHome(step>0?1:-1);break;}
-      if(c>='1' && c<='4'){selected=c-'1';launch();}
+      if(c>='1' && c<=char('0'+Grid::count)){selected=c-'1';launch();}
       else if(enter || (isPlain(m) && k==15))launch();
       else if(k==79 || k==80 || k==81 || k==82 || step){
         int delta=step?step:k==79?1:k==80?-1:k==81?Grid::columns:-Grid::columns;
@@ -5632,7 +5629,7 @@ bool key(uint8_t k,uint8_t m,char c){
       if(open){
         Result r=menu("language",CT::I18n::locale(CT::I18n::Language(languageOpt)));
         if(pc)pcFeedback.track(r);
-        if(r.ok()){Sound::play(Sound::Confirm);go(gridReturn==LanguagePage?Home:MoreSettings);}
+        if(r.ok()){Sound::play(Sound::Confirm);go(MoreSettings);}
       }
       break;
     case PowerSettings:{

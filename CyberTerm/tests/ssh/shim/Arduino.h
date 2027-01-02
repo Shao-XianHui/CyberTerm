@@ -65,13 +65,27 @@ struct MockWiFi{
  MockAddr subnetMask() const {return {mask};}
  string SSID(){return current;}
  bool on=false,sleep=true;
+ int currentMode=WIFI_OFF;
+ string defaultHostname,staHostname;
+ bool setHostname(const char *name){
+   if(!name || !*name)return false;
+   defaultHostname=name;
+   return true;
+ }
+ const char *getHostname() const {return defaultHostname.c_str();}
+ int getMode() const {return currentMode;}
  void setSleep(bool enabled){sleep=enabled;}
  int getSleep(){return sleep?1:0;}
  int RSSI(){return -40;}
  void scanDelete(){}
  void disconnect(bool,bool){on=false;}
  void persistent(bool persistent){assert(!persistent);}
- bool mode(int){return true;}
+ bool mode(int m){
+   if(m==WIFI_STA && currentMode!=WIFI_STA)staHostname=defaultHostname;
+   if(m==WIFI_OFF)staHostname.clear();
+   currentMode=m;
+   return true;
+ }
  void setAutoReconnect(bool){}
  void setScanTimeout(int){}
  int scanNetworks(bool,bool,bool,int){return -1;}
@@ -80,7 +94,17 @@ struct MockWiFi{
  int encryptionType(int){return WIFI_AUTH_WPA2_PSK;}
  string SSID(int){return "loopback";}
  void setMinSecurity(int){}
- MockWiFi &STA=*this;
+ struct MockSTA{
+   MockWiFi &parent;
+   bool begin(){return true;}
+   bool connect(const char *name,const char *pwd){return parent.connect(name,pwd);}
+   bool setHostname(const char *name){
+     if(parent.currentMode!=WIFI_STA || !name || !*name)return false;
+     parent.staHostname=name;
+     return true;
+   }
+   const char *getHostname() const {return parent.staHostname.c_str();}
+ } STA{*this};
  bool begin(){return true;}
  bool connect(const char* name,const char *pwd){
    current=name;assert(pwd && !strcmp(pwd,"example-test"));

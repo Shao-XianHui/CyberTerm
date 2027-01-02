@@ -4,9 +4,8 @@
 #include "src/modules/Applications.h"
 
 namespace CT::HomeGrid {
-// Shortcuts reuse existing menu actions. They do not allocate buffer IDs.
-enum class Icon {Tty,Ssh,Shell,Settings,Sessions,Wifi,Bluetooth,Info,
-                 Power,Language,Saved,Key,Tutor,Help,Intro,Version};
+// Four built-in apps on row 1 plus the hardware Power shortcut on row 2.
+enum class Icon {Tty,Ssh,Shell,Settings,Power};
 struct Tile {Icon icon;I18n::TextId title;const char *command;};
 using Id=I18n::TextId;
 inline constexpr Tile tiles[]={
@@ -14,18 +13,7 @@ inline constexpr Tile tiles[]={
   {Icon::Ssh,Id::HomeSsh,Apps::item(1)->menuCommand},
   {Icon::Shell,Id::HomeShell,Apps::item(2)->menuCommand},
   {Icon::Settings,Id::HomeSettings,nullptr},
-  {Icon::Sessions,Id::GridSessions,"b"},
-  {Icon::Wifi,Id::GridWifi,"wifi"},
-  {Icon::Bluetooth,Id::GridBluetooth,"bt"},
-  {Icon::Info,Id::GridInfo,"info"},
-  {Icon::Power,Id::GridPower,nullptr},
-  {Icon::Language,Id::GridLanguage,nullptr},
-  {Icon::Saved,Id::GridSaved,"wifi"},
-  {Icon::Key,Id::GridKey,"key"},
-  {Icon::Tutor,Id::GridTutor,"tutor"},
-  {Icon::Help,Id::GridHelp,"help"},
-  {Icon::Intro,Id::GridIntro,"intro"},
-  {Icon::Version,Id::VersionTitle,"version"}
+  {Icon::Power,Id::GridPower,nullptr}
 };
 inline constexpr int columns=4,perPage=8,count=sizeof tiles/sizeof *tiles;
 inline constexpr int pages=(count+perPage-1)/perPage;
@@ -79,48 +67,9 @@ inline void symbol(U8G2 *g,int x,int y,Icon type){
       stroke(19,28,26,35);stroke(26,35,19,42);box(31,40,12,3);break;
     case Icon::Settings:
       for(int i=0;i<3;i++){box(12,17+i*14,40,3);pin(i==1?41:23,18+i*14);}break;
-    case Icon::Sessions:
-      frame(11,12,42,28);box(15,44,34,3);box(20,51,24,3);pin(32,26);break;
-    case Icon::Wifi:
-      g->setClipWindow(x+6,y+10,x+58,y+48);
-      for(int r=13;r<=33;r+=10){
-        for(int n=0;n<4;n++)g->drawCircle(x+32,y+48,r-n);
-      }
-      g->setDrawColor(1);
-      for(int j=0;j<64;j++){
-        int half=j<48?48-j:0;
-        if(half<32){box(0,j,32-half,1);box(32+half,j,32-half,1);}
-      }
-      g->setMaxClipWindow();g->setDrawColor(0);pin(32,48);break;
-    case Icon::Bluetooth:
-      stroke(30,10,30,54);stroke(30,10,45,23);stroke(45,23,17,43);
-      stroke(30,54,45,41);stroke(45,41,17,21);break;
-    case Icon::Info:
-      ring(32,32,22);box(30,29,4,16);box(26,29,6,3);box(25,44,14,3);pin(32,20);break;
     case Icon::Power:
       ring(32,34,20);g->setDrawColor(1);box(25,10,15,14);g->setDrawColor(0);
       box(30,10,5,24);break;
-    case Icon::Language:
-      ring(32,32,22);box(12,30,41,3);
-      for(int d=-1;d<=1;d+=2){
-        stroke(32,11,32+d*9,23);stroke(32+d*9,23,32+d*9,41);stroke(32+d*9,41,32,53);
-      }break;
-    case Icon::Saved:
-      frame(14,11,36,42);box(22,20,20,3);box(22,28,20,3);
-      stroke(23,39,29,44);stroke(29,44,41,35);break;
-    case Icon::Key:
-      ring(23,24,12);stroke(31,32,50,51);stroke(40,41,47,34);stroke(46,47,53,40);break;
-    case Icon::Tutor:
-      frame(10,15,44,35);box(31,16,3,33);
-      for(int j=0;j<3;j++){box(16,23+7*j,11,2);box(38,23+7*j,10,2);}break;
-    case Icon::Help:
-      ring(32,32,22);ring(32,25,8);g->setDrawColor(1);box(23,25,9,10);
-      g->setDrawColor(0);box(30,31,4,6);pin(32,44);break;
-    case Icon::Intro:
-      frame(11,11,42,42);prompt();pin(49,15);break;
-    case Icon::Version:
-      stroke(12,16,34,16);stroke(34,16,54,36);stroke(54,36,36,54);
-      stroke(36,54,12,30);stroke(12,30,12,16);pin(23,25);break;
   }
   g->setDrawColor(1);
 }
@@ -139,11 +88,13 @@ inline void draw(U8G2 *g,int selected){
     }
     Text::draw(g,x-width/2,y+89,title,88);g->setDrawColor(1);
   }
-  for(int p=0;p<pages;p++){
-    int x=200+16*p-8*(pages-1);
-    if(p==selected/perPage){
-      g->drawRBox(x-5,271,11,6,3);Display::accent(x-5,271,11,6);
-    }else g->drawCircle(x,274,2);
+  if(pages>1){
+    for(int p=0;p<pages;p++){
+      int x=200+16*p-8*(pages-1);
+      if(p==selected/perPage){
+        g->drawRBox(x-5,271,11,6,3);Display::accent(x-5,271,11,6);
+      }else g->drawCircle(x,274,2);
+    }
   }
 }
 }

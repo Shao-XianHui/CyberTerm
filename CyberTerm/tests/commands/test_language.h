@@ -10,7 +10,7 @@ static bool testLanguage(const string &name){
   if(name=="language"){
     CHECK(!strcmp(execCommand("language").message,"en_US.UTF-8"));
     CHECK(!Profiles::db.isKey("lang1"));
-    run("lan zh_CN");CHECK(L::language()==zh && shows("远程 SSH"));
+    run("lan zh_CN");CHECK(L::language()==zh && shows("远程终端"));
     run("language messages en_US",Status::Invalid);
     run("language ja_JP",Status::Invalid);
     run("language zh_CN.utf8",Status::Invalid);
