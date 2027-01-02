@@ -1,6 +1,6 @@
 # CyberTerm 固件与资源对照表
 
-**当前正式版为 [V3.2](../docs/CHANGELOG.md)。** 每个版本同时提供 [Mono 黑白板](CyberTerm-V3.2-Mono.bin)和 [4.2C 三色板](CyberTerm-V3.2-4.2C.bin)两份专用应用。V3.0 两板均支持键盘，4.2C 另支持菜单触控。请按[板型和实际分区](../docs/hardware/README.md)选用，禁止混刷。两板均只写 `0x10000` 处的应用。
+**当前正式版为 [V3.2.1](../docs/CHANGELOG.md)。** 每个版本同时提供 [Mono 黑白板](CyberTerm-V3.2.1-Mono.bin)和 [4.2C 三色板](CyberTerm-V3.2.1-4.2C.bin)两份专用应用。V3.0 两板均支持键盘，4.2C 另支持菜单触控。请按[板型和实际分区](../docs/hardware/README.md)选用，禁止混刷。两板均只写 `0x10000` 处的应用。
 
 自 V2.1 起，同一版本的两行记录同一源码提交和默认 Feature。[发布流程](../skills/cyberterm/references/releases.md)要求两板分别验收。每行独立统计，增量只与同板上一正式版比较。三色板首次发布无增量。
 
@@ -36,8 +36,8 @@
 | [V3.0 4.2C](CyberTerm-V3.0-4.2C.bin) 正式 300c0b79c0dfc1e3c514025674f8b02cb4239ba6 +ping +scp | 2027-01-01 | 2,238,048 | +11,600 | 53.36% | 1,956,256 | 13.34% | 2,237,899 | 127,376 | 38.87% | 24.30% | edf5cb93425f013057bbf85254db09675e79d73ae17704b180ff4818ccc18614 |
 | [V3.2 Mono](CyberTerm-V3.2-Mono.bin) 正式 1319326a747063b45049bd29265d7e34c12bdb9a +ping +scp +sshd +tunnel | 2027-01-02 | 2,344,928 | +107,904 | 55.91% | 1,849,376 | 13.98% | 2,344,783 | 128,600 | 39.25% | 24.53% | 0c739af1cd35b4daef3576c112b19565eb89dbd60f674c863e74b09556c84e10 |
 | [V3.2 4.2C](CyberTerm-V3.2-4.2C.bin) 正式 1319326a747063b45049bd29265d7e34c12bdb9a +ping +scp +sshd +tunnel | 2027-01-02 | 2,345,888 | +107,840 | 55.93% | 1,848,416 | 13.98% | 2,345,743 | 129,336 | 39.47% | 24.67% | 1c587ddc67cc946a0bb8d5b6110856858e711391f7e35704c3fa9e480ad68068 |
-| [V3.2.1 Mono](CyberTerm-V3.2.1-Mono.bin) 候选 9382b77d28ac058458e20c7b0a1ffcd84ce6ca91 +ping +scp +sshd +tunnel | 2027-01-02 | 2,345,040 | +112 | 55.91% | 1,849,264 | 13.98% | 2,344,899 | 128,696 | 39.27% | 24.55% | 0bdf9f82356ab50dbf0d22a57a4caec52a7c2a88e544e4b150eaed8bf948adb4 |
-| [V3.2.1 4.2C](CyberTerm-V3.2.1-4.2C.bin) 候选 9382b77d28ac058458e20c7b0a1ffcd84ce6ca91 +ping +scp +sshd +tunnel | 2027-01-02 | 2,345,968 | +80 | 55.93% | 1,848,336 | 13.98% | 2,345,819 | 129,432 | 39.50% | 24.69% | 1233152592710486c73130bdbc0f20985894f1276ceb2a840e6bd790c0a3eacf |
+| [V3.2.1 Mono](CyberTerm-V3.2.1-Mono.bin) 正式 9382b77d28ac058458e20c7b0a1ffcd84ce6ca91 +ping +scp +sshd +tunnel | 2027-01-02 | 2,345,040 | +112 | 55.91% | 1,849,264 | 13.98% | 2,344,899 | 128,696 | 39.27% | 24.55% | 0bdf9f82356ab50dbf0d22a57a4caec52a7c2a88e544e4b150eaed8bf948adb4 |
+| [V3.2.1 4.2C](CyberTerm-V3.2.1-4.2C.bin) 正式 9382b77d28ac058458e20c7b0a1ffcd84ce6ca91 +ping +scp +sshd +tunnel | 2027-01-02 | 2,345,968 | +80 | 55.93% | 1,848,336 | 13.98% | 2,345,819 | 129,432 | 39.50% | 24.69% | 1233152592710486c73130bdbc0f20985894f1276ceb2a840e6bd790c0a3eacf |
 <!-- end-releases -->
 
 ### V1.9.5 可选特性裁剪资源范围（同提交 `2c3ad45`、`CT_GIT_DIRTY=0`）
